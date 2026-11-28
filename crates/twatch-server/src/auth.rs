@@ -131,7 +131,8 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
             // are parsed, never evaluated as JavaScript.
             "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; \
              style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; \
-             worker-src 'self'; connect-src 'self' ws: wss:; font-src 'self' data:; \
+             worker-src 'self'; connect-src 'self' ws: wss: https://api.github.com; \
+             font-src 'self' data:; \
              object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
         ),
     );
