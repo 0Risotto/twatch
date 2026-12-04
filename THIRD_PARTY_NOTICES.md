@@ -8,6 +8,7 @@ application includes the following third-party components.
 | Electron | MIT |
 | Chromium | BSD-style and other licenses, see Electron's `LICENSES.chromium.html` |
 | librqbit | MIT / Apache-2.0 |
+| rquickjs and QuickJS-NG (embedded plugin runtime) | MIT |
 | FFmpeg / ffprobe (bundled static binaries) | GPL-3.0-or-later |
 | JASSUB (libass + Emscripten runtime) | LGPL-2.1-or-later, with libass/fontconfig/FreeType components under their respective licenses |
 | React, React DOM | MIT |
