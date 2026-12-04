@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 
-import type { FieldMap, SearchConfig, ThemeMode } from '@/types/api'
+import type { FieldMap, PluginSummary, SearchConfig, ThemeMode } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
@@ -54,6 +54,8 @@ export function SettingsPage() {
   const setMotion = useUiStore(state => state.setMotion)
 
   const searchConfig = useQuery({ queryKey: ['searchConfig'], queryFn: api.getSearchConfig })
+  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const [rescanningPlugins, setRescanningPlugins] = useState(false)
   const [searchUrl, setSearchUrl] = useState('')
   const [headersText, setHeadersText] = useState('{}')
   const [fieldMap, setFieldMap] = useState<FieldMap>(defaultFieldMap)
@@ -154,6 +156,19 @@ export function SettingsPage() {
     }
   }
 
+  const rescanPlugins = async () => {
+    setRescanningPlugins(true)
+    try {
+      await api.rescanPlugins()
+      await plugins.refetch()
+      addToast('success', 'Plugin directory rescanned')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not rescan plugins')
+    } finally {
+      setRescanningPlugins(false)
+    }
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -250,6 +265,42 @@ export function SettingsPage() {
           </p>
         </SettingsSection>
       </div>
+
+      <SettingsSection
+        id="plugins"
+        icon={<Sparkles className="size-4" />}
+        title="Plugins"
+        description="Local JavaScript sources for the catalog. A plugin folder needs a manifest.json and an entry module; nothing is bundled with twatch."
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={rescanningPlugins}
+            onClick={() => void rescanPlugins()}
+          >
+            <RefreshCw className="size-3.5" />
+            Rescan
+          </Button>
+        }
+      >
+        {plugins.isLoading ? (
+          <SkeletonRows count={2} />
+        ) : plugins.data?.length ? (
+          <div className="space-y-2">
+            {plugins.data.map(plugin => (
+              <PluginRow key={plugin.id} plugin={plugin} />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-[4px] border border-dashed border-[var(--border-strong)] px-3 py-4 text-xs leading-relaxed text-[var(--muted)]">
+            No plugins installed. Add a plugin folder under{' '}
+            <span className="break-all font-mono text-[var(--fg)]">
+              {config?.pluginsDir ?? 'the twatch config directory'}
+            </span>{' '}
+            and press Rescan.
+          </div>
+        )}
+      </SettingsSection>
 
       <SettingsSection
         id="search-api"
@@ -384,6 +435,46 @@ export function SettingsPage() {
           </p>
         </SettingsSection>
       </div>
+    </div>
+  )
+}
+
+function PluginRow({ plugin }: { plugin: PluginSummary }) {
+  return (
+    <div className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-[var(--fg)]">{plugin.name}</p>
+          <p className="mt-0.5 text-[10px] font-mono text-[var(--faint)]">
+            {plugin.id} · v{plugin.version}
+          </p>
+        </div>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--success)]">
+          {plugin.enabled ? 'enabled' : 'disabled'}
+        </span>
+      </div>
+      {plugin.description && (
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">{plugin.description}</p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {plugin.types.map(type => (
+          <span
+            key={type}
+            className="rounded-full border border-[var(--border-soft)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]"
+          >
+            {type}
+          </span>
+        ))}
+        {plugin.resources.map(resource => (
+          <span
+            key={resource}
+            className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]"
+          >
+            {resource}
+          </span>
+        ))}
+      </div>
+      {plugin.error && <p className="mt-2 text-xs text-[var(--danger)]">{plugin.error}</p>}
     </div>
   )
 }

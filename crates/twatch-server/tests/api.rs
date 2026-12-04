@@ -483,3 +483,108 @@ async fn transcode_routes_reject_missing_sources() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+fn write_demo_plugin(dir: &Path) {
+    let plugin = dir.join("config").join("plugins").join("demo");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "demo.catalog",
+          "name": "Demo catalog",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie", "book"],
+          "resources": ["search", "meta", "releases"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("index.js"),
+        r#"
+        const item = {
+          id: "demo-movie",
+          type: "movie",
+          title: "Demo Movie",
+          year: 2026,
+          description: "Synthetic test item",
+          genres: ["Demo"],
+          externalIds: { demo: "movie-1" }
+        };
+        export default class DemoPlugin {
+          async search() { return { items: [item], nextPage: null }; }
+          async meta() { return { item }; }
+          async releases(ctx, request) {
+            return { releases: [{
+              id: "demo-release",
+              itemId: request.id,
+              title: "Demo release",
+              source: "torrent",
+              magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"
+            }] };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn plugins_are_discovered_and_searchable() {
+    let dir = temp_dir();
+    write_demo_plugin(&dir);
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app.clone().oneshot(request("/api/plugins", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let plugins: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(plugins[0]["id"], "demo.catalog");
+    assert_eq!(plugins[0]["enabled"], true);
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=demo&types=movie&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(search["items"][0]["title"], "Demo Movie");
+    assert_eq!(search["items"][0]["pluginId"], "demo.catalog");
+
+    let response = app
+        .clone()
+        .oneshot(request(
+            "/api/catalog/item?pluginId=demo.catalog&type=movie&id=demo-movie",
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let item: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(item["title"], "Demo Movie");
+
+    let response = app
+        .clone()
+        .oneshot(request(
+            "/api/catalog/releases?pluginId=demo.catalog&type=movie&id=demo-movie",
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(releases["releases"][0]["title"], "Demo release");
+    assert_eq!(releases["releases"][0]["pluginId"], "demo.catalog");
+
+    let response = app
+        .oneshot(request("/api/catalog/search?q=demo&types=unknown", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

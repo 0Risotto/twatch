@@ -1,5 +1,9 @@
 import type {
   BootstrapSnapshot,
+  CatalogItem,
+  CatalogReleasePage,
+  CatalogRow,
+  CatalogSearchResponse,
   ConfigView,
   CoverInfo,
   DeleteReport,
@@ -7,6 +11,8 @@ import type {
   EmbeddedSubtitle,
   HistoryEntry,
   LibraryEntry,
+  MediaType,
+  PluginSummary,
   SearchConfig,
   SearchResult,
   SessionSnapshot,
@@ -91,6 +97,25 @@ export const api = {
 
   library: () => request<LibraryEntry[]>('/api/library'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
+
+  plugins: () => request<PluginSummary[]>('/api/plugins'),
+  rescanPlugins: () => post<PluginSummary[]>('/api/plugins/rescan'),
+  catalogRows: () => request<CatalogRow[]>('/api/catalog/rows'),
+  catalogSearch: (q: string, types: MediaType[] = [], page = 0) => {
+    const params = new URLSearchParams({ q, page: String(page) })
+    if (types.length) params.set('types', types.join(','))
+    return request<CatalogSearchResponse>(`/api/catalog/search?${params.toString()}`)
+  },
+  catalogItem: (pluginId: string, type: MediaType, id: string) => {
+    const params = new URLSearchParams({ pluginId, type, id })
+    return request<CatalogItem>(`/api/catalog/item?${params.toString()}`)
+  },
+  catalogReleases: (pluginId: string, type: MediaType, id: string, episodeId?: string) => {
+    const params = new URLSearchParams({ pluginId, type, id })
+    if (episodeId) params.set('episodeId', episodeId)
+    return request<CatalogReleasePage>(`/api/catalog/releases?${params.toString()}`)
+  },
+
   embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>
     request<EmbeddedSubtitle[]>(
       `/api/embedded-subtitles/${source}/${encodeURIComponent(String(id))}`,

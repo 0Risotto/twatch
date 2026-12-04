@@ -455,6 +455,7 @@ impl Gateway {
         ConfigView {
             theme: config.web_theme,
             download_dir: config.download_dir.display().to_string(),
+            plugins_dir: config.config_dir.join("plugins").display().to_string(),
         }
     }
 

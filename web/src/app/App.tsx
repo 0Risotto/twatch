@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 
 import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
+import { CatalogPage } from '@/pages/CatalogPage'
 import { DownloadsPage } from '@/pages/DownloadsPage'
 import { HistoryPage } from '@/pages/HistoryPage'
 import { HomePage } from '@/pages/HomePage'
@@ -45,6 +46,7 @@ function AppShell() {
           <Routes>
             <Route element={<Shell />}>
               <Route index element={<HomePage />} />
+              <Route path="catalog" element={<CatalogPage />} />
               <Route path="search" element={<SearchPage />} />
               <Route path="torrent" element={<TorrentPage />} />
               <Route path="downloads" element={<DownloadsPage />} />

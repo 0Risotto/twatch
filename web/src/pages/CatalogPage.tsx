@@ -1,0 +1,469 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+
+import { useQuery } from '@tanstack/react-query'
+import {
+  BookOpen,
+  Disc3,
+  Film,
+  Gamepad2,
+  Loader2,
+  Search,
+  Settings2,
+  Sparkles,
+  Tv,
+} from 'lucide-react'
+import { motion } from 'motion/react'
+
+import type { CatalogItem, CatalogRelease, MediaType, PluginSummary } from '@/types/api'
+
+import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { formatBytes } from '@/lib/format'
+import { riseItem, stagger } from '@/lib/motion'
+import { useDebounced } from '@/lib/useDebounced'
+
+import { useAppStore } from '@/store/app'
+
+import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Modal } from '@/components/ui/Modal'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { SkeletonRows } from '@/components/ui/Skeleton'
+
+import { CoverArt } from '@/components/CoverArt'
+import { PageHeader } from '@/components/PageHeader'
+
+import { PreviewDialog, type PreviewTarget } from '@/features/torrent/PreviewDialog'
+
+const TYPE_FILTERS: Array<{ value: MediaType | 'all'; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'movie', label: 'Movies' },
+  { value: 'series', label: 'Shows' },
+  { value: 'anime', label: 'Anime' },
+  { value: 'book', label: 'Books' },
+  { value: 'music', label: 'Music' },
+  { value: 'game', label: 'Games' },
+]
+
+const TYPE_ICONS: Record<MediaType, React.ReactNode> = {
+  movie: <Film className="size-3" />,
+  series: <Tv className="size-3" />,
+  anime: <Sparkles className="size-3" />,
+  book: <BookOpen className="size-3" />,
+  music: <Disc3 className="size-3" />,
+  game: <Gamepad2 className="size-3" />,
+}
+
+function typeLabel(type: MediaType): string {
+  return {
+    movie: 'Movie',
+    series: 'Show',
+    anime: 'Anime',
+    book: 'Book',
+    music: 'Music',
+    game: 'Game',
+  }[type]
+}
+
+function byline(item: CatalogItem): string | null {
+  if (item.authors.length) return item.authors.join(', ')
+  if (item.artists.length)
+    return item.album ? `${item.artists.join(', ')} · ${item.album}` : item.artists.join(', ')
+  return null
+}
+
+function Poster({ item, className }: { item: CatalogItem; className?: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [item.artwork.poster])
+  if (item.artwork.poster && !failed) {
+    return (
+      <div
+        className={cn(
+          'relative overflow-hidden rounded-[2px] border border-[var(--border)] bg-[var(--surface-2)]',
+          className,
+        )}
+      >
+        <img
+          src={item.artwork.poster}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    )
+  }
+  return <CoverArt title={item.title} kind={item.type} className={className} />
+}
+
+function pluginName(plugins: PluginSummary[] | undefined, id: string): string {
+  return plugins?.find(plugin => plugin.id === id)?.name ?? id
+}
+
+export function CatalogPage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const config = useAppStore(state => state.config)
+  const addToast = useAppStore(state => state.addToast)
+
+  const [query, setQuery] = useState(searchParams.get('q') ?? '')
+  const [type, setType] = useState<MediaType | 'all'>('all')
+  const [selected, setSelected] = useState<CatalogItem | null>(null)
+  const [episodeId, setEpisodeId] = useState<string | null>(null)
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
+  const debounced = useDebounced(query.trim(), 280)
+  const types = type === 'all' ? [] : [type]
+  const canSearch = debounced.length >= 2
+
+  const search = useQuery({
+    queryKey: ['catalog-search', debounced, type],
+    queryFn: () => api.catalogSearch(debounced, types, 0),
+    enabled: canSearch,
+    placeholderData: previous => previous,
+    staleTime: 30_000,
+  })
+
+  const detail = useQuery({
+    queryKey: ['catalog-item', selected?.pluginId, selected?.type, selected?.id],
+    queryFn: () => api.catalogItem(selected!.pluginId, selected!.type, selected!.id),
+    enabled: selected !== null,
+    staleTime: 60_000,
+  })
+
+  const releases = useQuery({
+    queryKey: ['catalog-releases', selected?.pluginId, selected?.type, selected?.id, episodeId],
+    queryFn: () =>
+      api.catalogReleases(selected!.pluginId, selected!.type, selected!.id, episodeId ?? undefined),
+    enabled: selected !== null,
+    staleTime: 30_000,
+  })
+
+  const items = search.data?.items ?? []
+  const activeItem = detail.data ?? selected
+  const hasPlugins = (plugins.data?.length ?? 0) > 0
+  const pluginFailures = search.data?.failures ?? []
+
+  const openItem = (item: CatalogItem) => {
+    setSelected(item)
+    setEpisodeId(null)
+  }
+
+  const previewRelease = (release: CatalogRelease) => {
+    if (!release.magnet) {
+      addToast('info', 'This release does not expose a magnet link yet.')
+      return
+    }
+    setPreviewTarget({
+      url: release.magnet,
+      title: release.title,
+      meta: [release.quality, release.size ? formatBytes(release.size) : null]
+        .filter(Boolean)
+        .join(' · '),
+    })
+  }
+
+  const pluginLabel = useMemo(
+    () => (selected ? pluginName(plugins.data, selected.pluginId) : ''),
+    [plugins.data, selected],
+  )
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Catalog"
+        title="One search for every source"
+        description="Search the media plugins you installed. Plugins return catalog items and releases; twatch keeps the player and download flow."
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => navigate('/settings#plugins')}>
+            <Settings2 className="size-4" />
+            Plugins
+          </Button>
+        }
+      />
+
+      <div className="panel p-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+          {search.isFetching && (
+            <Loader2 className="absolute right-4 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--accent)]" />
+          )}
+          <input
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Search movies, shows, anime, books, music…"
+            aria-label="Search catalog"
+            autoFocus
+            className="h-12 w-full rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-11 pr-12 text-sm text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+          />
+        </div>
+        <div className="mt-3 overflow-x-auto">
+          <SegmentedControl
+            options={TYPE_FILTERS}
+            value={type}
+            onChange={value => setType(value as MediaType | 'all')}
+          />
+        </div>
+      </div>
+
+      {!hasPlugins && !plugins.isLoading && (
+        <EmptyState
+          icon={<Sparkles className="size-6" />}
+          title="No catalog plugins yet"
+          description={`Add a plugin folder below ${config?.pluginsDir ?? 'your twatch config directory'}/ and rescan. Plugins are JavaScript; no index is bundled with twatch.`}
+          action={
+            <Button variant="primary" onClick={() => navigate('/settings#plugins')}>
+              Open plugin settings
+            </Button>
+          }
+        />
+      )}
+
+      {hasPlugins && !canSearch && (
+        <EmptyState
+          icon={<Search className="size-6" />}
+          title="Search the catalog"
+          description="Type at least two characters. Results are merged across the plugins you enabled."
+        />
+      )}
+
+      {canSearch && search.isLoading && <SkeletonRows count={6} />}
+
+      {canSearch && search.isError && (
+        <EmptyState
+          icon={<Search className="size-6" />}
+          title="Catalog search failed"
+          description={
+            search.error instanceof Error ? search.error.message : 'The catalog did not respond.'
+          }
+          action={
+            <Button variant="secondary" onClick={() => void search.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      )}
+
+      {canSearch && !search.isLoading && !search.isError && items.length === 0 && (
+        <EmptyState
+          title="No catalog results"
+          description="Nothing matched that query. Try a shorter title or install another plugin."
+        />
+      )}
+
+      {pluginFailures.length > 0 && (
+        <p className="rounded-[4px] border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning)]">
+          {pluginFailures.length} plugin{pluginFailures.length === 1 ? '' : 's'} did not respond;
+          showing the remaining results.
+        </p>
+      )}
+
+      {items.length > 0 && (
+        <motion.div
+          variants={stagger}
+          initial="initial"
+          animate="animate"
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          {items.map(item => {
+            const creators = byline(item)
+            return (
+              <motion.button
+                key={`${item.pluginId}:${item.id}`}
+                variants={riseItem}
+                type="button"
+                onClick={() => openItem(item)}
+                className="panel panel-hover group flex min-w-0 gap-3 overflow-hidden p-3 text-left"
+              >
+                <Poster item={item} className="h-[126px] w-[86px] shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                    <Badge tone="accent">
+                      {TYPE_ICONS[item.type]}
+                      {typeLabel(item.type)}
+                    </Badge>
+                    {item.year && (
+                      <span className="text-[10px] text-[var(--muted)]">{item.year}</span>
+                    )}
+                  </div>
+                  <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--fg)]">
+                    {item.title}
+                  </p>
+                  {creators && (
+                    <p className="mt-1 line-clamp-1 text-[11px] text-[var(--muted)]">{creators}</p>
+                  )}
+                  {item.description && (
+                    <p className="mt-2 line-clamp-3 text-[11px] leading-relaxed text-[var(--muted)]">
+                      {item.description}
+                    </p>
+                  )}
+                  <p className="mt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--faint)]">
+                    {pluginName(plugins.data, item.pluginId)}
+                  </p>
+                </div>
+              </motion.button>
+            )
+          })}
+        </motion.div>
+      )}
+
+      {items.length > 0 && (
+        <p className="pb-2 text-center text-[10px] text-[var(--faint)]">
+          Results come from installed plugins. twatch does not bundle or proxy an index.
+        </p>
+      )}
+
+      <Modal
+        open={selected !== null}
+        onOpenChange={open => {
+          if (!open) setSelected(null)
+        }}
+        title={activeItem?.title ?? 'Catalog item'}
+        description={activeItem ? `${typeLabel(activeItem.type)} · ${pluginLabel}` : undefined}
+        maxWidth={760}
+        footer={
+          activeItem && (
+            <Button variant="secondary" onClick={() => setSelected(null)}>
+              Close
+            </Button>
+          )
+        }
+      >
+        {activeItem && (
+          <div className="space-y-5">
+            <div className="flex flex-col gap-4 sm:flex-row">
+              <Poster item={activeItem} className="h-[220px] w-[150px] shrink-0" />
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="accent">
+                    {TYPE_ICONS[activeItem.type]}
+                    {typeLabel(activeItem.type)}
+                  </Badge>
+                  {activeItem.year && (
+                    <span className="text-xs text-[var(--muted)]">{activeItem.year}</span>
+                  )}
+                </div>
+                {byline(activeItem) && (
+                  <p className="text-sm text-[var(--muted)]">{byline(activeItem)}</p>
+                )}
+                {activeItem.description && (
+                  <p className="text-sm leading-relaxed text-[var(--muted)]">
+                    {activeItem.description}
+                  </p>
+                )}
+                {activeItem.genres.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {activeItem.genres.map(genre => (
+                      <Badge key={genre}>{genre}</Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {activeItem.episodes.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+                  Episodes
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEpisodeId(null)}
+                    className={cn(
+                      'rounded-[3px] border px-2.5 py-1 text-[11px]',
+                      episodeId === null
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
+                    )}
+                  >
+                    All
+                  </button>
+                  {activeItem.episodes.map(episode => (
+                    <button
+                      key={episode.id}
+                      type="button"
+                      onClick={() => setEpisodeId(episode.id)}
+                      className={cn(
+                        'rounded-[3px] border px-2.5 py-1 text-[11px]',
+                        episodeId === episode.id
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
+                      )}
+                    >
+                      {episode.season != null && episode.episode != null
+                        ? `S${episode.season}E${episode.episode} · `
+                        : ''}
+                      {episode.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+                <span>Releases</span>
+                {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+              </h3>
+              {releases.isLoading ? (
+                <SkeletonRows count={2} />
+              ) : releases.isError ? (
+                <p className="rounded-[4px] border border-[var(--danger-soft)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                  {releases.error instanceof Error
+                    ? releases.error.message
+                    : 'Could not load releases.'}
+                </p>
+              ) : (releases.data?.releases.length ?? 0) === 0 ? (
+                <p className="text-xs text-[var(--muted)]">
+                  This plugin did not return any releases for this item.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {releases.data?.releases.map(release => (
+                    <div
+                      key={release.id}
+                      className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium text-[var(--fg)]">
+                          {release.title}
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--muted)]">
+                          <span>{release.source}</span>
+                          {release.quality && <span>{release.quality}</span>}
+                          {release.size != null && <span>{formatBytes(release.size)}</span>}
+                          {release.seeders != null && (
+                            <span className="text-[var(--success)]">{release.seeders} seeders</span>
+                          )}
+                        </p>
+                      </div>
+                      {release.magnet && (
+                        <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>
+                          Preview
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <PreviewDialog
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+        onOpen={() => {
+          setPreviewTarget(null)
+          navigate('/torrent')
+        }}
+      />
+    </div>
+  )
+}

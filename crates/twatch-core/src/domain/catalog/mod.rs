@@ -1,0 +1,268 @@
+//! Catalog entities shared by the local library and plugin sources.
+//!
+//! A catalog item describes *what* something is.  A [`CatalogRelease`]
+//! describes one place a copy can be obtained.  Playback remains a separate
+//! contract (`MediaDescriptor`).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Maximum number of catalog items requested from one plugin page.
+pub const CATALOG_PAGE_LIMIT: u32 = 50;
+
+/// The kind of media represented by a catalog item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MediaType {
+    Movie,
+    Series,
+    Anime,
+    Book,
+    Music,
+    Game,
+}
+
+impl MediaType {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Movie => "movie",
+            Self::Series => "series",
+            Self::Anime => "anime",
+            Self::Book => "book",
+            Self::Music => "music",
+            Self::Game => "game",
+        }
+    }
+}
+
+/// Artwork URLs supplied by a plugin.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Artwork {
+    #[serde(default)]
+    pub poster: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub logo: Option<String>,
+}
+
+/// A season/episode entry for series and anime.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogEpisode {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub season: Option<u16>,
+    #[serde(default)]
+    pub episode: Option<u16>,
+    #[serde(default)]
+    pub released: Option<String>,
+}
+
+/// A track entry for music releases.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogTrack {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub track_number: Option<u16>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<u64>,
+}
+
+/// A normalized media item returned by a plugin or the local library.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogItem {
+    /// Plugin-local item ID. The host attaches [`Self::plugin_id`].
+    pub id: String,
+    #[serde(default)]
+    pub plugin_id: String,
+    #[serde(rename = "type")]
+    pub media_type: MediaType,
+    pub title: String,
+    #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub year: Option<u16>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub external_ids: BTreeMap<String, String>,
+    #[serde(default)]
+    pub artwork: Artwork,
+    #[serde(default)]
+    pub episodes: Vec<CatalogEpisode>,
+    #[serde(default)]
+    pub tracks: Vec<CatalogTrack>,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub artists: Vec<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    #[serde(default)]
+    pub isbn: Option<String>,
+    /// Free-form plugin metadata. Values are strings so the model stays simple.
+    #[serde(default)]
+    pub metadata: BTreeMap<String, String>,
+}
+
+/// Where a release can be obtained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReleaseSource {
+    Torrent,
+    Http,
+    Local,
+}
+
+/// One downloadable or playable source for a catalog item.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogRelease {
+    pub id: String,
+    #[serde(default)]
+    pub plugin_id: String,
+    pub item_id: String,
+    #[serde(default)]
+    pub episode_id: Option<String>,
+    pub title: String,
+    pub source: ReleaseSource,
+    #[serde(default)]
+    pub quality: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub seeders: Option<u64>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub leechers: Option<u64>,
+    #[serde(default)]
+    pub magnet: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// Search request sent to a plugin.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogSearchRequest {
+    pub query: String,
+    pub types: Vec<MediaType>,
+    pub page: u32,
+    pub limit: u32,
+}
+
+/// One page of catalog items.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogItemPage {
+    #[serde(default)]
+    pub items: Vec<CatalogItem>,
+    #[serde(default)]
+    pub next_page: Option<u32>,
+}
+
+/// One page of releases for an item or episode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogReleasePage {
+    #[serde(default)]
+    pub releases: Vec<CatalogRelease>,
+}
+
+/// Request for a full catalog item.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogItemRequest {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub media_type: MediaType,
+}
+
+/// Request for one manifest-declared catalog row.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogRowRequest {
+    pub catalog_id: String,
+    #[serde(rename = "type")]
+    pub media_type: MediaType,
+    pub page: u32,
+    #[serde(default)]
+    pub query: Option<String>,
+}
+
+/// Full item response from a plugin.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogItemResponse {
+    #[serde(default)]
+    pub item: Option<CatalogItem>,
+}
+
+/// Request for releases attached to a catalog item or episode.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogReleaseRequest {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub media_type: MediaType,
+    #[serde(default)]
+    pub episode_id: Option<String>,
+}
+
+/// A plugin that failed during an aggregate request.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogFailure {
+    pub plugin_id: String,
+    pub message: String,
+}
+
+/// Aggregated search response. Local results can be added by the caller later.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogSearchResponse {
+    pub items: Vec<CatalogItem>,
+    pub failures: Vec<CatalogFailure>,
+}
+
+/// Catalog row declared by a plugin manifest.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogRow {
+    pub plugin_id: String,
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub media_type: MediaType,
+}

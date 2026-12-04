@@ -69,7 +69,7 @@ packaging, releases, and NixOS configuration.
 ## Docs
 
 - [Architecture](docs/architecture.md)
-- [Catalog and addons](docs/catalog.md)
+- [Catalog and plugins](docs/catalog.md)
 - [Development](docs/development.md)
 - [Desktop packaging](docs/desktop.md)
 - [Conventions](docs/conventions.md)

@@ -1,429 +1,413 @@
-# Catalog and addon architecture
+# Catalog and plugin architecture
 
-This document describes the planned media catalog: one searchable index for
-local media, torrent releases, and user-configured addons. It is intentionally
-separate from the existing playback contract in `MediaDescriptor`.
+This document describes twatch's media catalog and the local JavaScript plugin
+contract. The catalog is separate from playback: a catalog item describes media,
+a release describes where a copy can be obtained, and the existing player
+contract handles playback.
 
 ## Goals
 
-- Search local files and remote addon results from one place.
-- Support movies, series, anime, books, music, and future media types.
-- Attach multiple releases and local files to one catalog item.
-- Keep existing torrent search, downloads, and playback working.
-- Let users add and remove indexing sources without rebuilding twatch.
-- Keep indexing sources out of the repository. No indexer is bundled.
+- Search local media and installed plugins from one catalog.
+- Support movies, series, anime, books, music, and games.
+- Let users install plugins from a local folder now and from repositories later.
+- Keep indexing sources out of the twatch repository.
+- Reuse the existing preview, download, and player flow for selected releases.
+- Keep the protocol generic. Do not hardcode provider categories or ID systems.
 
 ## Non-goals for the first implementation
 
-- Running untrusted native plugins.
-- Bundling or naming specific content providers.
-- Replacing the existing playback queue or torrent engine.
-- Reading every book/comic format inside the app.
-- Automatic downloading or playback of remote releases.
+- HTTP addon compatibility.
+- Running native plugins.
+- Bundling an index or a content source.
+- A central remote media database.
+- A SQLite/FTS index before search performance requires it.
+- Book, comic, or music readers beyond the existing local file support.
 
-## Core model
-
-Three concepts stay separate:
+## Three-layer model
 
 ```text
 CatalogItem     what the media is
 Release         where a copy can be obtained
-PlaybackTrack   how a selected file is played
+PlaybackTrack   how the selected file is played
 ```
 
-`MediaDescriptor` remains the playback contract. It is not a catalog record.
+`MediaDescriptor` remains the playback contract. It is not extended with catalog
+metadata.
 
-### CatalogItem
+## Catalog types
 
-```rust
-pub enum MediaType {
-    Movie,
-    Series,
-    Anime,
-    Book,
-    Music,
-    Game,
-}
-
-pub struct CatalogItem {
-    pub id: String,
-    pub media_type: MediaType,
-    pub title: String,
-    pub original_title: Option<String>,
-    pub year: Option<u16>,
-    pub description: Option<String>,
-    pub genres: Vec<String>,
-    pub external_ids: BTreeMap<String, String>,
-    pub artwork: Option<Artwork>,
-    pub metadata: CatalogMetadata,
-}
-```
-
-`CatalogMetadata` is a typed enum or map for type-specific fields:
-
-- series: seasons, episodes, status
-- anime: seasons, episodes, studio
-- book: authors, publisher, ISBN, page count
-- music: artists, album, tracks, release date
-- game: platform, developer, release date
-
-Start with a small common model and add typed variants as the UI needs them.
-Do not put arbitrary JSON into the catalog item unless it is namespaced metadata
-from an addon.
-
-### Release
-
-```rust
-pub enum ReleaseSource {
-    LocalFile,
-    Torrent,
-    Addon,
-}
-
-pub struct Release {
-    pub id: String,
-    pub catalog_item_id: String,
-    pub source: ReleaseSource,
-    pub title: String,
-    pub quality: Option<String>,
-    pub size: Option<u64>,
-    pub seeders: Option<u64>,
-    pub leechers: Option<u64>,
-    pub magnet: Option<String>,
-    pub info_hash: Option<String>,
-    pub local_file_id: Option<String>,
-    pub addon_id: Option<String>,
-}
-```
-
-A catalog item may have zero or more releases. Local files are indexed even when
-no remote release exists.
-
-### Local file
-
-```rust
-pub struct LocalMediaFile {
-    pub id: String,
-    pub catalog_item_id: Option<String>,
-    pub root: LibraryRoot,
-    pub relative_path: String,
-    pub name: String,
-    pub size: u64,
-    pub modified_ms: Option<u64>,
-    pub media_kind: MediaKind,
-}
-```
-
-The existing `LibraryEntry` can remain as the download/stream view. The catalog
-stores the durable index and maps local files to catalog items.
-
-## Identity and deduplication
-
-Every catalog item gets a stable ID:
+`MediaType`:
 
 ```text
-addon:{addon_id}:{type}:{addon_item_id}
-local:{sha256(canonical_path)}
+movie | series | anime | book | music | game
 ```
 
-When an addon supplies an external ID (for example an ISBN, a music release ID,
-or another namespace), store it in `external_ids`. Deduplicate in this order:
+`CatalogItem` carries the common fields used by every type:
 
-1. exact external ID match
-2. addon ID match
-3. normalized title + year + media type
-4. keep separate records
+```text
+id, pluginId, type, title, originalTitle, year, description,
+genres, externalIds, artwork, episodes, tracks, authors, artists,
+album, isbn, metadata
+```
 
-Never merge solely on a torrent name. Release names are noisy.
+Type-specific data stays in the same normalized shape:
 
-## Addon protocol
+- series/anime: `episodes`
+- music: `tracks`, `artists`, `album`
+- books: `authors`, `isbn`
 
-The first plugin type is an HTTP JSON addon. Addons do not execute inside twatch.
+`CatalogRelease` carries availability:
 
-### Manifest
+```text
+id, pluginId, itemId, episodeId, title, source, quality,
+size, seeders, leechers, magnet, url
+```
+
+`source` is `torrent`, `http`, or `local`. The UI decides what can be previewed
+based on the source fields available.
+
+## Plugin discovery
+
+Plugins live in the twatch config directory:
+
+```text
+$XDG_CONFIG_HOME/twatch/plugins/<plugin-id>/
+├── manifest.json
+└── index.js
+```
+
+The host scans direct child directories. A plugin with a malformed manifest is
+skipped and logged; it cannot block other plugins.
+
+A repository is a list of plugin paths. The first implementation discovers local
+folders only. Repository installation is added after the sandbox is complete.
+
+```json
+[
+  { "main": "plugins/anime" },
+  { "main": "plugins/books" }
+]
+```
+
+## Plugin manifest
 
 ```json
 {
-  "id": "example.index",
-  "name": "Example index",
+  "apiVersion": 1,
+  "id": "example.media",
+  "name": "Example Media",
   "version": "1.0.0",
   "description": "Optional description",
-  "resources": ["catalog", "meta", "stream"],
+  "main": "index.js",
   "types": ["movie", "series", "anime", "book", "music"],
-  "idPrefixes": [],
+  "resources": ["search", "catalog", "meta", "releases"],
   "catalogs": [
-    {
-      "type": "movie",
-      "id": "popular",
-      "name": "Popular"
-    }
-  ]
+    { "id": "popular", "name": "Popular", "type": "movie" }
+  ],
+  "permissions": ["network"]
 }
 ```
 
-Manifest URL:
+Manifest rules:
 
-```text
-GET {base_url}/manifest.json
+- `id` is stable and limited to ASCII letters, numbers, `.`, `_`, and `-`.
+- `main` is relative, stays inside the plugin directory, and ends in `.js` or
+  `.mjs`.
+- Every catalog `type` must appear in `types`.
+- A manifest that declares catalogs must also declare the `catalog` resource.
+- `network` must be declared before the plugin can make HTTP requests.
+
+## Plugin API
+
+The entry module exports a default class:
+
+```js
+export default class Plugin {
+  async search(ctx, request) {
+    return { items: [], nextPage: null }
+  }
+
+  async catalog(ctx, request) {
+    return { items: [], nextPage: null }
+  }
+
+  async meta(ctx, request) {
+    return { item: null }
+  }
+
+  async releases(ctx, request) {
+    return { releases: [] }
+  }
+}
 ```
 
-### Catalog/search
+Every method is optional. The host returns an empty response for a missing
+method.
 
-```text
-GET {base_url}/catalog/{type}/{catalog_id}.json?query=...&skip=...
-```
+### Requests
 
-Response:
+Search:
 
 ```json
 {
-  "metas": [
+  "query": "dune",
+  "types": ["movie", "book"],
+  "page": 0,
+  "limit": 50
+}
+```
+
+Catalog row:
+
+```json
+{
+  "catalogId": "popular",
+  "type": "movie",
+  "page": 0,
+  "query": null
+}
+```
+
+Item:
+
+```json
+{ "id": "item-id", "type": "movie" }
+```
+
+Releases:
+
+```json
+{ "id": "item-id", "type": "series", "episodeId": "item-id:1:2" }
+```
+
+### Responses
+
+Search and catalog rows return:
+
+```json
+{
+  "items": [
     {
       "id": "item-id",
       "type": "movie",
-      "name": "Title",
-      "year": 2024,
-      "poster": "https://...",
-      "description": "...",
-      "externalIds": {
-        "namespace": "value"
-      }
+      "title": "Title",
+      "year": 2025,
+      "description": "Optional",
+      "artwork": { "poster": "https://..." },
+      "externalIds": { "isbn": "..." }
     }
-  ]
+  ],
+  "nextPage": null
 }
 ```
 
-### Metadata
+Meta returns:
 
-```text
-GET {base_url}/meta/{type}/{item_id}.json
+```json
+{ "item": { "id": "item-id", "type": "movie", "title": "Title" } }
 ```
 
-Returns one full catalog item plus optional episodes, tracks, or chapters.
-
-### Streams
-
-```text
-GET {base_url}/stream/{type}/{item_id}.json
-```
-
-Returns releases:
+Releases return:
 
 ```json
 {
-  "streams": [
+  "releases": [
     {
-      "name": "Release name",
-      "infoHash": "...",
-      "magnet": "magnet:?xt=urn:btih:...",
+      "id": "release-id",
+      "itemId": "item-id",
+      "title": "Release name",
+      "source": "torrent",
+      "quality": "1080p",
       "size": 123456789,
-      "seeders": 12,
-      "leechers": 3,
-      "quality": "1080p"
+      "seeders": 10,
+      "magnet": "magnet:?xt=urn:btih:..."
     }
   ]
 }
 ```
 
-The existing torrent preview/watch flow consumes the selected magnet. Addons only
-return metadata and source locations; they do not download or play content.
+The host attaches `pluginId` to items and releases. Plugin item IDs are local to
+that plugin.
 
-## Storage
+### Context
 
-Use SQLite with FTS5 for the catalog index.
+The plugin receives a small context object:
 
-Proposed tables:
-
-```text
-schema_version
-catalog_items
-catalog_external_ids
-catalog_items_fts
-releases
-local_media_files
-addons
-addon_catalog_cache
-addon_failures
+```js
+ctx = {
+  pluginId: "example.media",
+  version: "1.0.0",
+  fetchJson: async (url, options) => {},
+  fetchText: async (url, options) => {},
+  log: (...values) => {},
+}
 ```
 
-Important indexes:
+`fetchJson` and `fetchText` use the host HTTP client. Only `http` and `https`
+URLs are allowed. The host applies a timeout and a response-size limit, and it
+does not expose the twatch auth token.
+
+## Runtime and security
+
+Plugins are untrusted code even when they live on the local disk.
+
+- Each plugin call gets a fresh JavaScript runtime.
+- Execution happens on a blocking worker, not the server's async core.
+- Runtime memory and stack limits are applied.
+- An interrupt handler limits wall-clock execution.
+- The plugin gets no filesystem API in the first version.
+- The plugin gets no shell or native module access.
+- Network access requires the `network` permission.
+- Plugin IDs are namespaced by the host.
+- Errors from one plugin are returned as failures while other plugins continue.
+
+Remote repository installation will not be enabled until the sandbox has been
+reviewed and the repository download path is pinned.
+
+## Search flow
 
 ```text
-catalog_items(media_type, title)
-catalog_items(year)
-catalog_external_ids(namespace, value)
-releases(catalog_item_id)
-local_media_files(root, relative_path)
-catalog_items_fts(title, original_title, description)
+user query
+   ↓
+filter enabled plugins by resource + media type
+   ↓
+call search on matching plugins in parallel
+   ↓
+normalize items with plugin IDs
+   ↓
+deduplicate by external ID, then title + year + type
+   ↓
+show one result grid with plugin source labels
 ```
 
-Migrations are versioned and run at daemon startup. The database lives under the
-configured twatch config directory, not inside the torrent cache.
+The first implementation returns partial results on plugin failure. A failure
+list is included in the API response and shown as a warning in the UI.
+
+## Local library
+
+The existing library scanner remains the local source. It is not replaced by a
+database in the first implementation.
+
+Future work:
+
+- import local files as catalog items
+- extend scanning to books and music
+- match local files against plugin items
+- add a persistent cache only when needed
 
 ## Backend layers
 
 ```text
 twatch-core
-  catalog model
-  addon protocol types
-  repository and addon ports
+  catalog and plugin value types
+  manifest validation
 
 twatch-engine
-  SQLite catalog repository
-  HTTP addon client
-  local metadata extraction
+  local plugin discovery
+  JavaScript runtime
+  aggregate search/meta/releases
 
 twatch-server
-  catalog routes
-  addon management routes
+  plugin and catalog routes
 
 web
   catalog search
-  item detail
-  source selection
-  addon settings
+  item details and releases
+  plugin settings
 ```
 
-The catalog is an application service. It must not depend on HTTP route types or
-React state.
-
-## API sketch
+## API
 
 ```text
-GET    /api/catalog/search?q=&type=&page=
-GET    /api/catalog/items/{id}
-GET    /api/catalog/items/{id}/releases
-POST   /api/catalog/local/rescan
-GET    /api/catalog/addons
-POST   /api/catalog/addons
-DELETE /api/catalog/addons/{id}
-POST   /api/catalog/addons/{id}/test
-GET    /api/catalog/catalogs
+GET  /api/plugins
+POST /api/plugins/rescan
+GET  /api/catalog/rows
+GET  /api/catalog/search?q=&types=&page=
+GET  /api/catalog/item?pluginId=&type=&id=
+GET  /api/catalog/releases?pluginId=&type=&id=&episodeId=
 ```
 
-Existing `/api/search`, `/api/library`, `/api/downloads`, and player routes remain
-during migration.
+Existing torrent search, library, downloads, and player routes are unchanged.
 
-## Search flow
+## UI
 
-1. Query the local catalog through FTS5.
-2. Query enabled addons in parallel when a query or catalog is selected.
-3. Normalize results into catalog items and releases.
-4. Deduplicate by external ID, then addon ID, then title/year/type.
-5. Rank local matches and available releases above remote-only matches.
-6. Return paginated catalog items with source counts.
+- **Catalog** page: query, media-type filters, merged results, source labels.
+- **Item detail**: artwork, description, creators, episodes/tracks, releases.
+- **Release preview**: torrent releases use the existing preview dialog and
+  player flow.
+- **Settings → Plugins**: local plugin list, capabilities, permission labels, and
+  rescan.
 
-Addon failures are isolated. One slow or broken addon must not block local
-results or other addons.
+There are no provider categories in the UI. Plugin manifests define their own
+catalog rows.
 
-## UI plan
+## Testing
 
-### Search
-
-Tabs:
+The example plugin is synthetic and offline:
 
 ```text
-All | Movies | Shows | Anime | Books | Music | Games
+examples/plugins/demo/
+├── manifest.json
+└── index.js
 ```
 
-Each card represents a catalog item. Local availability is shown as a badge.
+Install it locally:
 
-### Detail
+```bash
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/twatch/plugins"
+cp -r examples/plugins/demo "${XDG_CONFIG_HOME:-$HOME/.config}/twatch/plugins/"
+```
 
-Show:
+Then press **Rescan** in Settings.
 
-- artwork, title, year, description
-- type-specific metadata
-- local files
-- remote releases
-- play/download actions
-
-The existing raw torrent list remains available as a secondary "All releases"
-view for users who want it.
-
-### Settings
-
-Add an **Indexers** section:
-
-- add addon URL
-- test connection
-- show media types and capabilities
-- enable/disable
-- reorder
-- remove
-
-No addon is enabled by default.
-
-## Security
-
-- Addons are JSON-only. Do not execute remote JavaScript or native code.
-- Require HTTPS by default; allow HTTP only for localhost/development.
-- Apply request timeouts, redirect limits, response-size limits, and concurrency
-  limits.
-- Reject malformed manifests and oversized responses.
-- Do not send the twatch auth token to addons.
-- Treat addon URLs as user secrets when they contain tokens.
-- Keep source URLs out of logs.
-- Future WASM plugins need explicit filesystem/network capabilities.
+Tests use temporary plugin directories. Real indexes, tokens, and private
+sources are never committed. Repository code is not loaded from a remote source
+in the first version.
 
 ## Phases
 
-### Phase 1: Catalog foundation
+### Phase 1: Foundation (in progress)
 
-- Add catalog models and generated TypeScript types.
-- Add SQLite repository, migrations, and FTS5.
-- Index the existing local library into the catalog.
-- Extend the scanner to books and music.
-- Add local catalog search API and tests.
+- catalog and manifest types
+- local plugin discovery
+- JavaScript runtime and host HTTP bridge
+- search/meta/releases API
+- Catalog page and plugin settings
+- demo plugin and integration tests
 
-### Phase 2: Addon protocol
+### Phase 2: Local media
 
-- Manifest validation and addon client.
-- Addon settings and test-connection flow.
-- Catalog/meta/stream response normalization.
-- Timeout/failure isolation.
+- import the existing library into catalog results
+- extend scanning to books and music
+- local file metadata and sidecar support
+- local release selection into the existing player
 
-### Phase 3: Unified search
+### Phase 3: Repositories
 
-- Merge local and addon results.
-- Type filters, deduplication, pagination.
-- Catalog detail page.
-- Source selection into the existing preview/download/player flow.
+- local and remote repository indexes
+- plugin installation and updates
+- version/commit pinning
+- permission review before enabling remote code
 
-### Phase 4: Rich media
+### Phase 4: Rich metadata
 
-- Seasons and episodes.
-- Book authors and series.
-- Music artists, albums, and tracks.
-- Anime-specific filtering.
-- Metadata/artwork cache.
+- series/anime episode selection
+- book authors, ISBN, and reading action
+- music artist, album, and track playback
+- artwork and metadata caching
 
 ### Phase 5: Background indexing
 
-- Filesystem watchers.
-- Incremental rescans.
-- Addon refresh jobs.
-- Optional WASM indexing plugins.
+- filesystem watchers
+- incremental local scans
+- plugin refresh jobs
+- optional sandboxed WASM plugins
 
-## Decisions still open
+## Deferred decisions
 
-- Exact SQLite dependency (`rusqlite` bundled vs system SQLite).
-- Whether addon manifests use a custom schema or a compatible media-center
-  subset.
-- How to identify local files that do not match a known catalog item.
-- Whether books and music get first-class detail pages before playback support.
-- When to introduce the catalog as the default search surface.
-
-The first implementation should prove the vertical slice:
-
-```text
-local file or addon result
-        ↓
-normalized catalog item
-        ↓
-detail page with sources
-        ↓
-existing torrent preview or local player
-```
-
-No indexer sources are bundled with twatch. Users choose which addons to enable.
+- Persistent local index (SQLite/FTS) and its migration path.
+- Remote repository hosting and update policy.
+- Package signing and integrity verification.
+- Whether plugin code should run in a dedicated process rather than an embedded
+  runtime.
+- How local files are matched to plugin-provided catalog identities.

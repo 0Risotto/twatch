@@ -1,0 +1,137 @@
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
+
+import { api } from '@/lib/api'
+
+import { useAppStore } from '@/store/app'
+
+import { CatalogPage } from './CatalogPage'
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    plugins: vi.fn(),
+    catalogSearch: vi.fn(),
+    catalogItem: vi.fn(),
+    catalogReleases: vi.fn(),
+  },
+}))
+
+const plugin: PluginSummary = {
+  id: 'demo.catalog',
+  name: 'Demo catalog',
+  version: '1.0.0',
+  description: 'Synthetic catalog',
+  types: ['movie', 'book'],
+  resources: ['search', 'meta', 'releases'],
+  catalogs: [],
+  permissions: [],
+  enabled: true,
+  error: null,
+}
+
+const item: CatalogItem = {
+  id: 'demo-movie',
+  pluginId: 'demo.catalog',
+  type: 'movie',
+  title: 'Demo Movie',
+  originalTitle: null,
+  year: 2026,
+  description: 'A synthetic movie.',
+  genres: ['Demo'],
+  externalIds: {},
+  artwork: { poster: null, background: null, logo: null },
+  episodes: [],
+  tracks: [],
+  authors: [],
+  artists: [],
+  album: null,
+  isbn: null,
+  metadata: {},
+}
+
+const release: CatalogRelease = {
+  id: 'demo-release',
+  pluginId: 'demo.catalog',
+  itemId: 'demo-movie',
+  episodeId: null,
+  title: 'Demo Movie · 1080p',
+  source: 'torrent',
+  quality: '1080p',
+  size: 123456789,
+  seeders: 12,
+  leechers: 2,
+  magnet: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+  url: null,
+}
+
+function renderPage(initialEntry = '/catalog?q=demo') {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Routes>
+          <Route path="/catalog" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  useAppStore.setState({ config: null })
+})
+
+describe('CatalogPage', () => {
+  it('shows merged catalog results and opens an item with its releases', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(item)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [release] })
+
+    renderPage()
+
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+    expect(screen.getByText('Demo catalog')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
+
+    expect(await screen.findByText('Demo Movie · 1080p')).toBeInTheDocument()
+    expect(screen.getByText('1080p')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
+  })
+
+  it('shows the plugin setup state when no plugins are installed', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([])
+    useAppStore.setState({
+      config: {
+        theme: 'mono-dark',
+        downloadDir: '/downloads/twatch',
+        pluginsDir: '/config/twatch/plugins',
+      },
+    })
+
+    renderPage('/catalog')
+
+    expect(await screen.findByText('No catalog plugins yet')).toBeInTheDocument()
+    expect(screen.getByText(/\/config\/twatch\/plugins/)).toBeInTheDocument()
+  })
+
+  it('passes the selected type to the search request', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+
+    renderPage()
+    await screen.findByText('Demo Movie')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Anime' }))
+    expect(api.catalogSearch).toHaveBeenLastCalledWith('demo', ['anime'], 0)
+  })
+})
