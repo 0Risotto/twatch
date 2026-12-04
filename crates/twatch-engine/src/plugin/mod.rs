@@ -5,13 +5,14 @@ mod runtime;
 
 pub use repository::RepositoryClient;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use anyhow::{Context, Result};
 use futures_util::stream::{self, StreamExt};
+use serde::{Deserialize, Serialize};
 use twatch_core::domain::catalog::{
     CATALOG_PAGE_LIMIT, CatalogFailure, CatalogItem, CatalogItemPage, CatalogItemRequest,
     CatalogItemResponse, CatalogReleasePage, CatalogReleaseRequest, CatalogRow, CatalogRowRequest,
@@ -23,6 +24,7 @@ use runtime::{PluginMethod, request_json};
 
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const PLUGIN_CONCURRENCY: usize = 4;
+const STATE_FILE: &str = "plugins-state.json";
 
 /// A loaded plugin.  Runtime execution is stateless: every call gets a fresh
 /// JavaScript context, so this only stores on-disk metadata.
@@ -30,6 +32,7 @@ const PLUGIN_CONCURRENCY: usize = 4;
 struct LoadedPlugin {
     dir: PathBuf,
     manifest: PluginManifest,
+    enabled: bool,
 }
 
 /// Discovery and aggregate execution for local plugins.
@@ -57,6 +60,7 @@ impl PluginRegistry {
             *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
             return;
         }
+        let disabled = read_state(&self.state_path());
         let Ok(entries) = fs::read_dir(root) else {
             tracing::warn!("could not read plugin directory {}", root.display());
             *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
@@ -70,8 +74,9 @@ impl PluginRegistry {
                 continue;
             }
             match load_one(&path) {
-                Ok(plugin) => {
-                    tracing::info!(plugin = %plugin.manifest.id, "loaded plugin");
+                Ok(mut plugin) => {
+                    plugin.enabled = !disabled.contains(&plugin.manifest.id);
+                    tracing::info!(plugin = %plugin.manifest.id, enabled = plugin.enabled, "loaded plugin");
                     loaded.push(plugin);
                 }
                 Err(error) => {
@@ -83,6 +88,47 @@ impl PluginRegistry {
         *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
     }
 
+    /// Enable or disable an installed plugin. The state is persisted next to
+    /// the plugin folders so restarting the daemon keeps the choice.
+    pub fn set_enabled(&self, plugin_id: &str, enabled: bool) -> Result<Option<PluginSummary>> {
+        let mut plugins = self.plugins.write().unwrap_or_else(|e| e.into_inner());
+        let Some(plugin) = plugins.iter_mut().find(|plugin| plugin.manifest.id == plugin_id) else {
+            return Ok(None);
+        };
+        plugin.enabled = enabled;
+        let summary = summary_for(plugin);
+        let disabled: Vec<String> = plugins
+            .iter()
+            .filter(|plugin| !plugin.enabled)
+            .map(|plugin| plugin.manifest.id.clone())
+            .collect();
+        drop(plugins);
+        write_state(&self.state_path(), &disabled)?;
+        Ok(Some(summary))
+    }
+
+    /// Remove an installed plugin directory. Returns `false` when the plugin
+    /// is not installed.
+    pub fn remove(&self, plugin_id: &str) -> Result<bool> {
+        let Some(plugin) = self.find_any(plugin_id) else {
+            return Ok(false);
+        };
+        if plugin.dir.parent() != Some(self.root.as_path()) || !plugin.dir.is_dir() {
+            anyhow::bail!("refusing to remove an unsafe plugin path");
+        }
+        fs::remove_dir_all(&plugin.dir).context("failed to remove plugin directory")?;
+        let mut disabled: Vec<String> = read_state(&self.state_path()).into_iter().collect();
+        disabled.retain(|id| id != plugin_id);
+        disabled.sort();
+        write_state(&self.state_path(), &disabled)?;
+        self.reload();
+        Ok(true)
+    }
+
+    fn state_path(&self) -> PathBuf {
+        self.root.join(STATE_FILE)
+    }
+
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
@@ -90,12 +136,7 @@ impl PluginRegistry {
 
     #[must_use]
     pub fn summaries(&self) -> Vec<PluginSummary> {
-        self.plugins
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .map(|plugin| PluginSummary::from_manifest(&plugin.manifest))
-            .collect()
+        self.plugins.read().unwrap_or_else(|e| e.into_inner()).iter().map(summary_for).collect()
     }
 
     #[must_use]
@@ -104,6 +145,7 @@ impl PluginRegistry {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|plugin| plugin.enabled)
             .flat_map(|plugin| {
                 plugin.manifest.catalogs.iter().map(|catalog| CatalogRow {
                     plugin_id: plugin.manifest.id.clone(),
@@ -247,13 +289,18 @@ impl PluginRegistry {
     }
 
     fn find(&self, plugin_id: &str) -> Result<LoadedPlugin> {
+        self.find_any(plugin_id)
+            .filter(|plugin| plugin.enabled)
+            .with_context(|| format!("plugin `{plugin_id}` is not installed or is disabled"))
+    }
+
+    fn find_any(&self, plugin_id: &str) -> Option<LoadedPlugin> {
         self.plugins
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|plugin| plugin.manifest.id == plugin_id)
             .cloned()
-            .with_context(|| format!("plugin `{plugin_id}` is not installed"))
     }
 
     fn plugins_for(&self, resource: PluginResource, types: &[MediaType]) -> Vec<LoadedPlugin> {
@@ -261,6 +308,7 @@ impl PluginRegistry {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|plugin| plugin.enabled)
             .filter(|plugin| plugin.manifest.resources.contains(&resource))
             .filter(|plugin| {
                 types.is_empty()
@@ -318,7 +366,36 @@ fn load_one(dir: &Path) -> Result<LoadedPlugin> {
     let manifest: PluginManifest =
         serde_json::from_str(&contents).context("manifest is not valid JSON")?;
     manifest.validate().context("manifest validation failed")?;
-    Ok(LoadedPlugin { dir: dir.to_path_buf(), manifest })
+    Ok(LoadedPlugin { dir: dir.to_path_buf(), manifest, enabled: true })
+}
+
+fn summary_for(plugin: &LoadedPlugin) -> PluginSummary {
+    let mut summary = PluginSummary::from_manifest(&plugin.manifest);
+    summary.enabled = plugin.enabled;
+    summary
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PluginState {
+    #[serde(default)]
+    disabled: Vec<String>,
+}
+
+fn read_state(path: &Path) -> HashSet<String> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|contents| serde_json::from_str::<PluginState>(&contents).ok())
+        .map(|state| state.disabled.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn write_state(path: &Path, disabled: &[String]) -> Result<()> {
+    let state = PluginState { disabled: disabled.to_vec() };
+    let json = serde_json::to_string_pretty(&state).context("failed to serialize plugin state")?;
+    let temp = path.with_extension("tmp");
+    fs::write(&temp, json).context("failed to write plugin state")?;
+    fs::rename(&temp, path).context("failed to replace plugin state")?;
+    Ok(())
 }
 
 /// Plugin IDs are namespaced with the host.  This helper keeps the distinction

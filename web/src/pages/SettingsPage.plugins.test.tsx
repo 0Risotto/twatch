@@ -19,6 +19,8 @@ vi.mock('@/lib/api', () => ({
     previewPluginRepository: vi.fn(),
     installPlugins: vi.fn(),
     rescanPlugins: vi.fn(),
+    setPluginEnabled: vi.fn(),
+    removePlugin: vi.fn(),
     patchConfig: vi.fn(),
   },
 }))
@@ -102,5 +104,35 @@ describe('Settings plugin repositories', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install selected (1)' }))
 
     await waitFor(() => expect(api.installPlugins).toHaveBeenCalledWith('/repo', ['repo.demo']))
+  })
+
+  it('disables and removes an installed plugin', async () => {
+    vi.mocked(api.getSearchConfig).mockResolvedValue({
+      url: '',
+      headers: {},
+      fieldMap: {
+        name: 'name',
+        infoHash: 'info_hash',
+        seeders: 'seeders',
+        leechers: 'leechers',
+        size: 'size',
+        username: 'username',
+        category: 'category',
+      },
+      blockedCategories: [],
+    })
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.setPluginEnabled).mockResolvedValue({ ...plugin, enabled: false })
+    vi.mocked(api.removePlugin).mockResolvedValue({ ok: true })
+
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
+    await waitFor(() => expect(api.setPluginEnabled).toHaveBeenCalledWith('repo.demo', false))
+
+    fireEvent.click(screen.getByLabelText('Remove Repository demo'))
+    expect(await screen.findByRole('heading', { name: 'Remove this plugin?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
+    await waitFor(() => expect(api.removePlugin).toHaveBeenCalledWith('repo.demo'))
   })
 })

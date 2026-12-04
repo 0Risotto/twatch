@@ -103,6 +103,9 @@ export const api = {
 
   plugins: () => request<PluginSummary[]>('/api/plugins'),
   rescanPlugins: () => post<PluginSummary[]>('/api/plugins/rescan'),
+  setPluginEnabled: (id: string, enabled: boolean) =>
+    patch<PluginSummary>(`/api/plugins/${encodeURIComponent(id)}`, { enabled }),
+  removePlugin: (id: string) => del<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}`),
   previewPluginRepository: (url: string) =>
     post<RepositoryPreview>('/api/plugins/repository/preview', { url }),
   installPlugins: (url: string, pluginIds: string[]) =>

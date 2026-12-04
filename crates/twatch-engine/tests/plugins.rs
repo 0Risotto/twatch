@@ -287,3 +287,28 @@ async fn installs_a_plugin_from_a_local_http_repository() {
     server.abort();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn disables_persists_and_removes_plugins() {
+    let root = scratch_dir("state");
+    write_demo(&root);
+    let registry = PluginRegistry::load(root.clone());
+    assert!(registry.summaries()[0].enabled);
+
+    let summary = registry.set_enabled("demo.catalog", false).unwrap().expect("summary");
+    assert!(!summary.enabled);
+    let disabled = registry.search("demo", vec![MediaType::Movie], 0).await;
+    assert!(disabled.items.is_empty());
+
+    drop(registry);
+    let reloaded = PluginRegistry::load(root.clone());
+    assert!(!reloaded.summaries()[0].enabled);
+    assert!(reloaded.set_enabled("demo.catalog", true).unwrap().expect("summary").enabled);
+    assert_eq!(reloaded.search("demo movie", vec![MediaType::Movie], 0).await.items.len(), 1);
+
+    assert!(reloaded.remove("demo.catalog").unwrap());
+    assert!(reloaded.summaries().is_empty());
+    assert!(!reloaded.remove("demo.catalog").unwrap());
+
+    fs::remove_dir_all(root).unwrap();
+}

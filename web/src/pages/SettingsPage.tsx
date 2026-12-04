@@ -7,10 +7,12 @@ import {
   ExternalLink,
   Monitor,
   Palette,
+  Power,
   RefreshCw,
   Search,
   Server,
   Sparkles,
+  Trash2,
 } from 'lucide-react'
 
 import type {
@@ -27,8 +29,9 @@ import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/li
 import { useAppStore } from '@/store/app'
 import { type MotionPreference, useUiStore } from '@/store/ui'
 
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { Field, Label, TextInput } from '@/components/ui/Field'
+import { Modal } from '@/components/ui/Modal'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
@@ -62,6 +65,9 @@ export function SettingsPage() {
   const searchConfig = useQuery({ queryKey: ['searchConfig'], queryFn: api.getSearchConfig })
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const [rescanningPlugins, setRescanningPlugins] = useState(false)
+  const [togglingPlugin, setTogglingPlugin] = useState<string | null>(null)
+  const [removePluginTarget, setRemovePluginTarget] = useState<PluginSummary | null>(null)
+  const [removingPlugin, setRemovingPlugin] = useState(false)
   const [repositoryUrl, setRepositoryUrl] = useState('')
   const [repositoryPreview, setRepositoryPreview] = useState<RepositoryPreview | null>(null)
   const [selectedRepositoryPlugins, setSelectedRepositoryPlugins] = useState<string[]>([])
@@ -177,6 +183,34 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not rescan plugins')
     } finally {
       setRescanningPlugins(false)
+    }
+  }
+
+  const togglePlugin = async (plugin: PluginSummary) => {
+    setTogglingPlugin(plugin.id)
+    try {
+      await api.setPluginEnabled(plugin.id, !plugin.enabled)
+      await plugins.refetch()
+      addToast('success', plugin.enabled ? 'Plugin disabled' : 'Plugin enabled')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not update plugin')
+    } finally {
+      setTogglingPlugin(null)
+    }
+  }
+
+  const removePlugin = async () => {
+    if (!removePluginTarget) return
+    setRemovingPlugin(true)
+    try {
+      await api.removePlugin(removePluginTarget.id)
+      await plugins.refetch()
+      setRemovePluginTarget(null)
+      addToast('success', 'Plugin removed')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not remove plugin')
+    } finally {
+      setRemovingPlugin(false)
     }
   }
 
@@ -468,7 +502,13 @@ export function SettingsPage() {
         ) : plugins.data?.length ? (
           <div className="space-y-2">
             {plugins.data.map(plugin => (
-              <PluginRow key={plugin.id} plugin={plugin} />
+              <PluginRow
+                key={plugin.id}
+                plugin={plugin}
+                busy={togglingPlugin === plugin.id}
+                onToggle={() => void togglePlugin(plugin)}
+                onRemove={() => setRemovePluginTarget(plugin)}
+              />
             ))}
           </div>
         ) : (
@@ -603,6 +643,9 @@ export function SettingsPage() {
               search.json
             </span>
             <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
+              plugins-state.json
+            </span>
+            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
               server-token
             </span>
             <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
@@ -615,13 +658,49 @@ export function SettingsPage() {
           </p>
         </SettingsSection>
       </div>
+
+      <Modal
+        open={removePluginTarget !== null}
+        onOpenChange={open => {
+          if (!open) setRemovePluginTarget(null)
+        }}
+        title="Remove this plugin?"
+        description="This deletes the installed plugin folder from twatch. It does not affect files outside the plugin directory."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemovePluginTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={removingPlugin} onClick={() => void removePlugin()}>
+              <Trash2 className="size-4" />
+              Remove plugin
+            </Button>
+          </>
+        }
+      >
+        <p className="break-all font-mono text-xs text-[var(--fg)]">{removePluginTarget?.id}</p>
+      </Modal>
     </div>
   )
 }
 
-function PluginRow({ plugin }: { plugin: PluginSummary }) {
+function PluginRow({
+  plugin,
+  busy,
+  onToggle,
+  onRemove,
+}: {
+  plugin: PluginSummary
+  busy: boolean
+  onToggle: () => void
+  onRemove: () => void
+}) {
   return (
-    <div className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5">
+    <div
+      className={`rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5 ${
+        plugin.enabled ? '' : 'opacity-70'
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-[var(--fg)]">{plugin.name}</p>
@@ -629,9 +708,15 @@ function PluginRow({ plugin }: { plugin: PluginSummary }) {
             {plugin.id} · v{plugin.version}
           </p>
         </div>
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--success)]">
-          {plugin.enabled ? 'enabled' : 'disabled'}
-        </span>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" loading={busy} onClick={onToggle}>
+            <Power className="size-3" />
+            {plugin.enabled ? 'Disable' : 'Enable'}
+          </Button>
+          <IconButton label={`Remove ${plugin.name}`} variant="danger" size="sm" onClick={onRemove}>
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        </div>
       </div>
       {plugin.description && (
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">{plugin.description}</p>

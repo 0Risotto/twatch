@@ -745,3 +745,56 @@ async fn local_library_is_searchable_as_a_catalog_source() {
     assert_eq!(releases["releases"][0]["source"], "local");
     assert_eq!(releases["releases"][0]["itemId"], id);
 }
+
+#[tokio::test]
+async fn plugins_can_be_disabled_and_removed() {
+    let dir = temp_dir();
+    write_demo_plugin(&dir);
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PATCH",
+            "/api/plugins/demo.catalog",
+            serde_json::json!({ "enabled": false }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(summary["enabled"], false);
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=demo", Some("test-token")))
+        .await
+        .unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(search["items"], serde_json::json!([]));
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PATCH",
+            "/api/plugins/demo.catalog",
+            serde_json::json!({ "enabled": true }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app
+        .clone()
+        .oneshot(json_request("DELETE", "/api/plugins/demo.catalog", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app.oneshot(request("/api/plugins", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let plugins: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(plugins, serde_json::json!([]));
+}

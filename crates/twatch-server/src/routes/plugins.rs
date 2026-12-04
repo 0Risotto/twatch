@@ -1,7 +1,7 @@
 //! Plugin management and aggregate catalog routes.
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use twatch_core::domain::catalog::{
     CatalogItem, CatalogItemPage, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
@@ -38,6 +38,33 @@ pub async fn list_plugins(State(state): State<AppState>) -> Json<Vec<PluginSumma
 pub async fn rescan_plugins(State(state): State<AppState>) -> Json<Vec<PluginSummary>> {
     state.plugins.reload();
     Json(state.plugins.summaries())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PluginEnabledRequest {
+    pub enabled: bool,
+}
+
+pub async fn set_plugin_enabled(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<PluginEnabledRequest>,
+) -> Result<Json<PluginSummary>, ApiError> {
+    state
+        .plugins
+        .set_enabled(&id, request.enabled)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("plugin is not installed"))
+}
+
+pub async fn remove_plugin(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if !state.plugins.remove(&id)? {
+        return Err(ApiError::not_found("plugin is not installed"));
+    }
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 #[derive(Debug, Deserialize)]

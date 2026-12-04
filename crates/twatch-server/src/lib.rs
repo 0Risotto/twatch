@@ -48,6 +48,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/library/{id}", delete(routes::delete_library))
         .route("/api/plugins", get(routes::list_plugins))
         .route("/api/plugins/rescan", post(routes::rescan_plugins))
+        .route("/api/plugins/{id}", patch(routes::set_plugin_enabled))
+        .route("/api/plugins/{id}", delete(routes::remove_plugin))
         .route("/api/plugins/repository/preview", post(routes::preview_repository))
         .route("/api/plugins/repository/install", post(routes::install_plugins))
         .route("/api/catalog/rows", get(routes::catalog_rows))

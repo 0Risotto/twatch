@@ -77,7 +77,10 @@ $XDG_CONFIG_HOME/twatch/plugins/<plugin-id>/
 ```
 
 The host scans direct child directories. A plugin with a malformed manifest is
-skipped and logged; it cannot block other plugins.
+skipped and logged; it cannot block other plugins. Disabled plugins remain on
+disk but are skipped by catalog search, rows, metadata, and releases. The
+enabled/disabled set is stored in `plugins-state.json` inside the plugin
+directory.
 
 A repository is a list of plugin directories. Repositories can be local paths
 or HTTPS `index.json` files. HTTP is allowed only on localhost for development.
@@ -342,6 +345,8 @@ web
 ```text
 GET  /api/plugins
 POST /api/plugins/rescan
+PATCH /api/plugins/{id}
+DELETE /api/plugins/{id}
 POST /api/plugins/repository/preview
 POST /api/plugins/repository/install
 GET  /api/catalog/rows
@@ -406,6 +411,7 @@ repository code is fetched only when the user previews and installs it.
 - selected plugin installation
 - path and origin validation
 - rescan after install
+- enable/disable and removal controls
 
 ### Phase 3: Local media
 
