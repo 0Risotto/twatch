@@ -3066,6 +3066,7 @@ version = "0.2.7"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "futures-util",
  "librqbit",
  "regex",

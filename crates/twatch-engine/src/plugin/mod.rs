@@ -1,6 +1,9 @@
 //! Local plugin discovery and aggregate catalog calls.
 
+mod repository;
 mod runtime;
+
+pub use repository::RepositoryClient;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -78,6 +81,11 @@ impl PluginRegistry {
         }
         loaded.sort_by(|left, right| left.manifest.name.cmp(&right.manifest.name));
         *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     #[must_use]

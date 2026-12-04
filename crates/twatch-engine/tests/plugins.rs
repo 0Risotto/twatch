@@ -1,11 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use twatch_core::domain::catalog::MediaType;
-use twatch_engine::plugin::PluginRegistry;
+use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 
 fn scratch_dir(label: &str) -> PathBuf {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -155,5 +156,134 @@ async fn skips_invalid_manifests_without_breaking_discovery() {
     assert_eq!(registry.summaries().len(), 1);
     assert_eq!(registry.summaries()[0].id, "demo.catalog");
 
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn write_repository(root: &Path) {
+    let repo = root.join("repository");
+    let plugin = repo.join("plugins").join("demo");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(repo.join("index.json"), r#"[{ "main": "plugins/demo" }]"#).unwrap();
+    fs::write(
+        plugin.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "repo.demo",
+          "name": "Repo demo",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["search"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("index.js"),
+        r#"
+        export default class RepoDemo {
+          async search() {
+            return { items: [{ id: "repo-item", type: "movie", title: "Repo Item" }], nextPage: null };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn previews_and_installs_a_local_repository() {
+    let root = scratch_dir("repository");
+    write_repository(&root);
+    let install_root = root.join("installed");
+    let repository = RepositoryClient::new();
+
+    let preview =
+        repository.preview(root.join("repository").to_str().unwrap(), &HashSet::new()).await;
+    assert!(preview.failures.is_empty());
+    assert_eq!(preview.plugins.len(), 1);
+    assert_eq!(preview.plugins[0].plugin.id, "repo.demo");
+    assert!(!preview.plugins[0].installed);
+
+    let result = repository
+        .install(
+            root.join("repository").to_str().unwrap(),
+            &["repo.demo".to_owned()],
+            &install_root,
+        )
+        .await;
+    assert!(result.failures.is_empty());
+    assert_eq!(result.installed.len(), 1);
+
+    let installed = repository
+        .preview(
+            root.join("repository").to_str().unwrap(),
+            &HashSet::from(["repo.demo".to_owned()]),
+        )
+        .await;
+    assert!(installed.plugins[0].installed);
+
+    let registry = PluginRegistry::load(install_root.clone());
+    let response = registry.search("repo", vec![], 0).await;
+    assert_eq!(response.items[0].title, "Repo Item");
+
+    let second = repository
+        .install(
+            root.join("repository").to_str().unwrap(),
+            &["repo.demo".to_owned()],
+            &install_root,
+        )
+        .await;
+    assert_eq!(second.installed.len(), 0);
+    assert_eq!(second.failures.len(), 1);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+async fn serve_repository(root: PathBuf) -> (String, tokio::task::JoinHandle<()>) {
+    use axum::Router;
+    use axum::extract::State;
+    use axum::http::{StatusCode, Uri};
+    use axum::routing::get;
+
+    async fn file(State(root): State<PathBuf>, uri: Uri) -> (StatusCode, String) {
+        let relative = uri.path().trim_start_matches('/');
+        let path = root.join(relative);
+        if !path.starts_with(&root) {
+            return (StatusCode::FORBIDDEN, String::new());
+        }
+        match tokio::fs::read_to_string(path).await {
+            Ok(contents) => (StatusCode::OK, contents),
+            Err(_) => (StatusCode::NOT_FOUND, String::new()),
+        }
+    }
+
+    let app = Router::new().fallback(get(file)).with_state(root);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{address}/index.json"), server)
+}
+
+#[tokio::test]
+async fn installs_a_plugin_from_a_local_http_repository() {
+    let root = scratch_dir("http-repository");
+    write_repository(&root);
+    let repository_root = root.join("repository");
+    let (url, server) = serve_repository(repository_root).await;
+
+    let repository = RepositoryClient::new();
+    let preview = repository.preview(&url, &HashSet::new()).await;
+    assert!(preview.failures.is_empty(), "{:?}", preview.failures);
+    assert_eq!(preview.plugins.len(), 1);
+
+    let install_root = root.join("installed");
+    let result = repository.install(&url, &["repo.demo".to_owned()], &install_root).await;
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    assert_eq!(result.installed.len(), 1);
+
+    server.abort();
     fs::remove_dir_all(root).unwrap();
 }

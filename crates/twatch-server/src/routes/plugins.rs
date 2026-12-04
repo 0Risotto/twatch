@@ -6,7 +6,7 @@ use serde::Deserialize;
 use twatch_core::domain::catalog::{
     CatalogItem, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
 };
-use twatch_core::domain::plugin::PluginSummary;
+use twatch_core::domain::plugin::{PluginSummary, RepositoryInstallResult, RepositoryPreview};
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -38,6 +38,37 @@ pub async fn list_plugins(State(state): State<AppState>) -> Json<Vec<PluginSumma
 pub async fn rescan_plugins(State(state): State<AppState>) -> Json<Vec<PluginSummary>> {
     state.plugins.reload();
     Json(state.plugins.summaries())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryRequest {
+    pub url: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallPluginsRequest {
+    pub url: String,
+    pub plugin_ids: Vec<String>,
+}
+
+pub async fn preview_repository(
+    State(state): State<AppState>,
+    Json(request): Json<RepositoryRequest>,
+) -> Json<RepositoryPreview> {
+    let installed = state.plugins.summaries().into_iter().map(|plugin| plugin.id).collect();
+    Json(state.repositories.preview(&request.url, &installed).await)
+}
+
+pub async fn install_plugins(
+    State(state): State<AppState>,
+    Json(request): Json<InstallPluginsRequest>,
+) -> Json<RepositoryInstallResult> {
+    let result =
+        state.repositories.install(&request.url, &request.plugin_ids, state.plugins.root()).await;
+    state.plugins.reload();
+    Json(result)
 }
 
 pub async fn catalog_rows(State(state): State<AppState>) -> Json<Vec<CatalogRow>> {

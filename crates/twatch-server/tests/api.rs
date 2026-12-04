@@ -588,3 +588,96 @@ async fn plugins_are_discovered_and_searchable() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+fn write_plugin_repository(dir: &Path) -> String {
+    let repository = dir.join("repository");
+    let plugin = repository.join("plugins").join("repo");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(repository.join("index.json"), r#"[{ "main": "plugins/repo" }]"#).unwrap();
+    std::fs::write(
+        plugin.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "repo.demo",
+          "name": "Repository demo",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["search"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("index.js"),
+        r#"
+        export default class RepoDemo {
+          async search() {
+            return { items: [{ id: "repo-item", type: "movie", title: "Repo Item" }], nextPage: null };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+    repository.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn previews_and_installs_plugins_from_a_local_repository() {
+    let dir = temp_dir();
+    let repository = write_plugin_repository(&dir);
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/plugins/repository/preview",
+            serde_json::json!({ "url": repository }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(preview["plugins"][0]["plugin"]["id"], "repo.demo");
+    assert_eq!(preview["plugins"][0]["installed"], false);
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/plugins/repository/install",
+            serde_json::json!({ "url": repository, "pluginIds": ["repo.demo"] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let installed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(installed["installed"][0]["id"], "repo.demo");
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=repo", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(search["items"][0]["title"], "Repo Item");
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/plugins/repository/install",
+            serde_json::json!({ "url": repository, "pluginIds": ["missing"] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let failed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(failed["failures"][0]["reference"], "missing");
+}

@@ -13,6 +13,8 @@ import type {
   LibraryEntry,
   MediaType,
   PluginSummary,
+  RepositoryInstallResult,
+  RepositoryPreview,
   SearchConfig,
   SearchResult,
   SessionSnapshot,
@@ -100,6 +102,10 @@ export const api = {
 
   plugins: () => request<PluginSummary[]>('/api/plugins'),
   rescanPlugins: () => post<PluginSummary[]>('/api/plugins/rescan'),
+  previewPluginRepository: (url: string) =>
+    post<RepositoryPreview>('/api/plugins/repository/preview', { url }),
+  installPlugins: (url: string, pluginIds: string[]) =>
+    post<RepositoryInstallResult>('/api/plugins/repository/install', { url, pluginIds }),
   catalogRows: () => request<CatalogRow[]>('/api/catalog/rows'),
   catalogSearch: (q: string, types: MediaType[] = [], page = 0) => {
     const params = new URLSearchParams({ q, page: String(page) })

@@ -285,3 +285,42 @@ mod tests {
         assert_eq!(manifest.validate(), Err(PluginManifestError::CatalogTypeNotDeclared));
     }
 }
+
+/// A plugin advertised by a repository before installation.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepositoryPluginPreview {
+    pub plugin: PluginSummary,
+    pub installed: bool,
+    pub error: Option<String>,
+}
+
+/// Result of inspecting a plugin repository without installing anything.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepositoryPreview {
+    pub source: String,
+    pub plugins: Vec<RepositoryPluginPreview>,
+    pub failures: Vec<RepositoryFailure>,
+}
+
+/// A repository entry or plugin that could not be inspected or installed.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepositoryFailure {
+    /// The repository entry or plugin id that failed.
+    pub reference: String,
+    pub message: String,
+}
+
+/// Result of installing selected plugins from a repository.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepositoryInstallResult {
+    pub installed: Vec<PluginSummary>,
+    pub failures: Vec<RepositoryFailure>,
+}

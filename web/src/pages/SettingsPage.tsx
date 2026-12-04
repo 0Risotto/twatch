@@ -13,7 +13,13 @@ import {
   Sparkles,
 } from 'lucide-react'
 
-import type { FieldMap, PluginSummary, SearchConfig, ThemeMode } from '@/types/api'
+import type {
+  FieldMap,
+  PluginSummary,
+  RepositoryPreview,
+  SearchConfig,
+  ThemeMode,
+} from '@/types/api'
 
 import { api } from '@/lib/api'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
@@ -56,6 +62,11 @@ export function SettingsPage() {
   const searchConfig = useQuery({ queryKey: ['searchConfig'], queryFn: api.getSearchConfig })
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const [rescanningPlugins, setRescanningPlugins] = useState(false)
+  const [repositoryUrl, setRepositoryUrl] = useState('')
+  const [repositoryPreview, setRepositoryPreview] = useState<RepositoryPreview | null>(null)
+  const [selectedRepositoryPlugins, setSelectedRepositoryPlugins] = useState<string[]>([])
+  const [previewingRepository, setPreviewingRepository] = useState(false)
+  const [installingRepository, setInstallingRepository] = useState(false)
   const [searchUrl, setSearchUrl] = useState('')
   const [headersText, setHeadersText] = useState('{}')
   const [fieldMap, setFieldMap] = useState<FieldMap>(defaultFieldMap)
@@ -169,6 +180,67 @@ export function SettingsPage() {
     }
   }
 
+  const toggleRepositoryPlugin = (id: string) => {
+    setSelectedRepositoryPlugins(current =>
+      current.includes(id) ? current.filter(item => item !== id) : [...current, id],
+    )
+  }
+
+  const previewRepository = async () => {
+    const url = repositoryUrl.trim()
+    if (!url) {
+      addToast('info', 'Enter a repository directory or index URL')
+      return
+    }
+    setPreviewingRepository(true)
+    try {
+      const preview = await api.previewPluginRepository(url)
+      setRepositoryPreview(preview)
+      setSelectedRepositoryPlugins(
+        preview.plugins
+          .filter(plugin => !plugin.installed && !plugin.error)
+          .map(plugin => plugin.plugin.id),
+      )
+      if (preview.failures.length) {
+        addToast('warning', `Repository preview had ${preview.failures.length} issue(s)`)
+      } else if (preview.plugins.length === 0) {
+        addToast('warning', 'Repository did not declare any plugins')
+      }
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not preview repository')
+    } finally {
+      setPreviewingRepository(false)
+    }
+  }
+
+  const installSelectedPlugins = async () => {
+    const url = repositoryUrl.trim()
+    if (!url || selectedRepositoryPlugins.length === 0) {
+      addToast('info', 'Select at least one plugin to install')
+      return
+    }
+    setInstallingRepository(true)
+    try {
+      const result = await api.installPlugins(url, selectedRepositoryPlugins)
+      await plugins.refetch()
+      if (result.installed.length) {
+        setRepositoryPreview(null)
+        setSelectedRepositoryPlugins([])
+        addToast(
+          'success',
+          `Installed ${result.installed.length} plugin${result.installed.length === 1 ? '' : 's'}`,
+        )
+      }
+      if (result.failures.length) {
+        addToast('warning', `${result.failures.length} plugin(s) could not be installed`)
+      }
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not install plugins')
+    } finally {
+      setInstallingRepository(false)
+    }
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -270,7 +342,7 @@ export function SettingsPage() {
         id="plugins"
         icon={<Sparkles className="size-4" />}
         title="Plugins"
-        description="Local JavaScript sources for the catalog. A plugin folder needs a manifest.json and an entry module; nothing is bundled with twatch."
+        description="Local JavaScript sources for the catalog. Install from a repository or place a plugin folder in the config directory. Nothing is bundled with twatch."
         action={
           <Button
             variant="ghost"
@@ -283,6 +355,114 @@ export function SettingsPage() {
           </Button>
         }
       >
+        <div className="mb-4 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-3">
+          <p className="text-xs font-semibold text-[var(--fg)]">Install from repository</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+            Use a local repository directory or an HTTPS{' '}
+            <span className="font-mono">index.json</span>. HTTP is allowed only on localhost.
+            Preview before installing.
+          </p>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <TextInput
+              aria-label="Plugin repository URL"
+              value={repositoryUrl}
+              onChange={event => setRepositoryUrl(event.target.value)}
+              placeholder="/path/to/repository or https://example.com/plugins/index.json"
+              icon={<ExternalLink className="size-4" />}
+              className="font-mono text-xs"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={previewingRepository}
+              onClick={() => void previewRepository()}
+              className="shrink-0"
+            >
+              Preview
+            </Button>
+          </div>
+          {repositoryPreview && (
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--muted)]">
+                  {repositoryPreview.plugins.length} plugin
+                  {repositoryPreview.plugins.length === 1 ? '' : 's'} found
+                </span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={installingRepository}
+                  disabled={selectedRepositoryPlugins.length === 0}
+                  onClick={() => void installSelectedPlugins()}
+                >
+                  Install selected ({selectedRepositoryPlugins.length})
+                </Button>
+              </div>
+              {repositoryPreview.plugins.map(entry => (
+                <label
+                  key={entry.plugin.id}
+                  className="flex cursor-pointer gap-2 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface)] px-2.5 py-2"
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                    checked={selectedRepositoryPlugins.includes(entry.plugin.id)}
+                    disabled={entry.installed || Boolean(entry.error)}
+                    onChange={() => toggleRepositoryPlugin(entry.plugin.id)}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-[var(--fg)]">
+                        {entry.plugin.name}
+                      </span>
+                      <span className="font-mono text-[9px] text-[var(--faint)]">
+                        {entry.plugin.id} · v{entry.plugin.version}
+                      </span>
+                      {entry.installed && (
+                        <span className="text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--success)]">
+                          installed
+                        </span>
+                      )}
+                    </span>
+                    {entry.plugin.description && (
+                      <span className="mt-0.5 block text-[11px] leading-relaxed text-[var(--muted)]">
+                        {entry.plugin.description}
+                      </span>
+                    )}
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {entry.plugin.types.map(type => (
+                        <span
+                          key={type}
+                          className="rounded-full border border-[var(--border-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
+                        >
+                          {type}
+                        </span>
+                      ))}
+                      {entry.plugin.permissions.map(permission => (
+                        <span
+                          key={permission}
+                          className="rounded-full bg-[var(--warning-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--warning)]"
+                        >
+                          {permission}
+                        </span>
+                      ))}
+                    </span>
+                    {entry.error && (
+                      <span className="mt-1 block text-[11px] text-[var(--danger)]">
+                        {entry.error}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              ))}
+              {repositoryPreview.failures.map(failure => (
+                <p key={failure.reference} className="text-[11px] text-[var(--danger)]">
+                  {failure.reference}: {failure.message}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
         {plugins.isLoading ? (
           <SkeletonRows count={2} />
         ) : plugins.data?.length ? (

@@ -79,8 +79,8 @@ $XDG_CONFIG_HOME/twatch/plugins/<plugin-id>/
 The host scans direct child directories. A plugin with a malformed manifest is
 skipped and logged; it cannot block other plugins.
 
-A repository is a list of plugin paths. The first implementation discovers local
-folders only. Repository installation is added after the sandbox is complete.
+A repository is a list of plugin directories. Repositories can be local paths
+or HTTPS `index.json` files. HTTP is allowed only on localhost for development.
 
 ```json
 [
@@ -88,6 +88,20 @@ folders only. Repository installation is added after the sandbox is complete.
   { "main": "plugins/books" }
 ]
 ```
+
+Each entry points to a directory containing `manifest.json` and the entry module
+named by that manifest. Relative paths are resolved against the repository index.
+Entries cannot escape the repository root or point to another origin.
+
+Installing from a repository is explicit:
+
+1. Enter a local repository path or HTTPS index URL in Settings.
+2. Preview the manifests and requested permissions.
+3. Select individual plugins.
+4. Install selected plugins into the local plugin directory.
+
+Installed plugins are reloaded immediately. Existing plugin directories are not
+overwritten. Remote update/version pinning is future work.
 
 ## Plugin manifest
 
@@ -321,6 +335,8 @@ web
 ```text
 GET  /api/plugins
 POST /api/plugins/rescan
+POST /api/plugins/repository/preview
+POST /api/plugins/repository/install
 GET  /api/catalog/rows
 GET  /api/catalog/search?q=&types=&page=
 GET  /api/catalog/item?pluginId=&type=&id=
@@ -361,12 +377,12 @@ cp -r examples/plugins/demo "${XDG_CONFIG_HOME:-$HOME/.config}/twatch/plugins/"
 Then press **Rescan** in Settings.
 
 Tests use temporary plugin directories. Real indexes, tokens, and private
-sources are never committed. Repository code is not loaded from a remote source
-in the first version.
+sources are never committed. No repository is configured by default; remote
+repository code is fetched only when the user previews and installs it.
 
 ## Phases
 
-### Phase 1: Foundation (in progress)
+### Phase 1: Foundation
 
 - catalog and manifest types
 - local plugin discovery
@@ -375,19 +391,20 @@ in the first version.
 - Catalog page and plugin settings
 - demo plugin and integration tests
 
-### Phase 2: Local media
+### Phase 2: Repository installation
+
+- local and HTTPS repository indexes
+- manifest preview and permission display
+- selected plugin installation
+- path and origin validation
+- rescan after install
+
+### Phase 3: Local media
 
 - import the existing library into catalog results
 - extend scanning to books and music
 - local file metadata and sidecar support
 - local release selection into the existing player
-
-### Phase 3: Repositories
-
-- local and remote repository indexes
-- plugin installation and updates
-- version/commit pinning
-- permission review before enabling remote code
 
 ### Phase 4: Rich metadata
 
