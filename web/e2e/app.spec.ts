@@ -74,6 +74,71 @@ test('searches and opens a catalog item', async ({ page }) => {
   await expect(page.getByText('Demo Movie · 1080p')).toBeVisible()
 })
 
+test('opens a local book through the player fallback', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'book playback is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Book.Sample.epub`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, 'sample book')
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.getByLabel('Filter local library').fill('book.sample')
+  await expect(page.getByText('Book.Sample.epub').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Open' }).first().click()
+  await expect(page).toHaveURL(/\/player\?library=/)
+  await expect(page.getByRole('heading', { name: 'Book.Sample.epub' })).toBeVisible()
+  await expect(page.getByText(/preview is not available in the browser/i)).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('shows local media in the catalog shelf', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'catalog shelf is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Shelf.Sample.mp4`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, 'sample shelf media')
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.goto('/catalog')
+  await expect(page.getByRole('heading', { name: 'Local library' })).toBeVisible()
+  await expect(page.getByText('Shelf Sample')).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('installs a plugin from a local repository', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'repository installation is covered in the desktop project')
+  const repository = '/tmp/twatch-playwright/repository'
+  const plugin = `${repository}/plugins/e2e`
+  await mkdir(plugin, { recursive: true })
+  await writeFile(`${repository}/index.json`, JSON.stringify([{ main: 'plugins/e2e' }]))
+  await writeFile(
+    `${plugin}/manifest.json`,
+    JSON.stringify({
+      apiVersion: 1,
+      id: 'e2e.repo',
+      name: 'E2E repository plugin',
+      version: '1.0.0',
+      main: 'index.js',
+      types: ['movie'],
+      resources: ['search'],
+      permissions: [],
+    }),
+  )
+  await writeFile(
+    `${plugin}/index.js`,
+    `export default class E2E { async search() { return { items: [], nextPage: null } } }`,
+  )
+
+  await page.goto('/settings')
+  await page.getByLabel('Plugin repository URL').fill(repository)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.getByText('E2E repository plugin')).toBeVisible()
+  await page.getByRole('button', { name: 'Install selected (1)' }).click()
+  await expect(page.getByText('E2E repository plugin')).toBeVisible()
+})
+
 test('opens search and shows the configure state', async ({ page }) => {
   await page
     .getByRole('navigation', { name: 'Main navigation' })
