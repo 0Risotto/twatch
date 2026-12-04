@@ -204,6 +204,12 @@ export function CatalogPage() {
     enabled: hasPlugins && !canSearch,
     staleTime: 60_000,
   })
+  const local = useQuery({
+    queryKey: ['catalog-local', type],
+    queryFn: () => api.catalogLocal(types),
+    enabled: !canSearch,
+    staleTime: 30_000,
+  })
 
   const search = useQuery({
     queryKey: ['catalog-search', debounced, type],
@@ -314,9 +320,33 @@ export function CatalogPage() {
       )}
 
       {!canSearch &&
-        (rows.data?.length ? (
+        (local.data?.length || rows.data?.length ? (
           <div className="space-y-6">
-            {rows.data.map(row => (
+            {local.data?.length ? (
+              <section>
+                <div className="mb-2 flex items-baseline justify-between gap-3">
+                  <h2 className="text-sm font-semibold tracking-[-0.01em] text-[var(--fg)]">
+                    Local library
+                  </h2>
+                  <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
+                    {local.data.length} items
+                  </span>
+                </div>
+                <div className="-mx-1 overflow-x-auto pb-1">
+                  <div className="flex gap-3 px-1">
+                    {local.data.map(item => (
+                      <ShelfCard
+                        key={`${item.pluginId}:${item.id}`}
+                        item={item}
+                        plugins={plugins.data}
+                        onOpen={openItem}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </section>
+            ) : null}
+            {rows.data?.map(row => (
               <CatalogShelf
                 key={`${row.pluginId}:${row.id}`}
                 row={row}

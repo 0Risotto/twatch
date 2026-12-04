@@ -374,6 +374,7 @@ POST /api/plugins/repository/preview
 POST /api/plugins/repository/install
 GET  /api/catalog/rows
 GET  /api/catalog/row?pluginId=&catalogId=&page=
+GET  /api/catalog/local?types=
 GET  /api/catalog/search?q=&types=&page=
 GET  /api/catalog/item?pluginId=&type=&id=
 GET  /api/catalog/releases?pluginId=&type=&id=&episodeId=
@@ -383,7 +384,7 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 ## UI
 
-- **Catalog** page: query, media-type filters, merged plugin/local results, source labels, and browse shelves from manifest-declared catalog rows.
+- **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
 - **Release preview**: torrent releases use the existing preview dialog and
   player flow.

@@ -160,6 +160,21 @@ pub async fn catalog_row(
     Ok(Json(page))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CatalogLocalParams {
+    #[serde(default)]
+    pub types: Option<String>,
+}
+
+pub async fn catalog_local(
+    State(state): State<AppState>,
+    Query(params): Query<CatalogLocalParams>,
+) -> Result<Json<Vec<CatalogItem>>, ApiError> {
+    let types = twatch_engine::plugin::parse_types(params.types.as_deref())
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    Ok(Json(super::local_catalog::all(&state, &types)))
+}
+
 pub async fn catalog_search(
     State(state): State<AppState>,
     Query(params): Query<CatalogSearchParams>,

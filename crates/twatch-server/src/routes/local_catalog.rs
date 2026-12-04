@@ -13,20 +13,37 @@ use crate::state::AppState;
 /// library scan remains the source of truth; no separate index is maintained.
 pub fn search(state: &AppState, query: &str, types: &[MediaType]) -> Vec<CatalogItem> {
     let query = query.trim().to_lowercase();
-    let mut items: Vec<CatalogItem> = state
-        .gateway
-        .library()
+    let mut items: Vec<CatalogItem> = items(state, types)
         .into_iter()
-        .filter(|entry| types.is_empty() || types.contains(&media_type(entry)))
-        .filter(|entry| {
-            entry.name.to_lowercase().contains(&query)
-                || entry.relative_path.to_lowercase().contains(&query)
+        .filter(|item| {
+            item.title.to_lowercase().contains(&query)
+                || item
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(&query))
         })
-        .map(|entry| item_for(&entry))
         .collect();
     items.sort_by_key(|item| item.title.to_lowercase());
     items.truncate(twatch_core::domain::catalog::CATALOG_PAGE_LIMIT as usize);
     items
+}
+
+/// Return local catalog items for browse rows when no search query is active.
+pub fn all(state: &AppState, types: &[MediaType]) -> Vec<CatalogItem> {
+    let mut items = items(state, types);
+    items.sort_by_key(|item| item.title.to_lowercase());
+    items.truncate(twatch_core::domain::catalog::CATALOG_PAGE_LIMIT as usize);
+    items
+}
+
+fn items(state: &AppState, types: &[MediaType]) -> Vec<CatalogItem> {
+    state
+        .gateway
+        .library()
+        .into_iter()
+        .filter(|entry| types.is_empty() || types.contains(&media_type(entry)))
+        .map(|entry| item_for(&entry))
+        .collect()
 }
 
 /// Resolve one local item by its library ID.

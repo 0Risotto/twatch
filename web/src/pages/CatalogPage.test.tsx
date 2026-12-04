@@ -17,6 +17,7 @@ vi.mock('@/lib/api', () => ({
     plugins: vi.fn(),
     catalogRows: vi.fn(),
     catalogRow: vi.fn(),
+    catalogLocal: vi.fn(),
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
@@ -90,6 +91,7 @@ function renderPage(initialEntry = '/catalog?q=demo') {
 beforeEach(() => {
   vi.mocked(api.catalogRows).mockResolvedValue([])
   vi.mocked(api.catalogRow).mockResolvedValue({ items: [], nextPage: null })
+  vi.mocked(api.catalogLocal).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -161,6 +163,22 @@ describe('CatalogPage', () => {
 
     expect(await screen.findByText('Local library')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('shows a local library shelf when idle', async () => {
+    const localItem: CatalogItem = {
+      ...item,
+      id: 'cache-shelf',
+      pluginId: 'local',
+      title: 'Shelf Movie',
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogLocal).mockResolvedValue([localItem])
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Local library' })).toBeInTheDocument()
+    expect(await screen.findByText('Shelf Movie')).toBeInTheDocument()
   })
 
   it('renders manifest catalog rows when the search is empty', async () => {

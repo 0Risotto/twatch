@@ -725,6 +725,16 @@ async fn local_library_is_searchable_as_a_catalog_source() {
 
     let response = app
         .clone()
+        .oneshot(request("/api/catalog/local?types=movie", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let local: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(local[0]["pluginId"], "local");
+
+    let response = app
+        .clone()
         .oneshot(request(
             &format!("/api/catalog/item?pluginId=local&type=movie&id={id}"),
             Some("test-token"),

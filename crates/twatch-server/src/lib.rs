@@ -56,6 +56,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/plugins/repository/install", post(routes::install_plugins))
         .route("/api/catalog/rows", get(routes::catalog_rows))
         .route("/api/catalog/row", get(routes::catalog_row))
+        .route("/api/catalog/local", get(routes::catalog_local))
         .route("/api/catalog/search", get(routes::catalog_search))
         .route("/api/catalog/item", get(routes::catalog_item))
         .route("/api/catalog/releases", get(routes::catalog_releases))

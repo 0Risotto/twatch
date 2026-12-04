@@ -116,6 +116,11 @@ export const api = {
   installPlugins: (url: string, pluginIds: string[]) =>
     post<RepositoryInstallResult>('/api/plugins/repository/install', { url, pluginIds }),
   catalogRows: () => request<CatalogRow[]>('/api/catalog/rows'),
+  catalogLocal: (types: MediaType[] = []) => {
+    const params = new URLSearchParams()
+    if (types.length) params.set('types', types.join(','))
+    return request<CatalogItem[]>(`/api/catalog/local?${params.toString()}`)
+  },
   catalogRow: (pluginId: string, catalogId: string, page = 0, query?: string) => {
     const params = new URLSearchParams({ pluginId, catalogId, page: String(page) })
     if (query) params.set('query', query)
