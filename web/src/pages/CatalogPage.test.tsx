@@ -2,7 +2,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
 
@@ -15,6 +15,8 @@ import { CatalogPage } from './CatalogPage'
 vi.mock('@/lib/api', () => ({
   api: {
     plugins: vi.fn(),
+    catalogRows: vi.fn(),
+    catalogRow: vi.fn(),
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
@@ -83,6 +85,11 @@ function renderPage(initialEntry = '/catalog?q=demo') {
     </QueryClientProvider>,
   )
 }
+
+beforeEach(() => {
+  vi.mocked(api.catalogRows).mockResolvedValue([])
+  vi.mocked(api.catalogRow).mockResolvedValue({ items: [], nextPage: null })
+})
 
 afterEach(() => {
   cleanup()
@@ -153,6 +160,24 @@ describe('CatalogPage', () => {
 
     expect(await screen.findByText('Local library')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('renders manifest catalog rows when the search is empty', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([
+      {
+        ...plugin,
+        catalogs: [{ id: 'popular', name: 'Popular', type: 'movie' }],
+      },
+    ])
+    vi.mocked(api.catalogRows).mockResolvedValue([
+      { pluginId: 'demo.catalog', id: 'popular', name: 'Popular', type: 'movie' },
+    ])
+    vi.mocked(api.catalogRow).mockResolvedValue({ items: [item], nextPage: null })
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Popular' })).toBeInTheDocument()
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
   })
 
   it('passes the selected type to the search request', async () => {

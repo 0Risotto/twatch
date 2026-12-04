@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 use serde::Deserialize;
 use twatch_core::domain::catalog::{
-    CatalogItem, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
+    CatalogItem, CatalogItemPage, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
 };
 use twatch_core::domain::plugin::{PluginSummary, RepositoryInstallResult, RepositoryPreview};
 
@@ -73,6 +73,30 @@ pub async fn install_plugins(
 
 pub async fn catalog_rows(State(state): State<AppState>) -> Json<Vec<CatalogRow>> {
     Json(state.plugins.rows())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CatalogRowParams {
+    #[serde(rename = "pluginId")]
+    pub plugin_id: String,
+    #[serde(rename = "catalogId")]
+    pub catalog_id: String,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub query: Option<String>,
+}
+
+pub async fn catalog_row(
+    State(state): State<AppState>,
+    Query(params): Query<CatalogRowParams>,
+) -> Result<Json<CatalogItemPage>, ApiError> {
+    let page = state
+        .plugins
+        .catalog_row(&params.plugin_id, &params.catalog_id, params.page, params.query)
+        .await
+        .map_err(plugin_error)?;
+    Ok(Json(page))
 }
 
 pub async fn catalog_search(

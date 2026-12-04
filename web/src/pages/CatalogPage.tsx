@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 
-import type { CatalogItem, CatalogRelease, MediaType, PluginSummary } from '@/types/api'
+import type { CatalogItem, CatalogRelease, CatalogRow, MediaType, PluginSummary } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -105,6 +105,82 @@ function pluginName(plugins: PluginSummary[] | undefined, id: string): string {
   return plugins?.find(plugin => plugin.id === id)?.name ?? id
 }
 
+function ShelfCard({
+  item,
+  plugins,
+  onOpen,
+}: {
+  item: CatalogItem
+  plugins: PluginSummary[] | undefined
+  onOpen: (item: CatalogItem) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className="panel panel-hover group w-[178px] shrink-0 overflow-hidden p-2 text-left align-top"
+    >
+      <Poster item={item} className="h-[158px] w-full" />
+      <p className="mt-2 line-clamp-1 text-xs font-semibold text-[var(--fg)]">{item.title}</p>
+      <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+        <span>{typeLabel(item.type)}</span>
+        {item.year && <span>· {item.year}</span>}
+        {item.pluginId === 'local' && <span className="text-[var(--success)]">· Local</span>}
+      </p>
+      <p className="mt-1 line-clamp-1 text-[9px] uppercase tracking-[0.07em] text-[var(--faint)]">
+        {pluginName(plugins, item.pluginId)}
+      </p>
+    </button>
+  )
+}
+
+function CatalogShelf({
+  row,
+  plugins,
+  onOpen,
+}: {
+  row: CatalogRow
+  plugins: PluginSummary[] | undefined
+  onOpen: (item: CatalogItem) => void
+}) {
+  const shelf = useQuery({
+    queryKey: ['catalog-row', row.pluginId, row.id],
+    queryFn: () => api.catalogRow(row.pluginId, row.id, 0),
+    staleTime: 60_000,
+  })
+  if (shelf.isLoading) {
+    return (
+      <div>
+        <p className="mb-2 text-sm font-semibold text-[var(--fg)]">{row.name}</p>
+        <SkeletonRows count={2} />
+      </div>
+    )
+  }
+  if (shelf.isError || !shelf.data?.items.length) return null
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold tracking-[-0.01em] text-[var(--fg)]">{row.name}</h2>
+        <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
+          {pluginName(plugins, row.pluginId)}
+        </span>
+      </div>
+      <div className="-mx-1 overflow-x-auto pb-1">
+        <div className="flex gap-3 px-1">
+          {shelf.data.items.map(item => (
+            <ShelfCard
+              key={`${item.pluginId}:${item.id}`}
+              item={item}
+              plugins={plugins}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function CatalogPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -120,6 +196,14 @@ export function CatalogPage() {
   const debounced = useDebounced(query.trim(), 280)
   const types = type === 'all' ? [] : [type]
   const canSearch = debounced.length >= 2
+
+  const hasPlugins = (plugins.data?.length ?? 0) > 0
+  const rows = useQuery({
+    queryKey: ['catalog-rows'],
+    queryFn: api.catalogRows,
+    enabled: hasPlugins && !canSearch,
+    staleTime: 60_000,
+  })
 
   const search = useQuery({
     queryKey: ['catalog-search', debounced, type],
@@ -146,7 +230,6 @@ export function CatalogPage() {
 
   const items = search.data?.items ?? []
   const activeItem = detail.data ?? selected
-  const hasPlugins = (plugins.data?.length ?? 0) > 0
   const pluginFailures = search.data?.failures ?? []
 
   const openItem = (item: CatalogItem) => {
@@ -230,13 +313,25 @@ export function CatalogPage() {
         </div>
       )}
 
-      {!canSearch && (
-        <EmptyState
-          icon={<Search className="size-6" />}
-          title="Search the catalog"
-          description="Type at least two characters. Results are merged across enabled plugins and the local library."
-        />
-      )}
+      {!canSearch &&
+        (rows.data?.length ? (
+          <div className="space-y-6">
+            {rows.data.map(row => (
+              <CatalogShelf
+                key={`${row.pluginId}:${row.id}`}
+                row={row}
+                plugins={plugins.data}
+                onOpen={openItem}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Search className="size-6" />}
+            title="Search the catalog"
+            description="Type at least two characters. Results are merged across enabled plugins and the local library."
+          />
+        ))}
 
       {canSearch && search.isLoading && <SkeletonRows count={6} />}
 

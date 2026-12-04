@@ -496,7 +496,8 @@ fn write_demo_plugin(dir: &Path) {
           "version": "1.0.0",
           "main": "index.js",
           "types": ["movie", "book"],
-          "resources": ["search", "meta", "releases"],
+          "resources": ["search", "catalog", "meta", "releases"],
+          "catalogs": [{ "id": "popular", "name": "Popular", "type": "movie" }],
           "permissions": []
         }"#,
     )
@@ -515,6 +516,7 @@ fn write_demo_plugin(dir: &Path) {
         };
         export default class DemoPlugin {
           async search() { return { items: [item], nextPage: null }; }
+          async catalog() { return { items: [item], nextPage: null }; }
           async meta() { return { item }; }
           async releases(ctx, request) {
             return { releases: [{
@@ -554,6 +556,20 @@ async fn plugins_are_discovered_and_searchable() {
     let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(search["items"][0]["title"], "Demo Movie");
     assert_eq!(search["items"][0]["pluginId"], "demo.catalog");
+
+    let response = app
+        .clone()
+        .oneshot(request(
+            "/api/catalog/row?pluginId=demo.catalog&catalogId=popular&page=0",
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let row: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(row["items"][0]["title"], "Demo Movie");
+    assert_eq!(row["items"][0]["pluginId"], "demo.catalog");
 
     let response = app
         .clone()

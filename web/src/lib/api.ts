@@ -1,6 +1,7 @@
 import type {
   BootstrapSnapshot,
   CatalogItem,
+  CatalogItemPage,
   CatalogReleasePage,
   CatalogRow,
   CatalogSearchResponse,
@@ -107,6 +108,11 @@ export const api = {
   installPlugins: (url: string, pluginIds: string[]) =>
     post<RepositoryInstallResult>('/api/plugins/repository/install', { url, pluginIds }),
   catalogRows: () => request<CatalogRow[]>('/api/catalog/rows'),
+  catalogRow: (pluginId: string, catalogId: string, page = 0, query?: string) => {
+    const params = new URLSearchParams({ pluginId, catalogId, page: String(page) })
+    if (query) params.set('query', query)
+    return request<CatalogItemPage>(`/api/catalog/row?${params.toString()}`)
+  },
   catalogSearch: (q: string, types: MediaType[] = [], page = 0) => {
     const params = new URLSearchParams({ q, page: String(page) })
     if (types.length) params.set('types', types.join(','))
