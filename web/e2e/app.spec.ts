@@ -62,6 +62,18 @@ test('renders the mobile navigation', async ({ page, isMobile }) => {
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).last()).toBeVisible()
 })
 
+test('searches and opens a catalog item', async ({ page }) => {
+  await page.goto('/catalog')
+  await expect(page.getByRole('heading', { name: 'One search for every source' })).toBeVisible()
+  await page.getByLabel('Search catalog').fill('demo')
+  await expect(page.getByText('Demo Movie').first()).toBeVisible()
+  await page
+    .getByRole('button', { name: /Demo Movie/ })
+    .first()
+    .click()
+  await expect(page.getByText('Demo Movie · 1080p')).toBeVisible()
+})
+
 test('opens search and shows the configure state', async ({ page }) => {
   await page
     .getByRole('navigation', { name: 'Main navigation' })
