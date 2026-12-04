@@ -1,7 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
+
+import { api } from '@/lib/api'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const mockState = vi.hoisted(() => {
   const instances: Array<{
@@ -114,6 +120,28 @@ describe('useSubtitleTracks ASS rendering', () => {
     const instance = mockState.instances[0]
     act(() => result.current.selectTrack(null))
     await waitFor(() => expect(instance.destroy).toHaveBeenCalled())
+  })
+
+  it('merges embedded subtitle tracks from the media file', async () => {
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 3,
+        name: 'English',
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+
+    await waitFor(() =>
+      expect(result.current.tracks.some(track => track.name === 'English')).toBe(true),
+    )
+    expect(result.current.nativeTracks.some(track => track.name === 'English')).toBe(true)
+    expect(result.current.nativeTracks.find(track => track.name === 'English')?.url).toBe(
+      '/api/embedded-subtitles/download/1/3',
+    )
   })
 
   it('passes external ASS content to JASSUB and exposes a native fallback track', async () => {

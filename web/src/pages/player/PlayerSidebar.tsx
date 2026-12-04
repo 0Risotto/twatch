@@ -4,8 +4,8 @@ import type { ChangeEvent, RefObject } from 'react'
 import type { QueueFile } from '@/types/api'
 
 import { cn } from '@/lib/cn'
-import { type FileKind, FileTypeIcon, kindLabel } from '@/lib/fileIcons'
-import { formatBytes, formatEta, formatRelative, formatSpeed, formatTime } from '@/lib/format'
+import { FileTypeIcon } from '@/lib/fileIcons'
+import { formatBytes, formatEta, formatSpeed, formatTime } from '@/lib/format'
 import { subtitleLabel } from '@/lib/subtitles'
 
 import { Button } from '@/components/ui/Button'
@@ -20,10 +20,7 @@ type Subtitles = ReturnType<typeof useSubtitleTracks>
 
 interface PlayerSidebarProps {
   track: PlaybackTrack
-  kind: FileKind
   video: boolean
-  audio: boolean
-  image: boolean
   playable: boolean
   streamUrl: string | null
   bufferedAhead: number
@@ -44,10 +41,7 @@ interface PlayerSidebarProps {
 
 export function PlayerSidebar({
   track,
-  kind,
   video,
-  audio,
-  image,
   playable,
   streamUrl,
   bufferedAhead,
@@ -145,40 +139,6 @@ export function PlayerSidebar({
               </>
             )}
           </div>
-        </section>
-      )}
-
-      {track.library && (
-        <section className="panel p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--muted-strong)]">
-            Local file
-          </h2>
-          <div className="mt-3 space-y-3">
-            <Metric label="Root" value={track.library.root === 'cache' ? 'Cache' : 'Downloads'} />
-            <Metric label="Size" value={formatBytes(track.size)} />
-            <Metric
-              label="Modified"
-              value={
-                track.library.modifiedMs
-                  ? formatRelative(track.library.modifiedMs / 1000)
-                  : 'Unknown'
-              }
-            />
-            {playable && player.state.duration > 0 && (
-              <>
-                <Metric
-                  label="Played"
-                  value={`${formatTime(player.state.currentTime)} / ${formatTime(
-                    player.state.duration,
-                  )}`}
-                />
-                <Metric label="Buffered" value={`${formatTime(bufferedAhead)} ahead`} />
-              </>
-            )}
-          </div>
-          <p className="mt-3 break-all font-mono text-[10px] leading-relaxed text-[var(--muted)]">
-            {track.library.relativePath}
-          </p>
         </section>
       )}
 
@@ -324,21 +284,6 @@ export function PlayerSidebar({
         {streamUrl && (
           <p className="mt-3 break-all font-mono text-[10px] text-[var(--faint)]">{streamUrl}</p>
         )}
-      </section>
-
-      <section className="panel p-4">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--muted-strong)]">
-          {kindLabel(kind)} preview
-        </h2>
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--muted)]">
-          {video
-            ? 'MP4 and WebM play inline. MKV and HEVC are prepared by the local transcoder and use the same player controls.'
-            : audio
-              ? 'Audio is played with the browser engine. MP3, AAC, FLAC and Opus usually work.'
-              : image
-                ? 'Images are served through the same byte-range stream. Click the image to open the original resolution in a new tab.'
-                : 'This file type is not rendered in the browser. Open it directly.'}
-        </p>
       </section>
     </aside>
   )

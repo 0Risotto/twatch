@@ -164,10 +164,7 @@ export function PlayerPage() {
 
         <PlayerSidebar
           track={track}
-          kind={kind}
           video={video}
-          audio={audio}
-          image={image}
           playable={playable}
           streamUrl={streamUrl}
           bufferedAhead={bufferedAhead}

@@ -46,6 +46,7 @@ const initialState: MediaPlayerState = {
 
 interface PlayerOptions {
   artworkUrl?: string | null
+  duration?: number | null
   onEnded?: () => void
 }
 
@@ -68,7 +69,7 @@ export function useMediaPlayer(
   mediaRef: RefObject<HTMLMediaElement | null>,
   options: PlayerOptions = {},
 ) {
-  const { artworkUrl, onEnded } = options
+  const { artworkUrl, duration: advertisedDuration, onEnded } = options
   const addToast = useAppStore(state => state.addToast)
   const [state, setState] = useState<MediaPlayerState>(initialState)
   const lastSaved = useRef(0)
@@ -87,7 +88,11 @@ export function useMediaPlayer(
     (force = false) => {
       const media = mediaRef.current
       if (!media || !url || !label) return
-      const { currentTime, duration } = media
+      const { currentTime } = media
+      const duration = Math.max(
+        Number.isFinite(media.duration) ? media.duration : 0,
+        advertisedDuration ?? 0,
+      )
       if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return
       if (currentTime <= 0) return
       const now = Date.now()
@@ -97,19 +102,22 @@ export function useMediaPlayer(
         // Progress is best-effort; a later tick will retry.
       })
     },
-    [label, mediaRef, url],
+    [advertisedDuration, label, mediaRef, url],
   )
 
   useEffect(() => {
     const media = mediaRef.current
     if (!media) return
 
+    const totalDuration = () =>
+      Math.max(Number.isFinite(media.duration) ? media.duration : 0, advertisedDuration ?? 0)
+
     const sync = () =>
       setState(previous => ({
         ...previous,
         paused: media.paused,
         currentTime: media.currentTime,
-        duration: Number.isFinite(media.duration) ? media.duration : previous.duration,
+        duration: totalDuration() || previous.duration,
         buffered: readBuffered(media),
         volume: media.volume,
         muted: media.muted,
@@ -128,9 +136,10 @@ export function useMediaPlayer(
       sync()
       if ('mediaSession' in navigator && Number.isFinite(media.duration) && media.duration > 0) {
         try {
+          const total = Math.max(media.duration, advertisedDuration ?? 0)
           navigator.mediaSession.setPositionState({
-            duration: media.duration,
-            position: Math.min(media.currentTime, media.duration),
+            duration: total,
+            position: Math.min(media.currentTime, total),
             playbackRate: media.playbackRate,
           })
         } catch {
@@ -215,7 +224,7 @@ export function useMediaPlayer(
       media.removeEventListener('enterpictureinpicture', onEnterPip)
       media.removeEventListener('leavepictureinpicture', onLeavePip)
     }
-  }, [addToast, mediaRef, resumePosition, saveProgress, streamPath, track?.key])
+  }, [addToast, advertisedDuration, mediaRef, resumePosition, saveProgress, streamPath, track?.key])
 
   // Reset per-stream UI state when the stream changes.
   useEffect(() => {
@@ -224,10 +233,23 @@ export function useMediaPlayer(
     lastTrack.current = key
     lastSaved.current = 0
     resumeApplied.current = false
-    setState({ ...initialState, volume: state.volume, muted: state.muted })
+    setState({
+      ...initialState,
+      duration: advertisedDuration ?? 0,
+      volume: state.volume,
+      muted: state.muted,
+    })
     // Intentionally do not depend on volume; this must only run per stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamPath, track?.key])
+
+  useEffect(() => {
+    if (!advertisedDuration || advertisedDuration <= 0) return
+    setState(previous => ({
+      ...previous,
+      duration: Math.max(previous.duration, advertisedDuration),
+    }))
+  }, [advertisedDuration])
 
   // Persist every five seconds while playing.
   useEffect(() => {
@@ -312,11 +334,14 @@ export function useMediaPlayer(
     (time: number) => {
       const media = mediaRef.current
       if (!media) return
-      const duration = Number.isFinite(media.duration) ? media.duration : 0
+      const duration = Math.max(
+        Number.isFinite(media.duration) ? media.duration : 0,
+        advertisedDuration ?? 0,
+      )
       media.currentTime = Math.max(0, duration ? Math.min(time, duration) : time)
       setState(previous => ({ ...previous, currentTime: media.currentTime }))
     },
-    [mediaRef],
+    [advertisedDuration, mediaRef],
   )
 
   const skip = useCallback(

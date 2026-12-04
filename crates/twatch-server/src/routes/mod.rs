@@ -3,6 +3,7 @@
 mod covers;
 mod downloads;
 mod dto;
+mod embedded_subtitles;
 mod history;
 mod library;
 mod search;
@@ -13,6 +14,7 @@ mod transcode;
 pub use covers::covers;
 pub use downloads::*;
 pub use dto::*;
+pub use embedded_subtitles::*;
 pub use history::*;
 pub use library::*;
 pub use search::*;

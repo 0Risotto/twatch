@@ -10,6 +10,7 @@ import type { RefObject } from 'react'
 
 import type { SubtitleTrack } from '@/types/api'
 
+import { api } from '@/lib/api'
 import {
   matchingSubtitles,
   rawSubtitleUrl,
@@ -31,7 +32,9 @@ export interface ExternalSubtitle {
 
 export interface SubtitleSource extends SubtitleTrack {
   external?: boolean
+  embedded?: boolean
   content?: string
+  url?: string
 }
 
 export interface NativeSubtitleTrack {
@@ -97,21 +100,41 @@ export function useSubtitleTracks(
   const fileName = track?.media.filename ?? ''
   const streamPath = track?.streamPath ?? null
   const baseTracks = useMemo(() => track?.subtitles ?? [], [track?.subtitles])
+  const [embeddedTracks, setEmbeddedTracks] = useState<SubtitleSource[]>([])
+  const embeddedSource = track?.source ?? null
+  const embeddedId = track?.source === 'download' ? track.download?.id : track?.library?.id
+
+  useEffect(() => {
+    setEmbeddedTracks([])
+    if (!embeddedSource || embeddedId === undefined || embeddedId === null) return
+    const controller = new AbortController()
+    void api
+      .embeddedSubtitles(embeddedSource, embeddedId)
+      .then(items => {
+        if (controller.signal.aborted) return
+        setEmbeddedTracks(items.map(item => ({ ...item, embedded: true, url: item.url })))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEmbeddedTracks([])
+      })
+    return () => controller.abort()
+  }, [embeddedId, embeddedSource])
+
   const tracks = useMemo<SubtitleSource[]>(() => {
-    if (!externalSubtitle) return baseTracks
-    return [
-      ...baseTracks,
-      {
+    const merged: SubtitleSource[] = [...baseTracks, ...embeddedTracks]
+    if (externalSubtitle) {
+      merged.push({
         index: -1,
         name: externalSubtitle.name,
         external: true,
         content: externalSubtitle.content,
-      },
-    ]
-  }, [baseTracks, externalSubtitle])
-  const trackKey = `${baseTracks.map(track => `${track.index}:${track.name}`).join('|')}|ext:${
-    externalSubtitle?.name ?? ''
-  }:${externalSubtitle?.content.length ?? 0}`
+      })
+    }
+    return merged
+  }, [baseTracks, embeddedTracks, externalSubtitle])
+  const trackKey = `${baseTracks.map(track => `${track.index}:${track.name}`).join('|')}|embedded:${embeddedTracks
+    .map(track => `${track.index}:${track.name}`)
+    .join('|')}|ext:${externalSubtitle?.name ?? ''}:${externalSubtitle?.content.length ?? 0}`
 
   const [selected, setSelected] = useState<string | null>(null)
   const [delay, setDelay] = useState(0)
@@ -137,13 +160,15 @@ export function useSubtitleTracks(
         return {
           key: `${track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`,
           name: track.name,
-          url: track.external
-            ? `data:text/vtt;charset=utf-8,${encodeURIComponent(
-                subtitleToVtt(track.name, track.content ?? ''),
-              )}`
-            : torrentId !== null
-              ? subtitleUrl(torrentId, track.index)
-              : '',
+          url:
+            track.url ??
+            (track.external
+              ? `data:text/vtt;charset=utf-8,${encodeURIComponent(
+                  subtitleToVtt(track.name, track.content ?? ''),
+                )}`
+              : torrentId !== null
+                ? subtitleUrl(torrentId, track.index)
+                : ''),
           srclang: language.code,
           label: track.external ? `${label} (external)` : label,
         }
@@ -158,7 +183,7 @@ export function useSubtitleTracks(
 
   // Restore the last choice for this torrent.
   useEffect(() => {
-    if (!torrentName || !trackKey) {
+    if (!torrentName || tracks.length === 0) {
       setSelected(null)
       return
     }
@@ -174,7 +199,7 @@ export function useSubtitleTracks(
     setDelay(0)
     setSize('md')
     setSelected(defaultTrack(fileName, current))
-  }, [fileName, torrentName, trackKey])
+  }, [fileName, torrentName, trackKey, tracks.length])
 
   // Loading an external file should select it immediately, after restore.
   useEffect(() => {
@@ -363,11 +388,11 @@ export function useSubtitleTracks(
 
   // Persist the preference for this torrent.
   useEffect(() => {
-    if (!torrentName || !trackKey) return
+    if (!torrentName || tracks.length === 0) return
     const store = readStore()
     store[torrentName] = { name: selected, delay, size }
     writeStore(store)
-  }, [delay, selected, size, torrentName, trackKey])
+  }, [delay, selected, size, torrentName, trackKey, tracks.length])
 
   const selectTrack = useCallback((name: string | null) => setSelected(name), [])
   const adjustDelay = useCallback(

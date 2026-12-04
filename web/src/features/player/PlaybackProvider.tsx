@@ -8,6 +8,7 @@ import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 import { api } from '@/lib/api'
 import { useCover } from '@/lib/covers'
 import { mediaKind } from '@/lib/fileIcons'
+import { useHlsDuration } from '@/lib/useHlsDuration'
 
 import { useAppStore } from '@/store/app'
 
@@ -232,8 +233,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (hasNext) playNext()
   }, [hasNext, playNext])
 
+  const hlsDuration = useHlsDuration(track?.media.playback === 'hls' ? streamUrl : null)
   const player = useMediaPlayer(track, mediaRef, {
     artworkUrl: cover?.url,
+    duration: hlsDuration,
     onEnded: handleEnded,
   })
   const subtitles = useSubtitleTracks(

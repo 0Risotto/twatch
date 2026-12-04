@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 mod ffmpeg;
 mod validation;
 
-use ffmpeg::{playlist_ready, probe_video_codec};
+use ffmpeg::{playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
@@ -25,6 +25,7 @@ const SESSION_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 struct Session {
     dir: PathBuf,
     child: Child,
+    duration: Option<f64>,
     last_access: Instant,
 }
 
@@ -89,7 +90,7 @@ impl TranscodeService {
             .map_err(|error| format!("Could not create transcode directory: {error}"))?;
 
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        let video_codec = probe_video_codec(input_url, auth_header.as_deref()).await;
+        let probe = probe_media(input_url, auth_header.as_deref()).await;
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
@@ -104,7 +105,7 @@ impl TranscodeService {
             .args(["-map", "0:v:0", "-map", "0:a:0?"])
             .args(["-sn", "-dn"]);
 
-        if video_codec.as_deref() == Some("h264") {
+        if probe.video_codec.as_deref() == Some("h264") {
             command.args(["-c:v", "copy"]);
         } else {
             command.args([
@@ -137,7 +138,12 @@ impl TranscodeService {
 
         sessions.insert(
             key.to_owned(),
-            Session { dir: dir.clone(), child, last_access: Instant::now() },
+            Session {
+                dir: dir.clone(),
+                child,
+                duration: probe.duration,
+                last_access: Instant::now(),
+            },
         );
 
         let started = Instant::now();
@@ -175,6 +181,18 @@ impl TranscodeService {
             }
             tokio::time::sleep(POLL_INTERVAL).await;
         }
+    }
+
+    /// Source duration, probed when the transcode session was created.
+    pub async fn duration(&self, key: &str) -> Option<f64> {
+        let sessions = self.sessions.lock().await;
+        sessions.get(key)?.duration
+    }
+
+    /// Probe source duration without starting an ffmpeg session.
+    pub async fn probe_duration(&self, input_url: &str, token: Option<&str>) -> Option<f64> {
+        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
+        probe_media(input_url, auth_header.as_deref()).await.duration
     }
 
     /// Read one HLS file.  The key must already have an active session.
@@ -265,6 +283,7 @@ mod tests {
         let dir = result.expect("transcode should produce HLS");
         let playlist = std::fs::read_to_string(dir.join("index.m3u8")).expect("playlist");
         assert!(playlist.contains("#EXTINF"));
+        assert!(service.duration("fixture").await.is_some_and(|duration| duration > 0.0));
         assert!(service.read("fixture", "seg00000.ts").await.is_some());
 
         service.stop("fixture").await;

@@ -27,6 +27,12 @@ export type { ThemeMode } from './generated/ThemeMode'
 export type { ThemeSpec } from './generated/ThemeSpec'
 export type { ToastLevel } from './generated/ToastLevel'
 
+export interface EmbeddedSubtitle {
+  index: number
+  name: string
+  url: string
+}
+
 export interface ToastItem {
   id: number
   level: ToastLevel

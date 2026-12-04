@@ -4,6 +4,7 @@ import type {
   CoverInfo,
   DeleteReport,
   DownloadSnapshot,
+  EmbeddedSubtitle,
   HistoryEntry,
   LibraryEntry,
   SearchConfig,
@@ -90,6 +91,10 @@ export const api = {
 
   library: () => request<LibraryEntry[]>('/api/library'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
+  embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>
+    request<EmbeddedSubtitle[]>(
+      `/api/embedded-subtitles/${source}/${encodeURIComponent(String(id))}`,
+    ),
   deleteLibraryFile: (id: string) => del<DeleteReport>(`/api/library/${encodeURIComponent(id)}`),
 
   search: (q: string, page = 0) =>

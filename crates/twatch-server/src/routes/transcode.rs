@@ -1,5 +1,7 @@
 use std::hash::{Hash, Hasher};
 
+use serde::Serialize;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -27,6 +29,69 @@ fn library_key(id: &str) -> String {
     format!("library-{:016x}", hasher.finish())
 }
 
+#[derive(Serialize)]
+pub struct TranscodeMeta {
+    duration: Option<f64>,
+}
+
+async fn download_input(
+    state: &AppState,
+    id: u64,
+    headers: &HeaderMap,
+) -> Result<(String, String), ApiError> {
+    let key = format!("download-{id}");
+    let stream_path = state
+        .gateway
+        .downloads()
+        .into_iter()
+        .find(|download| download.id == id)
+        .and_then(|download| download.stream_path)
+        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "Stream is not ready"))?;
+    Ok((key, source_url(&base_url(headers), &stream_path)))
+}
+
+async fn library_input(
+    state: &AppState,
+    id: &str,
+    headers: &HeaderMap,
+) -> Result<(String, String), ApiError> {
+    let key = library_key(id);
+    let stream_path = state
+        .gateway
+        .library()
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .map(|entry| entry.stream_path)
+        .ok_or_else(|| ApiError::not_found("Library file not found"))?;
+    Ok((key, source_url(&base_url(headers), &stream_path)))
+}
+
+async fn ensure_download(
+    state: &AppState,
+    id: u64,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    let (key, input) = download_input(state, id, headers).await?;
+    state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
+        tracing::warn!("Transcode start failed: {error}");
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
+    })?;
+    Ok(key)
+}
+
+async fn ensure_library(
+    state: &AppState,
+    id: &str,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    let (key, input) = library_input(state, id, headers).await?;
+    state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
+        tracing::warn!("Library transcode start failed: {error}");
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
+    })?;
+    Ok(key)
+}
+
 async fn read_file(
     transcode: &TranscodeService,
     key: &str,
@@ -49,22 +114,22 @@ pub async fn download_file(
     Path((id, file)): Path<(u64, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let key = format!("download-{id}");
     if file == "index.m3u8" {
-        let stream_path = state
-            .gateway
-            .downloads()
-            .into_iter()
-            .find(|download| download.id == id)
-            .and_then(|download| download.stream_path)
-            .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "Stream is not ready"))?;
-        let input = source_url(&base_url(&headers), &stream_path);
-        state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
-            tracing::warn!("Transcode start failed: {error}");
-            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
-        })?;
+        ensure_download(&state, id, &headers).await?;
     }
+    let key = format!("download-{id}");
     read_file(&state.transcode, &key, &file).await
+}
+
+pub async fn download_meta(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    headers: HeaderMap,
+) -> Result<Json<TranscodeMeta>, ApiError> {
+    let (_, input) = download_input(&state, id, &headers).await?;
+    Ok(Json(TranscodeMeta {
+        duration: state.transcode.probe_duration(&input, Some(&state.token)).await,
+    }))
 }
 
 pub async fn library_file(
@@ -72,22 +137,22 @@ pub async fn library_file(
     Path((id, file)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let key = library_key(&id);
     if file == "index.m3u8" {
-        let stream_path = state
-            .gateway
-            .library()
-            .into_iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.stream_path)
-            .ok_or_else(|| ApiError::not_found("Library file not found"))?;
-        let input = source_url(&base_url(&headers), &stream_path);
-        state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
-            tracing::warn!("Library transcode start failed: {error}");
-            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
-        })?;
+        ensure_library(&state, &id, &headers).await?;
     }
+    let key = library_key(&id);
     read_file(&state.transcode, &key, &file).await
+}
+
+pub async fn library_meta(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<TranscodeMeta>, ApiError> {
+    let (_, input) = library_input(&state, &id, &headers).await?;
+    Ok(Json(TranscodeMeta {
+        duration: state.transcode.probe_duration(&input, Some(&state.token)).await,
+    }))
 }
 
 pub async fn stop(
