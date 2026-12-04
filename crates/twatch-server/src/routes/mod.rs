@@ -6,6 +6,7 @@ mod dto;
 mod embedded_subtitles;
 mod history;
 mod library;
+mod local_catalog;
 mod plugins;
 mod search;
 mod session;

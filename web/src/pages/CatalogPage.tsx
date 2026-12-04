@@ -101,6 +101,7 @@ function Poster({ item, className }: { item: CatalogItem; className?: string }) 
 }
 
 function pluginName(plugins: PluginSummary[] | undefined, id: string): string {
+  if (id === 'local') return 'Local library'
   return plugins?.find(plugin => plugin.id === id)?.name ?? id
 }
 
@@ -154,6 +155,11 @@ export function CatalogPage() {
   }
 
   const previewRelease = (release: CatalogRelease) => {
+    if (release.source === 'local') {
+      setSelected(null)
+      navigate(`/player?library=${encodeURIComponent(release.itemId)}`)
+      return
+    }
     if (!release.magnet) {
       addToast('info', 'This release does not expose a magnet link yet.')
       return
@@ -177,7 +183,7 @@ export function CatalogPage() {
       <PageHeader
         eyebrow="Catalog"
         title="One search for every source"
-        description="Search the media plugins you installed. Plugins return catalog items and releases; twatch keeps the player and download flow."
+        description="Search installed plugins and the local library. Plugins return catalog items and releases; twatch keeps the player and download flow."
         actions={
           <Button variant="secondary" size="sm" onClick={() => navigate('/settings#plugins')}>
             <Settings2 className="size-4" />
@@ -211,23 +217,24 @@ export function CatalogPage() {
       </div>
 
       {!hasPlugins && !plugins.isLoading && (
-        <EmptyState
-          icon={<Sparkles className="size-6" />}
-          title="No catalog plugins yet"
-          description={`Add a plugin folder below ${config?.pluginsDir ?? 'your twatch config directory'}/ and rescan. Plugins are JavaScript; no index is bundled with twatch.`}
-          action={
-            <Button variant="primary" onClick={() => navigate('/settings#plugins')}>
-              Open plugin settings
-            </Button>
-          }
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5">
+          <p className="text-xs text-[var(--muted)]">
+            No plugins installed. Local library results still work.{' '}
+            {config?.pluginsDir && (
+              <span className="font-mono text-[var(--faint)]">{config.pluginsDir}</span>
+            )}
+          </p>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/settings#plugins')}>
+            Add plugins
+          </Button>
+        </div>
       )}
 
-      {hasPlugins && !canSearch && (
+      {!canSearch && (
         <EmptyState
           icon={<Search className="size-6" />}
           title="Search the catalog"
-          description="Type at least two characters. Results are merged across the plugins you enabled."
+          description="Type at least two characters. Results are merged across enabled plugins and the local library."
         />
       )}
 
@@ -343,6 +350,7 @@ export function CatalogPage() {
                     {TYPE_ICONS[activeItem.type]}
                     {typeLabel(activeItem.type)}
                   </Badge>
+                  {activeItem.pluginId === 'local' && <Badge tone="success">Local</Badge>}
                   {activeItem.year && (
                     <span className="text-xs text-[var(--muted)]">{activeItem.year}</span>
                   )}
@@ -442,11 +450,15 @@ export function CatalogPage() {
                           )}
                         </p>
                       </div>
-                      {release.magnet && (
+                      {release.source === 'local' ? (
+                        <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>
+                          Play
+                        </Button>
+                      ) : release.magnet ? (
                         <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>
                           Preview
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   ))}
                 </div>

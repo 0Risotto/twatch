@@ -85,7 +85,11 @@ pub async fn catalog_search(
     }
     let types = twatch_engine::plugin::parse_types(params.types.as_deref())
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    Ok(Json(state.plugins.search(query, types, params.page).await))
+    let mut response = state.plugins.search(query, types.clone(), params.page).await;
+    if params.page == 0 {
+        response.items.extend(super::local_catalog::search(&state, query, &types));
+    }
+    Ok(Json(response))
 }
 
 pub async fn catalog_item(
@@ -93,6 +97,11 @@ pub async fn catalog_item(
     Query(params): Query<CatalogItemParams>,
 ) -> Result<Json<CatalogItem>, ApiError> {
     let media_type = parse_media_type(&params.media_type)?;
+    if params.plugin_id == "local" {
+        return super::local_catalog::item(&state, &params.id)
+            .map(Json)
+            .ok_or_else(|| ApiError::not_found("catalog item was not found"));
+    }
     let item = state
         .plugins
         .meta(&params.plugin_id, &params.id, media_type)
@@ -107,6 +116,11 @@ pub async fn catalog_releases(
     Query(params): Query<CatalogItemParams>,
 ) -> Result<Json<CatalogReleasePage>, ApiError> {
     let media_type = parse_media_type(&params.media_type)?;
+    if params.plugin_id == "local" {
+        return super::local_catalog::releases(&state, &params.id)
+            .map(Json)
+            .ok_or_else(|| ApiError::not_found("catalog item was not found"));
+    }
     let page = state
         .plugins
         .releases(&params.plugin_id, &params.id, media_type, params.episode_id)

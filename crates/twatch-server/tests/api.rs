@@ -681,3 +681,51 @@ async fn previews_and_installs_plugins_from_a_local_repository() {
     let failed: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(failed["failures"][0]["reference"], "missing");
 }
+
+#[tokio::test]
+async fn local_library_is_searchable_as_a_catalog_source() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Local.Movie.2026.mp4"), b"local movie").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=local&types=movie&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let item = &search["items"][0];
+    assert_eq!(item["pluginId"], "local");
+    assert_eq!(item["title"], "Local Movie 2026");
+    let id = item["id"].as_str().unwrap();
+
+    let response = app
+        .clone()
+        .oneshot(request(
+            &format!("/api/catalog/item?pluginId=local&type=movie&id={id}"),
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(detail["title"], "Local Movie 2026");
+
+    let response = app
+        .oneshot(request(
+            &format!("/api/catalog/releases?pluginId=local&type=movie&id={id}"),
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(releases["releases"][0]["source"], "local");
+    assert_eq!(releases["releases"][0]["itemId"], id);
+}

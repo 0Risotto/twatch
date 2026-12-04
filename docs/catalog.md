@@ -299,14 +299,21 @@ list is included in the API response and shown as a warning in the UI.
 
 ## Local library
 
-The existing library scanner remains the local source. It is not replaced by a
-database in the first implementation.
+The existing library scanner is the built-in local catalog source. It is not
+replaced by a database in the current implementation.
+
+- Catalog search merges matching video/audio files with plugin results.
+- Local items use `pluginId: "local"`.
+- Detail and release requests resolve back to the library entry.
+- Local releases use the existing `/player?library=<id>` flow.
+- Audio files are classified as music; episode-style video names are classified
+  as series; other video files are movies.
 
 Future work:
 
-- import local files as catalog items
-- extend scanning to books and music
-- match local files against plugin items
+- extend scanning to books and other document formats
+- richer local metadata and sidecar support
+- match local files against plugin-provided catalog identities
 - add a persistent cache only when needed
 
 ## Backend layers
@@ -347,7 +354,7 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 ## UI
 
-- **Catalog** page: query, media-type filters, merged results, source labels.
+- **Catalog** page: query, media-type filters, merged plugin/local results, source labels.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
 - **Release preview**: torrent releases use the existing preview dialog and
   player flow.
@@ -401,10 +408,10 @@ repository code is fetched only when the user previews and installs it.
 
 ### Phase 3: Local media
 
-- import the existing library into catalog results
-- extend scanning to books and music
+- local video/audio catalog search and local releases
+- extend scanning to books and document formats
 - local file metadata and sidecar support
-- local release selection into the existing player
+- match local files against plugin metadata
 
 ### Phase 4: Rich metadata
 

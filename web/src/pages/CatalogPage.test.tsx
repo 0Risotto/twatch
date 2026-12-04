@@ -108,7 +108,7 @@ describe('CatalogPage', () => {
     expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
   })
 
-  it('shows the plugin setup state when no plugins are installed', async () => {
+  it('shows the plugin setup hint when no plugins are installed', async () => {
     vi.mocked(api.plugins).mockResolvedValue([])
     useAppStore.setState({
       config: {
@@ -120,8 +120,39 @@ describe('CatalogPage', () => {
 
     renderPage('/catalog')
 
-    expect(await screen.findByText('No catalog plugins yet')).toBeInTheDocument()
+    expect(await screen.findByText(/No plugins installed/)).toBeInTheDocument()
     expect(screen.getByText(/\/config\/twatch\/plugins/)).toBeInTheDocument()
+  })
+
+  it('shows local library items as catalog results with a local release', async () => {
+    const localItem: CatalogItem = {
+      ...item,
+      id: 'cache-local',
+      pluginId: 'local',
+      title: 'Local Movie',
+    }
+    const localRelease: CatalogRelease = {
+      ...release,
+      id: 'local:cache-local',
+      pluginId: 'local',
+      itemId: 'cache-local',
+      title: 'Local Movie.mp4',
+      source: 'local',
+      magnet: null,
+      size: 1234,
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [localItem], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(localItem)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [localRelease] })
+
+    renderPage('/catalog?q=local')
+
+    expect(await screen.findByText('Local Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Local Movie/ }))
+
+    expect(await screen.findByText('Local library')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument()
   })
 
   it('passes the selected type to the search request', async () => {
