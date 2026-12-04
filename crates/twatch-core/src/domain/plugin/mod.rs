@@ -4,10 +4,13 @@
 //! declares its media types, resources, catalogs, and permissions in a
 //! `manifest.json` before the host loads its entry module.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::catalog::MediaType;
+use serde_json::Value;
 
 const MAX_ID_LEN: usize = 120;
 const MAX_NAME_LEN: usize = 80;
@@ -32,6 +35,143 @@ pub enum PluginResource {
 pub enum PluginPermission {
     Network,
     LibraryRead,
+}
+
+/// One option in a select or multi-select setting.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PluginSettingOption {
+    pub label: String,
+    pub value: String,
+}
+
+/// One user-configurable plugin setting.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export)]
+pub enum PluginSetting {
+    Text {
+        key: String,
+        label: String,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        secret: bool,
+        #[serde(default)]
+        required: bool,
+        #[serde(default)]
+        default: Option<String>,
+        #[serde(default)]
+        placeholder: Option<String>,
+    },
+    Toggle {
+        key: String,
+        label: String,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        default: Option<bool>,
+    },
+    Select {
+        key: String,
+        label: String,
+        #[serde(default)]
+        description: Option<String>,
+        options: Vec<PluginSettingOption>,
+        #[serde(default)]
+        default: Option<String>,
+    },
+    MultiSelect {
+        key: String,
+        label: String,
+        #[serde(default)]
+        description: Option<String>,
+        options: Vec<PluginSettingOption>,
+        #[serde(default)]
+        default: Vec<String>,
+    },
+}
+
+impl PluginSetting {
+    #[must_use]
+    pub fn key(&self) -> &str {
+        match self {
+            Self::Text { key, .. }
+            | Self::Toggle { key, .. }
+            | Self::Select { key, .. }
+            | Self::MultiSelect { key, .. } => key,
+        }
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Text { label, .. }
+            | Self::Toggle { label, .. }
+            | Self::Select { label, .. }
+            | Self::MultiSelect { label, .. } => label,
+        }
+    }
+
+    #[must_use]
+    pub fn default_value(&self) -> Option<Value> {
+        match self {
+            Self::Text { default, .. } => {
+                default.as_ref().map(|value| Value::String(value.clone()))
+            }
+            Self::Toggle { default, .. } => default.map(Value::Bool),
+            Self::Select { default, .. } => {
+                default.as_ref().map(|value| Value::String(value.clone()))
+            }
+            Self::MultiSelect { default, .. } => {
+                Some(Value::Array(default.iter().cloned().map(Value::String).collect()))
+            }
+        }
+    }
+
+    pub fn validate_value(&self, value: &Value) -> Result<(), String> {
+        match self {
+            Self::Text { .. } => {
+                if value.is_string() {
+                    Ok(())
+                } else {
+                    Err("must be a string".into())
+                }
+            }
+            Self::Toggle { .. } => {
+                if value.is_boolean() {
+                    Ok(())
+                } else {
+                    Err("must be a boolean".into())
+                }
+            }
+            Self::Select { options, .. } => {
+                let Some(value) = value.as_str() else {
+                    return Err("must be a string".into());
+                };
+                if options.iter().any(|option| option.value == value) {
+                    Ok(())
+                } else {
+                    Err("must be one of the declared options".into())
+                }
+            }
+            Self::MultiSelect { options, .. } => {
+                let Some(values) = value.as_array() else {
+                    return Err("must be an array of strings".into());
+                };
+                let values: Vec<&str> = values.iter().filter_map(Value::as_str).collect();
+                if values.len() != value.as_array().map_or(0, Vec::len) {
+                    return Err("must be an array of strings".into());
+                }
+                if values.iter().all(|value| options.iter().any(|option| option.value == *value)) {
+                    Ok(())
+                } else {
+                    Err("contains an undeclared option".into())
+                }
+            }
+        }
+    }
 }
 
 /// One catalog row declared by a plugin.
@@ -65,6 +205,8 @@ pub struct PluginManifest {
     pub catalogs: Vec<PluginCatalog>,
     #[serde(default)]
     pub permissions: Vec<PluginPermission>,
+    #[serde(default)]
+    pub settings: Vec<PluginSetting>,
 }
 
 const fn default_api_version() -> u32 {
@@ -126,6 +268,48 @@ impl PluginManifest {
         if !self.catalogs.is_empty() && !self.resources.contains(&PluginResource::Catalog) {
             return Err(PluginManifestError::MissingCatalogResource);
         }
+        let mut setting_keys = std::collections::HashSet::new();
+        for setting in &self.settings {
+            if setting.key().is_empty()
+                || setting.key().len() > MAX_ID_LEN
+                || !setting
+                    .key()
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+            {
+                return Err(PluginManifestError::InvalidSettingKey);
+            }
+            if setting.label().trim().is_empty() || setting.label().len() > MAX_NAME_LEN {
+                return Err(PluginManifestError::InvalidSettingLabel);
+            }
+            if !setting_keys.insert(setting.key()) {
+                return Err(PluginManifestError::DuplicateSetting(setting.key().into()));
+            }
+            match setting {
+                PluginSetting::Select { options, default, .. } => {
+                    if options.is_empty() {
+                        return Err(PluginManifestError::InvalidSettingOptions);
+                    }
+                    if let Some(default) = default
+                        && !options.iter().any(|option| &option.value == default)
+                    {
+                        return Err(PluginManifestError::InvalidSettingDefault);
+                    }
+                }
+                PluginSetting::MultiSelect { options, default, .. } => {
+                    if options.is_empty() {
+                        return Err(PluginManifestError::InvalidSettingOptions);
+                    }
+                    if default
+                        .iter()
+                        .any(|value| !options.iter().any(|option| &option.value == value))
+                    {
+                        return Err(PluginManifestError::InvalidSettingDefault);
+                    }
+                }
+                PluginSetting::Text { .. } | PluginSetting::Toggle { .. } => {}
+            }
+        }
         Ok(())
     }
 }
@@ -150,6 +334,7 @@ pub struct PluginSummary {
     pub resources: Vec<PluginResource>,
     pub catalogs: Vec<PluginCatalog>,
     pub permissions: Vec<PluginPermission>,
+    pub settings: Vec<PluginSetting>,
     pub enabled: bool,
     pub error: Option<String>,
 }
@@ -166,6 +351,7 @@ impl PluginSummary {
             resources: manifest.resources.clone(),
             catalogs: manifest.catalogs.clone(),
             permissions: manifest.permissions.clone(),
+            settings: manifest.settings.clone(),
             enabled: true,
             error: None,
         }
@@ -200,6 +386,16 @@ pub enum PluginManifestError {
     DuplicateCatalog(String),
     #[error("plugin declares catalogs but not the catalog resource")]
     MissingCatalogResource,
+    #[error("plugin setting key is missing or invalid")]
+    InvalidSettingKey,
+    #[error("plugin setting label is missing or too long")]
+    InvalidSettingLabel,
+    #[error("plugin setting has no options")]
+    InvalidSettingOptions,
+    #[error("plugin setting default is not one of its options")]
+    InvalidSettingDefault,
+    #[error("plugin setting key is duplicated: {0}")]
+    DuplicateSetting(String),
 }
 
 fn validate_main(main: &str) -> Result<(), PluginManifestError> {
@@ -242,6 +438,7 @@ mod tests {
             resources: vec![PluginResource::Search, PluginResource::Releases],
             catalogs: Vec::new(),
             permissions: vec![PluginPermission::Network],
+            settings: Vec::new(),
         }
     }
 
@@ -323,4 +520,14 @@ pub struct RepositoryFailure {
 pub struct RepositoryInstallResult {
     pub installed: Vec<PluginSummary>,
     pub failures: Vec<RepositoryFailure>,
+}
+
+/// Effective settings and declared schema for one plugin.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PluginSettingsView {
+    pub settings: Vec<PluginSetting>,
+    #[ts(type = "Record<string, unknown>")]
+    pub values: BTreeMap<String, Value>,
 }

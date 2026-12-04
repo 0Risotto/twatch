@@ -121,7 +121,16 @@ overwritten. Remote update/version pinning is future work.
   "catalogs": [
     { "id": "popular", "name": "Popular", "type": "movie" }
   ],
-  "permissions": ["network"]
+  "permissions": ["network"],
+  "settings": [
+    {
+      "type": "text",
+      "key": "apiKey",
+      "label": "API key",
+      "secret": true,
+      "required": false
+    }
+  ]
 }
 ```
 
@@ -133,6 +142,7 @@ Manifest rules:
 - Every catalog `type` must appear in `types`.
 - A manifest that declares catalogs must also declare the `catalog` resource.
 - `network` must be declared before the plugin can make HTTP requests.
+- Setting keys are unique; select defaults must match a declared option.
 
 ## Plugin API
 
@@ -254,11 +264,20 @@ The plugin receives a small context object:
 ctx = {
   pluginId: "example.media",
   version: "1.0.0",
+  settings: {},
   fetchJson: async (url, options) => {},
   fetchText: async (url, options) => {},
   log: (...values) => {},
 }
 ```
+
+`ctx.settings` contains the effective values for the plugin's declared
+settings. Defaults are applied automatically. Values are stored locally in
+`plugins-state.json` and passed to every plugin call.
+
+Types: `text`, `toggle`, `select`, and `multiSelect`. Text settings can be
+marked `secret`, `required`, and given a placeholder. Select and multi-select
+settings declare `options` with `label`/`value` pairs.
 
 `fetchJson` and `fetchText` use the host HTTP client. Only `http` and `https`
 URLs are allowed. The host applies a timeout and a response-size limit, and it
@@ -349,6 +368,8 @@ GET  /api/plugins
 POST /api/plugins/rescan
 PATCH /api/plugins/{id}
 DELETE /api/plugins/{id}
+GET /api/plugins/{id}/settings
+PUT /api/plugins/{id}/settings
 POST /api/plugins/repository/preview
 POST /api/plugins/repository/install
 GET  /api/catalog/rows
@@ -366,8 +387,8 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
 - **Release preview**: torrent releases use the existing preview dialog and
   player flow.
-- **Settings → Plugins**: local plugin list, capabilities, permission labels, and
-  rescan.
+- **Settings → Plugins**: local plugin list, capabilities, permission labels,
+  repository install, enable/disable, removal, and per-plugin settings forms.
 
 There are no provider categories in the UI. Plugin manifests define their own
 catalog rows.
@@ -414,6 +435,7 @@ repository code is fetched only when the user previews and installs it.
 - path and origin validation
 - rescan after install
 - enable/disable and removal controls
+- declared plugin settings and local persistence
 
 ### Phase 3: Local media
 

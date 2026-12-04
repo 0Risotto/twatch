@@ -32,6 +32,7 @@ const plugin: PluginSummary = {
   resources: ['search', 'meta', 'releases'],
   catalogs: [],
   permissions: [],
+  settings: [],
   enabled: true,
   error: null,
 }

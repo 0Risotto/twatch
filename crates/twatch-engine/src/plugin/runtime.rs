@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use rquickjs::{Constructor, Context as JsContext, Function, Module, Object, Promise, Runtime};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use twatch_core::domain::catalog::{CatalogItemPage, CatalogItemResponse, CatalogReleasePage};
 use twatch_core::domain::plugin::{PluginManifest, PluginPermission};
@@ -27,6 +28,7 @@ const CONTEXT_JS: &str = r#"
 globalThis.__twatch_ctx = {
   pluginId: globalThis.__twatch_plugin_id,
   version: globalThis.__twatch_plugin_version,
+  settings: JSON.parse(globalThis.__twatch_settings_json),
   fetchJson: async (url, options = {}) => {
     const response = JSON.parse(__host_fetch(JSON.stringify({ url, ...options })));
     if (!response.ok) {
@@ -122,6 +124,7 @@ pub(crate) fn call(
     manifest: &PluginManifest,
     method: PluginMethod,
     request_json: &str,
+    settings: &BTreeMap<String, Value>,
 ) -> Result<String> {
     let source = read_source(plugin_dir, manifest)?;
     let client = reqwest::blocking::Client::builder()
@@ -146,6 +149,12 @@ pub(crate) fn call(
         ctx.globals()
             .set("__twatch_plugin_version", manifest.version.clone())
             .context("failed to set plugin version")?;
+        ctx.globals()
+            .set(
+                "__twatch_settings_json",
+                serde_json::to_string(settings).context("failed to serialize plugin settings")?,
+            )
+            .context("failed to set plugin settings")?;
 
         let allow_network = manifest.permissions.contains(&PluginPermission::Network);
         let plugin_id = manifest.id.clone();

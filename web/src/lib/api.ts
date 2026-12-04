@@ -13,6 +13,7 @@ import type {
   HistoryEntry,
   LibraryEntry,
   MediaType,
+  PluginSettingsView,
   PluginSummary,
   RepositoryInstallResult,
   RepositoryPreview,
@@ -106,6 +107,10 @@ export const api = {
   setPluginEnabled: (id: string, enabled: boolean) =>
     patch<PluginSummary>(`/api/plugins/${encodeURIComponent(id)}`, { enabled }),
   removePlugin: (id: string) => del<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}`),
+  getPluginSettings: (id: string) =>
+    request<PluginSettingsView>(`/api/plugins/${encodeURIComponent(id)}/settings`),
+  putPluginSettings: (id: string, values: Record<string, unknown>) =>
+    put<PluginSettingsView>(`/api/plugins/${encodeURIComponent(id)}/settings`, { values }),
   previewPluginRepository: (url: string) =>
     post<RepositoryPreview>('/api/plugins/repository/preview', { url }),
   installPlugins: (url: string, pluginIds: string[]) =>

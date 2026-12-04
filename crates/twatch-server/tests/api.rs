@@ -498,7 +498,11 @@ fn write_demo_plugin(dir: &Path) {
           "types": ["movie", "book"],
           "resources": ["search", "catalog", "meta", "releases"],
           "catalogs": [{ "id": "popular", "name": "Popular", "type": "movie" }],
-          "permissions": []
+          "permissions": [],
+          "settings": [
+            { "type": "text", "key": "apiKey", "label": "API key", "secret": true },
+            { "type": "toggle", "key": "safe", "label": "Safe mode", "default": true }
+          ]
         }"#,
     )
     .unwrap();
@@ -744,6 +748,49 @@ async fn local_library_is_searchable_as_a_catalog_source() {
     let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(releases["releases"][0]["source"], "local");
     assert_eq!(releases["releases"][0]["itemId"], id);
+}
+
+#[tokio::test]
+async fn plugin_settings_round_trip() {
+    let dir = temp_dir();
+    write_demo_plugin(&dir);
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/plugins/demo.catalog/settings", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(view["settings"][0]["key"], "apiKey");
+    assert_eq!(view["values"]["safe"], true);
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PUT",
+            "/api/plugins/demo.catalog/settings",
+            serde_json::json!({ "values": { "apiKey": "secret", "safe": false } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(view["values"]["apiKey"], "secret");
+    assert_eq!(view["values"]["safe"], false);
+
+    let response = app
+        .oneshot(json_request(
+            "PUT",
+            "/api/plugins/demo.catalog/settings",
+            serde_json::json!({ "values": { "unknown": "x" } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

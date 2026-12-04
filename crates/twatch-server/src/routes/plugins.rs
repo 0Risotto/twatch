@@ -1,12 +1,17 @@
 //! Plugin management and aggregate catalog routes.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
+use serde_json::Value;
 use twatch_core::domain::catalog::{
     CatalogItem, CatalogItemPage, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
 };
-use twatch_core::domain::plugin::{PluginSummary, RepositoryInstallResult, RepositoryPreview};
+use twatch_core::domain::plugin::{
+    PluginSettingsView, PluginSummary, RepositoryInstallResult, RepositoryPreview,
+};
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -53,6 +58,35 @@ pub async fn set_plugin_enabled(
     state
         .plugins
         .set_enabled(&id, request.enabled)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("plugin is not installed"))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PluginSettingsRequest {
+    pub values: BTreeMap<String, Value>,
+}
+
+pub async fn get_plugin_settings(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginSettingsView>, ApiError> {
+    state
+        .plugins
+        .settings_for(&id)
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("plugin is not installed"))
+}
+
+pub async fn put_plugin_settings(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<PluginSettingsRequest>,
+) -> Result<Json<PluginSettingsView>, ApiError> {
+    state
+        .plugins
+        .update_settings(&id, request.values)
+        .map_err(|error| ApiError::bad_request(error.to_string()))?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("plugin is not installed"))
 }

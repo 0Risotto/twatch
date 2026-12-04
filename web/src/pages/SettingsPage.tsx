@@ -11,12 +11,15 @@ import {
   RefreshCw,
   Search,
   Server,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react'
 
 import type {
   FieldMap,
+  PluginSetting,
+  PluginSettingsView,
   PluginSummary,
   RepositoryPreview,
   SearchConfig,
@@ -30,7 +33,7 @@ import { useAppStore } from '@/store/app'
 import { type MotionPreference, useUiStore } from '@/store/ui'
 
 import { Button, IconButton } from '@/components/ui/Button'
-import { Field, Label, TextInput } from '@/components/ui/Field'
+import { Field, Label, Select, Switch, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SkeletonRows } from '@/components/ui/Skeleton'
@@ -68,6 +71,11 @@ export function SettingsPage() {
   const [togglingPlugin, setTogglingPlugin] = useState<string | null>(null)
   const [removePluginTarget, setRemovePluginTarget] = useState<PluginSummary | null>(null)
   const [removingPlugin, setRemovingPlugin] = useState(false)
+  const [settingsTarget, setSettingsTarget] = useState<PluginSummary | null>(null)
+  const [settingsView, setSettingsView] = useState<PluginSettingsView | null>(null)
+  const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({})
+  const [loadingSettings, setLoadingSettings] = useState(false)
+  const [savingSettings, setSavingSettings] = useState(false)
   const [repositoryUrl, setRepositoryUrl] = useState('')
   const [repositoryPreview, setRepositoryPreview] = useState<RepositoryPreview | null>(null)
   const [selectedRepositoryPlugins, setSelectedRepositoryPlugins] = useState<string[]>([])
@@ -211,6 +219,38 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not remove plugin')
     } finally {
       setRemovingPlugin(false)
+    }
+  }
+
+  const openPluginSettings = async (plugin: PluginSummary) => {
+    setSettingsTarget(plugin)
+    setSettingsView(null)
+    setSettingsValues({})
+    setLoadingSettings(true)
+    try {
+      const view = await api.getPluginSettings(plugin.id)
+      setSettingsView(view)
+      setSettingsValues({ ...view.values })
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not load plugin settings')
+    } finally {
+      setLoadingSettings(false)
+    }
+  }
+
+  const savePluginSettings = async () => {
+    if (!settingsTarget) return
+    setSavingSettings(true)
+    try {
+      const view = await api.putPluginSettings(settingsTarget.id, settingsValues)
+      setSettingsView(view)
+      setSettingsValues({ ...view.values })
+      setSettingsTarget(null)
+      addToast('success', 'Plugin settings saved')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not save plugin settings')
+    } finally {
+      setSavingSettings(false)
     }
   }
 
@@ -507,6 +547,7 @@ export function SettingsPage() {
                 plugin={plugin}
                 busy={togglingPlugin === plugin.id}
                 onToggle={() => void togglePlugin(plugin)}
+                onConfigure={() => void openPluginSettings(plugin)}
                 onRemove={() => setRemovePluginTarget(plugin)}
               />
             ))}
@@ -660,6 +701,53 @@ export function SettingsPage() {
       </div>
 
       <Modal
+        open={settingsTarget !== null}
+        onOpenChange={open => {
+          if (!open) {
+            setSettingsTarget(null)
+            setSettingsView(null)
+          }
+        }}
+        title={`Configure ${settingsTarget?.name ?? 'plugin'}`}
+        description="Values are stored locally in plugins-state.json and passed to the plugin at runtime."
+        maxWidth={600}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setSettingsTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingSettings}
+              disabled={!settingsView || loadingSettings}
+              onClick={() => void savePluginSettings()}
+            >
+              Save settings
+            </Button>
+          </>
+        }
+      >
+        {loadingSettings ? (
+          <SkeletonRows count={3} />
+        ) : settingsView ? (
+          <div className="space-y-4">
+            {settingsView.settings.map(setting => (
+              <PluginSettingField
+                key={setting.key}
+                setting={setting}
+                value={settingsValues[setting.key]}
+                onChange={value =>
+                  setSettingsValues(current => ({ ...current, [setting.key]: value }))
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--muted)]">Could not load settings for this plugin.</p>
+        )}
+      </Modal>
+
+      <Modal
         open={removePluginTarget !== null}
         onOpenChange={open => {
           if (!open) setRemovePluginTarget(null)
@@ -688,11 +776,13 @@ function PluginRow({
   plugin,
   busy,
   onToggle,
+  onConfigure,
   onRemove,
 }: {
   plugin: PluginSummary
   busy: boolean
   onToggle: () => void
+  onConfigure: () => void
   onRemove: () => void
 }) {
   return (
@@ -709,6 +799,16 @@ function PluginRow({
           </p>
         </div>
         <div className="flex items-center gap-1">
+          {plugin.settings.length > 0 && (
+            <IconButton
+              label={`Configure ${plugin.name}`}
+              variant="ghost"
+              size="sm"
+              onClick={onConfigure}
+            >
+              <SlidersHorizontal className="size-3.5" />
+            </IconButton>
+          )}
           <Button variant="ghost" size="sm" loading={busy} onClick={onToggle}>
             <Power className="size-3" />
             {plugin.enabled ? 'Disable' : 'Enable'}
@@ -740,6 +840,94 @@ function PluginRow({
         ))}
       </div>
       {plugin.error && <p className="mt-2 text-xs text-[var(--danger)]">{plugin.error}</p>}
+    </div>
+  )
+}
+
+function PluginSettingField({
+  setting,
+  value,
+  onChange,
+}: {
+  setting: PluginSetting
+  value: unknown
+  onChange: (value: unknown) => void
+}) {
+  if (setting.type === 'text') {
+    return (
+      <Field
+        label={setting.label}
+        hint={setting.description ?? (setting.required ? 'Required' : undefined)}
+      >
+        <TextInput
+          aria-label={setting.label}
+          type={setting.secret ? 'password' : 'text'}
+          autoComplete="off"
+          value={typeof value === 'string' ? value : (setting.default ?? '')}
+          placeholder={setting.placeholder ?? undefined}
+          onChange={event => onChange(event.target.value)}
+        />
+      </Field>
+    )
+  }
+  if (setting.type === 'toggle') {
+    return (
+      <Switch
+        checked={typeof value === 'boolean' ? value : (setting.default ?? false)}
+        onChange={onChange}
+        label={setting.label}
+        description={setting.description ?? undefined}
+      />
+    )
+  }
+  if (setting.type === 'select') {
+    return (
+      <Field label={setting.label} hint={setting.description ?? undefined}>
+        <Select
+          aria-label={setting.label}
+          value={typeof value === 'string' ? value : (setting.default ?? '')}
+          onChange={event => onChange(event.target.value)}
+        >
+          {setting.options.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    )
+  }
+  const selected = Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : setting.default
+  return (
+    <div>
+      <Label>{setting.label}</Label>
+      {setting.description && (
+        <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{setting.description}</p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {setting.options.map(option => (
+          <label
+            key={option.value}
+            className="flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs text-[var(--muted)]"
+          >
+            <input
+              type="checkbox"
+              className="size-3.5 accent-[var(--accent)]"
+              checked={selected.includes(option.value)}
+              onChange={event =>
+                onChange(
+                  event.target.checked
+                    ? [...selected, option.value]
+                    : selected.filter(value => value !== option.value),
+                )
+              }
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
     </div>
   )
 }

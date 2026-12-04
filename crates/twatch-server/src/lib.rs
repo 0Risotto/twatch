@@ -50,6 +50,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/plugins/rescan", post(routes::rescan_plugins))
         .route("/api/plugins/{id}", patch(routes::set_plugin_enabled))
         .route("/api/plugins/{id}", delete(routes::remove_plugin))
+        .route("/api/plugins/{id}/settings", get(routes::get_plugin_settings))
+        .route("/api/plugins/{id}/settings", put(routes::put_plugin_settings))
         .route("/api/plugins/repository/preview", post(routes::preview_repository))
         .route("/api/plugins/repository/install", post(routes::install_plugins))
         .route("/api/catalog/rows", get(routes::catalog_rows))

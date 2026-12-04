@@ -312,3 +312,85 @@ async fn disables_persists_and_removes_plugins() {
 
     fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn validates_persists_and_passes_plugin_settings() {
+    let root = scratch_dir("settings");
+    let plugin = root.join("configured");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "configured.plugin",
+          "name": "Configured plugin",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["search"],
+          "settings": [
+            { "type": "text", "key": "prefix", "label": "Prefix", "default": "hello" },
+            { "type": "toggle", "key": "flag", "label": "Flag", "default": true }
+          ]
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("index.js"),
+        r#"
+        export default class Configured {
+          async search(ctx) {
+            return {
+              items: [{
+                id: "configured",
+                type: "movie",
+                title: `${ctx.settings.prefix}:${ctx.settings.flag}`
+              }],
+              nextPage: null
+            };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+
+    let registry = PluginRegistry::load(root.clone());
+    let initial = registry.settings_for("configured.plugin").unwrap();
+    assert_eq!(initial.values["prefix"], "hello");
+    assert_eq!(initial.values["flag"], true);
+
+    let updated = registry
+        .update_settings(
+            "configured.plugin",
+            [
+                ("prefix".to_owned(), serde_json::json!("world")),
+                ("flag".to_owned(), serde_json::json!(false)),
+            ]
+            .into_iter()
+            .collect(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.values["prefix"], "world");
+    assert_eq!(updated.values["flag"], false);
+
+    let response = registry.search("anything", vec![], 0).await;
+    assert_eq!(response.items[0].title, "world:false");
+
+    assert!(
+        registry
+            .update_settings(
+                "configured.plugin",
+                [("unknown".to_owned(), serde_json::json!("x"))].into_iter().collect(),
+            )
+            .is_err()
+    );
+
+    drop(registry);
+    let reloaded = PluginRegistry::load(root.clone());
+    let restored = reloaded.settings_for("configured.plugin").unwrap();
+    assert_eq!(restored.values["prefix"], "world");
+    assert_eq!(restored.values["flag"], false);
+
+    fs::remove_dir_all(root).unwrap();
+}

@@ -5,7 +5,7 @@ mod runtime;
 
 pub use repository::RepositoryClient;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -13,12 +13,15 @@ use std::sync::RwLock;
 use anyhow::{Context, Result};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use twatch_core::domain::catalog::{
     CATALOG_PAGE_LIMIT, CatalogFailure, CatalogItem, CatalogItemPage, CatalogItemRequest,
     CatalogItemResponse, CatalogReleasePage, CatalogReleaseRequest, CatalogRow, CatalogRowRequest,
     CatalogSearchRequest, CatalogSearchResponse, MediaType,
 };
-use twatch_core::domain::plugin::{PluginManifest, PluginResource, PluginSummary};
+use twatch_core::domain::plugin::{
+    PluginManifest, PluginResource, PluginSettingsView, PluginSummary,
+};
 
 use runtime::{PluginMethod, request_json};
 
@@ -33,6 +36,7 @@ struct LoadedPlugin {
     dir: PathBuf,
     manifest: PluginManifest,
     enabled: bool,
+    settings: BTreeMap<String, Value>,
 }
 
 /// Discovery and aggregate execution for local plugins.
@@ -60,7 +64,8 @@ impl PluginRegistry {
             *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
             return;
         }
-        let disabled = read_state(&self.state_path());
+        let state = read_state(&self.state_path());
+        let disabled: std::collections::HashSet<String> = state.disabled.iter().cloned().collect();
         let Ok(entries) = fs::read_dir(root) else {
             tracing::warn!("could not read plugin directory {}", root.display());
             *self.plugins.write().unwrap_or_else(|e| e.into_inner()) = loaded;
@@ -76,6 +81,10 @@ impl PluginRegistry {
             match load_one(&path) {
                 Ok(mut plugin) => {
                     plugin.enabled = !disabled.contains(&plugin.manifest.id);
+                    plugin.settings = effective_settings(
+                        &plugin.manifest,
+                        state.settings.get(&plugin.manifest.id),
+                    );
                     tracing::info!(plugin = %plugin.manifest.id, enabled = plugin.enabled, "loaded plugin");
                     loaded.push(plugin);
                 }
@@ -102,8 +111,9 @@ impl PluginRegistry {
             .filter(|plugin| !plugin.enabled)
             .map(|plugin| plugin.manifest.id.clone())
             .collect();
+        let settings = read_state(&self.state_path()).settings;
         drop(plugins);
-        write_state(&self.state_path(), &disabled)?;
+        write_state(&self.state_path(), &disabled, &settings)?;
         Ok(Some(summary))
     }
 
@@ -117,10 +127,13 @@ impl PluginRegistry {
             anyhow::bail!("refusing to remove an unsafe plugin path");
         }
         fs::remove_dir_all(&plugin.dir).context("failed to remove plugin directory")?;
-        let mut disabled: Vec<String> = read_state(&self.state_path()).into_iter().collect();
+        let state = read_state(&self.state_path());
+        let mut disabled = state.disabled;
         disabled.retain(|id| id != plugin_id);
         disabled.sort();
-        write_state(&self.state_path(), &disabled)?;
+        let mut settings = state.settings;
+        settings.remove(plugin_id);
+        write_state(&self.state_path(), &disabled, &settings)?;
         self.reload();
         Ok(true)
     }
@@ -180,9 +193,15 @@ impl PluginRegistry {
                     let plugin_id = plugin.manifest.id.clone();
                     let dir = plugin.dir.clone();
                     let manifest = plugin.manifest.clone();
+                    let settings = plugin.settings.clone();
                     let result = tokio::task::spawn_blocking(move || {
-                        let value =
-                            runtime::call(&dir, &manifest, PluginMethod::Search, &request_json)?;
+                        let value = runtime::call(
+                            &dir,
+                            &manifest,
+                            PluginMethod::Search,
+                            &request_json,
+                            &settings,
+                        )?;
                         runtime::parse_page(&value)
                     })
                     .await
@@ -221,8 +240,10 @@ impl PluginRegistry {
         let plugin_id = plugin.manifest.id.clone();
         let dir = plugin.dir.clone();
         let manifest = plugin.manifest.clone();
+        let settings = plugin.settings.clone();
         let mut page = tokio::task::spawn_blocking(move || {
-            let value = runtime::call(&dir, &manifest, PluginMethod::Catalog, &request_json)?;
+            let value =
+                runtime::call(&dir, &manifest, PluginMethod::Catalog, &request_json, &settings)?;
             runtime::parse_page(&value)
         })
         .await
@@ -245,8 +266,10 @@ impl PluginRegistry {
         let request_json = request_json(&request)?;
         let dir = plugin.dir.clone();
         let manifest = plugin.manifest.clone();
+        let settings = plugin.settings.clone();
         let response: CatalogItemResponse = tokio::task::spawn_blocking(move || {
-            let value = runtime::call(&dir, &manifest, PluginMethod::Meta, &request_json)?;
+            let value =
+                runtime::call(&dir, &manifest, PluginMethod::Meta, &request_json, &settings)?;
             runtime::parse_item(&value)
         })
         .await
@@ -270,8 +293,10 @@ impl PluginRegistry {
         let request_json = request_json(&request)?;
         let dir = plugin.dir.clone();
         let manifest = plugin.manifest.clone();
+        let settings = plugin.settings.clone();
         let page: CatalogReleasePage = tokio::task::spawn_blocking(move || {
-            let value = runtime::call(&dir, &manifest, PluginMethod::Releases, &request_json)?;
+            let value =
+                runtime::call(&dir, &manifest, PluginMethod::Releases, &request_json, &settings)?;
             runtime::parse_releases(&value)
         })
         .await
@@ -286,6 +311,65 @@ impl PluginRegistry {
                 })
                 .collect(),
         })
+    }
+
+    #[must_use]
+    pub fn settings_for(&self, plugin_id: &str) -> Option<PluginSettingsView> {
+        let plugin = self.find_any(plugin_id)?;
+        Some(PluginSettingsView {
+            settings: plugin.manifest.settings.clone(),
+            values: plugin.settings.clone(),
+        })
+    }
+
+    /// Validate and persist user-provided settings for one plugin.
+    pub fn update_settings(
+        &self,
+        plugin_id: &str,
+        values: BTreeMap<String, Value>,
+    ) -> Result<Option<PluginSettingsView>> {
+        let mut plugins = self.plugins.write().unwrap_or_else(|e| e.into_inner());
+        let Some(plugin) = plugins.iter_mut().find(|plugin| plugin.manifest.id == plugin_id) else {
+            return Ok(None);
+        };
+
+        for key in values.keys() {
+            if !plugin.manifest.settings.iter().any(|setting| setting.key() == key) {
+                anyhow::bail!("unknown setting `{key}`");
+            }
+        }
+        for setting in &plugin.manifest.settings {
+            if let Some(value) = values.get(setting.key()) {
+                setting
+                    .validate_value(value)
+                    .map_err(|error| anyhow::anyhow!("setting `{}` {error}", setting.key()))?;
+            } else if matches!(
+                setting,
+                twatch_core::domain::plugin::PluginSetting::Text {
+                    required: true,
+                    default: None,
+                    ..
+                }
+            ) {
+                anyhow::bail!("setting `{}` is required", setting.key());
+            }
+        }
+
+        plugin.settings = effective_settings(&plugin.manifest, Some(&values));
+        let schema = plugin.manifest.settings.clone();
+        let effective = plugin.settings.clone();
+        let summary = PluginSettingsView { settings: schema, values: effective.clone() };
+        let mut disabled: Vec<String> = plugins
+            .iter()
+            .filter(|plugin| !plugin.enabled)
+            .map(|plugin| plugin.manifest.id.clone())
+            .collect();
+        disabled.sort();
+        let mut settings = read_state(&self.state_path()).settings;
+        settings.insert(plugin_id.to_owned(), effective);
+        drop(plugins);
+        write_state(&self.state_path(), &disabled, &settings)?;
+        Ok(Some(summary))
     }
 
     fn find(&self, plugin_id: &str) -> Result<LoadedPlugin> {
@@ -366,7 +450,7 @@ fn load_one(dir: &Path) -> Result<LoadedPlugin> {
     let manifest: PluginManifest =
         serde_json::from_str(&contents).context("manifest is not valid JSON")?;
     manifest.validate().context("manifest validation failed")?;
-    Ok(LoadedPlugin { dir: dir.to_path_buf(), manifest, enabled: true })
+    Ok(LoadedPlugin { dir: dir.to_path_buf(), manifest, enabled: true, settings: BTreeMap::new() })
 }
 
 fn summary_for(plugin: &LoadedPlugin) -> PluginSummary {
@@ -379,23 +463,44 @@ fn summary_for(plugin: &LoadedPlugin) -> PluginSummary {
 struct PluginState {
     #[serde(default)]
     disabled: Vec<String>,
+    #[serde(default)]
+    settings: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
-fn read_state(path: &Path) -> HashSet<String> {
+fn read_state(path: &Path) -> PluginState {
     fs::read_to_string(path)
         .ok()
         .and_then(|contents| serde_json::from_str::<PluginState>(&contents).ok())
-        .map(|state| state.disabled.into_iter().collect())
         .unwrap_or_default()
 }
 
-fn write_state(path: &Path, disabled: &[String]) -> Result<()> {
-    let state = PluginState { disabled: disabled.to_vec() };
+fn write_state(
+    path: &Path,
+    disabled: &[String],
+    settings: &BTreeMap<String, BTreeMap<String, Value>>,
+) -> Result<()> {
+    let state = PluginState { disabled: disabled.to_vec(), settings: settings.clone() };
     let json = serde_json::to_string_pretty(&state).context("failed to serialize plugin state")?;
     let temp = path.with_extension("tmp");
     fs::write(&temp, json).context("failed to write plugin state")?;
     fs::rename(&temp, path).context("failed to replace plugin state")?;
     Ok(())
+}
+
+fn effective_settings(
+    manifest: &PluginManifest,
+    stored: Option<&BTreeMap<String, Value>>,
+) -> BTreeMap<String, Value> {
+    let mut values = BTreeMap::new();
+    for setting in &manifest.settings {
+        if let Some(default) = setting.default_value() {
+            values.insert(setting.key().to_owned(), default);
+        }
+    }
+    if let Some(stored) = stored {
+        values.extend(stored.clone());
+    }
+    values
 }
 
 /// Plugin IDs are namespaced with the host.  This helper keeps the distinction

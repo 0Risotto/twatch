@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { PluginSummary, RepositoryPreview } from '@/types/api'
+import type { PluginSettingsView, PluginSummary, RepositoryPreview } from '@/types/api'
 
 import { api } from '@/lib/api'
 
@@ -21,6 +21,8 @@ vi.mock('@/lib/api', () => ({
     rescanPlugins: vi.fn(),
     setPluginEnabled: vi.fn(),
     removePlugin: vi.fn(),
+    getPluginSettings: vi.fn(),
+    putPluginSettings: vi.fn(),
     patchConfig: vi.fn(),
   },
 }))
@@ -34,6 +36,7 @@ const plugin: PluginSummary = {
   resources: ['search'],
   catalogs: [],
   permissions: ['network'],
+  settings: [],
   enabled: true,
   error: null,
 }
@@ -104,6 +107,56 @@ describe('Settings plugin repositories', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install selected (1)' }))
 
     await waitFor(() => expect(api.installPlugins).toHaveBeenCalledWith('/repo', ['repo.demo']))
+  })
+
+  it('edits plugin settings', async () => {
+    const configured: PluginSummary = {
+      ...plugin,
+      settings: [
+        {
+          type: 'text',
+          key: 'apiKey',
+          label: 'API key',
+          description: null,
+          secret: true,
+          required: false,
+          default: null,
+          placeholder: null,
+        },
+      ],
+    }
+    const view: PluginSettingsView = {
+      settings: configured.settings,
+      values: { apiKey: '' },
+    }
+    vi.mocked(api.getSearchConfig).mockResolvedValue({
+      url: '',
+      headers: {},
+      fieldMap: {
+        name: 'name',
+        infoHash: 'info_hash',
+        seeders: 'seeders',
+        leechers: 'leechers',
+        size: 'size',
+        username: 'username',
+        category: 'category',
+      },
+      blockedCategories: [],
+    })
+    vi.mocked(api.plugins).mockResolvedValue([configured])
+    vi.mocked(api.getPluginSettings).mockResolvedValue(view)
+    vi.mocked(api.putPluginSettings).mockResolvedValue({ ...view, values: { apiKey: 'secret' } })
+
+    renderPage()
+
+    fireEvent.click(await screen.findByLabelText('Configure Repository demo'))
+    const input = await screen.findByLabelText('API key')
+    fireEvent.change(input, { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() =>
+      expect(api.putPluginSettings).toHaveBeenCalledWith('repo.demo', { apiKey: 'secret' }),
+    )
   })
 
   it('disables and removes an installed plugin', async () => {
