@@ -79,12 +79,11 @@ fn item_for(entry: &LibraryEntry) -> CatalogItem {
 }
 
 fn media_type(entry: &LibraryEntry) -> MediaType {
-    if entry.media.kind == MediaKind::Audio {
-        MediaType::Music
-    } else if looks_like_episode(&entry.name) {
-        MediaType::Series
-    } else {
-        MediaType::Movie
+    match entry.media.kind {
+        MediaKind::Audio => MediaType::Music,
+        MediaKind::Book => MediaType::Book,
+        MediaKind::Video if looks_like_episode(&entry.name) => MediaType::Series,
+        _ => MediaType::Movie,
     }
 }
 

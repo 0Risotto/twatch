@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  BookOpen,
   Download,
   FolderOpen,
   HardDrive,
@@ -60,6 +61,8 @@ function LibraryRow({
           <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
             {entry.media.kind === 'audio' ? (
               <Music className="size-4" />
+            ) : entry.media.kind === 'book' ? (
+              <BookOpen className="size-4" />
             ) : (
               <FilmIcon entry={entry} />
             )}
@@ -93,8 +96,12 @@ function LibraryRow({
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <Button variant="secondary" size="sm" onClick={onPlay}>
-            <Play className="size-3.5" />
-            Play
+            {entry.media.kind === 'book' ? (
+              <BookOpen className="size-3.5" />
+            ) : (
+              <Play className="size-3.5" />
+            )}
+            {entry.media.kind === 'book' ? 'Open' : 'Play'}
           </Button>
           <IconButton label={`Delete ${entry.name}`} variant="danger" size="sm" onClick={onDelete}>
             <Trash2 className="size-3.5" />

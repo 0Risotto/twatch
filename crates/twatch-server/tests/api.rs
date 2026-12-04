@@ -798,3 +798,30 @@ async fn plugins_can_be_disabled_and_removed() {
     let plugins: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(plugins, serde_json::json!([]));
 }
+
+#[tokio::test]
+async fn local_books_are_catalog_items() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Local.Book.epub"), b"book").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=book&types=book&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(search["items"][0]["title"], "Local Book");
+    assert_eq!(search["items"][0]["type"], "book");
+    assert_eq!(search["items"][0]["pluginId"], "local");
+
+    let response = app.oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let library: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(library[0]["media"]["kind"], "book");
+}

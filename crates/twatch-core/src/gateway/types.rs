@@ -193,6 +193,7 @@ pub enum ToastLevel {
 pub enum MediaKind {
     Video,
     Audio,
+    Book,
     Image,
     Other,
 }

@@ -547,7 +547,7 @@ export function CatalogPage() {
                       </div>
                       {release.source === 'local' ? (
                         <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>
-                          Play
+                          {activeItem.type === 'book' ? 'Open' : 'Play'}
                         </Button>
                       ) : release.magnet ? (
                         <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>

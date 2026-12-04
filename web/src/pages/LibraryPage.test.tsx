@@ -100,6 +100,30 @@ describe('LibraryPage', () => {
     expect(screen.getByText('Show.mp4')).toBeInTheDocument()
   })
 
+  it('shows books with an open action', async () => {
+    const book: LibraryEntry = {
+      id: 'cache-book',
+      name: 'Book.epub',
+      relativePath: 'Books/Book.epub',
+      root: 'cache',
+      size: 1024,
+      modifiedMs: null,
+      streamPath: '/api/library/cache-book/stream',
+      media: mediaForFiles(
+        { kind: 'library', value: 'cache-book' },
+        'Book.epub',
+        'Book.epub',
+        1024,
+        '/api/library/cache-book/stream',
+      ),
+    }
+    vi.mocked(api.library).mockResolvedValue([book])
+    renderPage()
+
+    expect(await screen.findByText('Book.epub')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
+  })
+
   it('opens the global player for a library entry', async () => {
     vi.mocked(api.library).mockResolvedValue(entries)
     renderPage()

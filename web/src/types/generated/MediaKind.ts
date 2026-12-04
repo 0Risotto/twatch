@@ -3,4 +3,4 @@
 /**
  * The category of media represented by a playable item.
  */
-export type MediaKind = "video" | "audio" | "image" | "other";
+export type MediaKind = "video" | "audio" | "book" | "image" | "other";

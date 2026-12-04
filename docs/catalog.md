@@ -305,16 +305,18 @@ list is included in the API response and shown as a warning in the UI.
 The existing library scanner is the built-in local catalog source. It is not
 replaced by a database in the current implementation.
 
-- Catalog search merges matching video/audio files with plugin results.
+- Catalog search merges matching video, audio, and book files with plugin results.
 - Local items use `pluginId: "local"`.
 - Detail and release requests resolve back to the library entry.
 - Local releases use the existing `/player?library=<id>` flow.
 - Audio files are classified as music; episode-style video names are classified
-  as series; other video files are movies.
+  as series; other video files are movies; book files are books.
+- Books currently use the player's open-file fallback; a dedicated reader is not
+  part of this slice.
 
 Future work:
 
-- extend scanning to books and other document formats
+- dedicated book reading and document pagination
 - richer local metadata and sidecar support
 - match local files against plugin-provided catalog identities
 - add a persistent cache only when needed
@@ -415,8 +417,8 @@ repository code is fetched only when the user previews and installs it.
 
 ### Phase 3: Local media
 
-- local video/audio catalog search and local releases
-- extend scanning to books and document formats
+- local video/audio/book catalog search and local releases
+- dedicated book reader and document navigation
 - local file metadata and sidecar support
 - match local files against plugin metadata
 
