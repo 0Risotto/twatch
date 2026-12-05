@@ -64,6 +64,12 @@ export function PlayerDock({
     hasNext,
     playPrev,
     playNext,
+    switchTo,
+    externalSubtitle,
+    loadExternalSubtitle,
+    removeExternalSubtitle,
+    autoFullscreen,
+    toggleAutoFullscreen,
     getThumbnail,
     getCachedThumbnail,
     prefetchThumbnail,
@@ -195,6 +201,8 @@ export function PlayerDock({
   if (!track || !dockActive) return null
 
   const kind = track.media.kind === 'video' ? 'video' : 'audio'
+  const queue = track.queue
+  const queueIndex = queue.findIndex(file => file.index === track.fileIndex)
   const playerPath =
     track.source === 'library' && track.library
       ? `/player?library=${encodeURIComponent(track.library.id)}`
@@ -257,6 +265,14 @@ export function PlayerDock({
         getThumbnail={getThumbnail}
         getCachedThumbnail={getCachedThumbnail}
         prefetchThumbnail={prefetchThumbnail}
+        queue={queue}
+        queueIndex={queueIndex}
+        onSwitch={switchTo}
+        externalSubtitleName={externalSubtitle?.name ?? null}
+        onLoadExternalSubtitle={file => void loadExternalSubtitle(file)}
+        onRemoveExternalSubtitle={removeExternalSubtitle}
+        autoFullscreen={autoFullscreen}
+        onToggleAutoFullscreen={toggleAutoFullscreen}
         compact={mode === 'mini'}
         autoPlay={autoPlay}
         onExpand={() => navigate(playerPath)}

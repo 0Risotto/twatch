@@ -44,8 +44,9 @@ implementations.
   resume only when the user asks.
 - Streams support `HEAD`, `Range`, `206`, `416`, MIME detection, and byte-range
   seeking.
-- Playback is owned by a global dock. Leaving `/player` keeps audio/video alive
-  in the miniplayer.
+- Playback is owned by a global dock. `/player` is a chromeless, full-viewport
+  player with an in-player episode playlist and auto-fullscreen fallback;
+  leaving the page keeps audio/video alive in the miniplayer.
 - In-torrent subtitles are converted to WebVTT; ASS/SSA is rendered by libass
   through JASSUB.
 - Posters are resolved server-side from keyless providers and cached locally.

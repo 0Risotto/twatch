@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
@@ -100,6 +100,37 @@ describe('PlayerPage media modes', () => {
     const image = container.querySelector('img')
     expect(image).not.toBeNull()
     expect(image?.getAttribute('src')).toBe('/api/stream/7/0')
+  })
+
+  it('shows the in-player episode playlist for torrent queues', () => {
+    const { container } = renderWith({
+      ...base,
+      label: 'episode-1.mp4',
+      fileNames: ['episode-1.mp4'],
+      queue: [
+        { index: 0, name: 'episode-1.mp4', size: 100 },
+        { index: 1, name: 'episode-2.mp4', size: 200 },
+      ],
+    })
+
+    const playlist = container.querySelector('[aria-label="Playlist"]')
+    expect(playlist).not.toBeNull()
+    fireEvent.click(playlist!)
+    expect(container.textContent).toContain('episode-2.mp4')
+  })
+
+  it('keeps external subtitle loading available from the subtitle menu', () => {
+    const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    const subtitles = container.querySelector('[aria-label="Subtitles"]')
+    expect(subtitles).not.toBeNull()
+    fireEvent.click(subtitles!)
+    expect(container.textContent).toContain('Load subtitle file')
+  })
+
+  it('does not render the old stream-health sidebar', () => {
+    const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    expect(container.textContent).not.toContain('Stream health')
+    expect(container.textContent).not.toContain('Playback queue')
   })
 
   it('shows the open-file fallback for a PDF', () => {

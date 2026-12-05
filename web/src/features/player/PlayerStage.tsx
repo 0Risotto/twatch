@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Loader2, Maximize2, Pause, Play, TriangleAlert, X } from 'lucide-react'
+import { ListVideo, Loader2, Maximize2, Pause, Play, TriangleAlert, X } from 'lucide-react'
 import type { RefObject } from 'react'
 
+import type { QueueFile } from '@/types/api'
+
 import { cn } from '@/lib/cn'
-import { formatPlaybackTimes } from '@/lib/format'
+import { formatBytes, formatPlaybackTimes } from '@/lib/format'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { VideoSurface } from '@/components/media/VideoSurface'
@@ -34,6 +36,14 @@ interface PlayerStageProps {
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
+  queue: QueueFile[]
+  queueIndex: number
+  onSwitch: (index: number) => void
+  externalSubtitleName: string | null
+  onLoadExternalSubtitle: (file: File) => void
+  onRemoveExternalSubtitle: () => void
+  autoFullscreen: boolean
+  onToggleAutoFullscreen: () => void
   compact?: boolean
   autoPlay?: boolean
   onExpand?: () => void
@@ -57,6 +67,14 @@ export function PlayerStage({
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
+  queue,
+  queueIndex,
+  onSwitch,
+  externalSubtitleName,
+  onLoadExternalSubtitle,
+  onRemoveExternalSubtitle,
+  autoFullscreen,
+  onToggleAutoFullscreen,
   compact = false,
   autoPlay = true,
   onExpand,
@@ -65,9 +83,23 @@ export function PlayerStage({
   const { state } = player
   const [controlsVisible, setControlsVisible] = useState(true)
   const [audioController, setAudioController] = useState<HlsAudioController | null>(null)
+  const [playlistOpen, setPlaylistOpen] = useState(false)
   const hideTimer = useRef(0)
   const streamUrlRef = useRef(streamUrl)
   const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
+
+  useEffect(() => {
+    setPlaylistOpen(false)
+  }, [streamUrl, track.key])
+
+  useEffect(() => {
+    if (!playlistOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPlaylistOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [playlistOpen])
 
   useEffect(() => {
     if (streamUrlRef.current === streamUrl) return
@@ -98,7 +130,7 @@ export function PlayerStage({
   }, [state.paused])
 
   const toggleFullscreen = () => player.toggleFullscreen(containerRef.current)
-  const showOverlay = compact || controlsVisible || state.paused
+  const showOverlay = compact || controlsVisible || state.paused || playlistOpen
 
   return (
     <div
@@ -147,6 +179,71 @@ export function PlayerStage({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 h-full w-full"
         />
+      )}
+
+      {!compact && streamUrl && !state.error && queue.length > 1 && showOverlay && (
+        <>
+          {playlistOpen && (
+            <button
+              type="button"
+              aria-label="Close playlist"
+              className="absolute inset-0 z-20 cursor-default bg-transparent"
+              onClick={() => setPlaylistOpen(false)}
+            />
+          )}
+          <div className="absolute right-3 top-3 z-30">
+            <button
+              type="button"
+              aria-label="Playlist"
+              aria-expanded={playlistOpen}
+              onClick={() => setPlaylistOpen(open => !open)}
+              className="flex items-center gap-1.5 rounded-[3px] border border-white/15 bg-black/70 px-2.5 py-1.5 text-xs font-medium text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/90 hover:text-white"
+            >
+              <ListVideo className="size-3.5 text-[var(--accent)]" />
+              <span>Episodes</span>
+              <span className="font-mono text-[10px] text-white/45">
+                {Math.max(1, queueIndex + 1)} / {queue.length}
+              </span>
+            </button>
+            {playlistOpen && (
+              <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
+                <div className="flex items-center justify-between px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                  <span>Episodes</span>
+                  <span>
+                    {Math.max(1, queueIndex + 1)} / {queue.length}
+                  </span>
+                </div>
+                <div className="max-h-72 overflow-y-auto">
+                  {queue.map((file, index) => (
+                    <button
+                      key={file.index}
+                      type="button"
+                      onClick={() => {
+                        onSwitch(file.index)
+                        setPlaylistOpen(false)
+                      }}
+                      aria-current={index === queueIndex ? 'true' : undefined}
+                      className={cn(
+                        'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs transition-colors hover:bg-white/10',
+                        index === queueIndex
+                          ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
+                          : 'text-white/70 hover:text-white',
+                      )}
+                    >
+                      <span className="w-5 shrink-0 font-mono text-[10px] tabular text-white/40">
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                      <span className="shrink-0 font-mono text-[9px] tabular text-white/35">
+                        {formatBytes(file.size)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {kind === 'audio' && streamUrl && !state.error && (
@@ -348,6 +445,8 @@ export function PlayerStage({
                 subtitleDelay={subtitles.delay}
                 subtitleSize={subtitles.size}
                 audio={audioController}
+                externalSubtitleName={externalSubtitleName}
+                autoFullscreen={autoFullscreen}
                 getThumbnail={getThumbnail}
                 getCachedThumbnail={getCachedThumbnail}
                 prefetchThumbnail={prefetchThumbnail}
@@ -360,6 +459,9 @@ export function PlayerStage({
                 onRate={player.setRate}
                 onToggleFullscreen={toggleFullscreen}
                 onTogglePip={() => void player.togglePiP()}
+                onToggleAutoFullscreen={onToggleAutoFullscreen}
+                onLoadExternalSubtitle={onLoadExternalSubtitle}
+                onRemoveExternalSubtitle={onRemoveExternalSubtitle}
                 onSelectSubtitle={subtitles.selectTrack}
                 onSubtitleDelay={subtitles.adjustDelay}
                 onResetSubtitleDelay={subtitles.resetDelay}

@@ -35,8 +35,12 @@ export interface PlaybackContextValue {
   streamUrl: string | null
   dockActive: boolean
   autoPlay: boolean
+  autoFullscreen: boolean
+  toggleAutoFullscreen: () => void
   externalSubtitle: ExternalSubtitle | null
   setExternalSubtitle: (subtitle: ExternalSubtitle | null) => void
+  loadExternalSubtitle: (file: File) => void
+  removeExternalSubtitle: () => void
 }
 
 export const PlaybackContext = createContext<PlaybackContextValue | null>(null)

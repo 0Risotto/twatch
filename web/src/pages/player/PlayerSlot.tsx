@@ -25,6 +25,7 @@ interface PlayerSlotProps {
   probingAudio: boolean
   waitingForPeers: boolean
   error: boolean
+  fullPage?: boolean
   player: Player
   onRegisterSlot: (node: HTMLDivElement | null) => void
   onCopy: () => void
@@ -43,6 +44,7 @@ export function PlayerSlot({
   probingAudio,
   waitingForPeers,
   error,
+  fullPage = false,
   player,
   onRegisterSlot,
   onCopy,
@@ -51,10 +53,18 @@ export function PlayerSlot({
   const PreparingIcon = audio ? Music2 : image ? MonitorPlay : Play
 
   return (
-    <div className="panel overflow-hidden">
+    <div
+      className={
+        fullPage ? 'relative h-dvh w-full overflow-hidden bg-black' : 'panel overflow-hidden'
+      }
+    >
       <div
         ref={onRegisterSlot}
-        className="relative aspect-video w-full overflow-hidden bg-black"
+        className={
+          fullPage
+            ? 'absolute inset-0 h-full w-full overflow-hidden bg-black'
+            : 'relative aspect-video w-full overflow-hidden bg-black'
+        }
         data-player-slot
       >
         {dockActive && coverUrl && (
@@ -177,38 +187,40 @@ export function PlayerSlot({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] px-4 py-3">
-        {download ? (
-          <>
-            <Badge tone={download.state === 'completed' ? 'success' : 'stream'} dot>
-              {download.state === 'completed' ? 'ready' : 'streaming'}
-            </Badge>
-            <span className="font-mono text-[11px] tabular text-[var(--muted)]">
-              {Math.round(download.progress * 100)}% · {formatSpeed(download.speed)}
+      {!fullPage && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] px-4 py-3">
+          {download ? (
+            <>
+              <Badge tone={download.state === 'completed' ? 'success' : 'stream'} dot>
+                {download.state === 'completed' ? 'ready' : 'streaming'}
+              </Badge>
+              <span className="font-mono text-[11px] tabular text-[var(--muted)]">
+                {Math.round(download.progress * 100)}% · {formatSpeed(download.speed)}
+              </span>
+            </>
+          ) : (
+            <>
+              <Badge tone="neutral" dot>
+                local
+              </Badge>
+              <span className="font-mono text-[11px] tabular text-[var(--muted)]">
+                {formatBytes(track.size)}
+              </span>
+            </>
+          )}
+          {player.state.resumed && (
+            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+              resumed
             </span>
-          </>
-        ) : (
-          <>
-            <Badge tone="neutral" dot>
-              local
-            </Badge>
-            <span className="font-mono text-[11px] tabular text-[var(--muted)]">
-              {formatBytes(track.size)}
-            </span>
-          </>
-        )}
-        {player.state.resumed && (
-          <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
-            resumed
-          </span>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onCopy}>
-            <Copy className="size-3.5" />
-            Copy URL
-          </Button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onCopy}>
+              <Copy className="size-3.5" />
+              Copy URL
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

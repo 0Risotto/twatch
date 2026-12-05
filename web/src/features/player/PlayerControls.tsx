@@ -12,9 +12,11 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Upload,
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
@@ -38,6 +40,8 @@ interface PlayerControlsProps {
   subtitleDelay: number
   subtitleSize: SubtitleSize
   audio: HlsAudioController | null
+  externalSubtitleName: string | null
+  autoFullscreen: boolean
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
@@ -50,6 +54,9 @@ interface PlayerControlsProps {
   onRate: (rate: number) => void
   onToggleFullscreen: () => void
   onTogglePip: () => void
+  onToggleAutoFullscreen: () => void
+  onLoadExternalSubtitle: (file: File) => void
+  onRemoveExternalSubtitle: () => void
   onSelectSubtitle: (name: string | null) => void
   onSubtitleDelay: (delta: number) => void
   onResetSubtitleDelay: () => void
@@ -84,6 +91,8 @@ export function PlayerControls({
   subtitleDelay,
   subtitleSize,
   audio,
+  externalSubtitleName,
+  autoFullscreen,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
@@ -96,6 +105,9 @@ export function PlayerControls({
   onRate,
   onToggleFullscreen,
   onTogglePip,
+  onToggleAutoFullscreen,
+  onLoadExternalSubtitle,
+  onRemoveExternalSubtitle,
   onSelectSubtitle,
   onSubtitleDelay,
   onResetSubtitleDelay,
@@ -103,6 +115,7 @@ export function PlayerControls({
 }: PlayerControlsProps) {
   const [menu, setMenu] = useState<'captions' | 'settings' | 'audio' | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const subtitleInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!menu) return
@@ -212,9 +225,8 @@ export function PlayerControls({
               type="button"
               className={iconButton(menu === 'captions' || selectedTrack !== null)}
               onClick={() => setMenu(menu === 'captions' ? null : 'captions')}
-              disabled={tracks.length === 0}
               aria-label="Subtitles"
-              title={tracks.length === 0 ? 'No subtitles' : 'Subtitles'}
+              title={tracks.length === 0 ? 'Subtitles' : 'Subtitles'}
             >
               {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
             </button>
@@ -247,6 +259,40 @@ export function PlayerControls({
                       {subtitleLabel(track)}
                     </button>
                   ))}
+                </div>
+                <div className="mt-1 border-t border-white/10 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => subtitleInputRef.current?.click()}
+                    className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/70 hover:bg-white/10 hover:text-white"
+                  >
+                    <Upload className="size-3.5" />
+                    Load subtitle file
+                  </button>
+                  {externalSubtitleName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveExternalSubtitle()
+                        onSelectSubtitle(null)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/55 hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="size-3.5" />
+                      Remove {externalSubtitleName}
+                    </button>
+                  )}
+                  <input
+                    ref={subtitleInputRef}
+                    type="file"
+                    accept=".srt,.vtt,.ass,.ssa"
+                    className="hidden"
+                    onChange={event => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) onLoadExternalSubtitle(file)
+                    }}
+                  />
                 </div>
                 <p className="mt-1 border-t border-white/10 px-2 pb-1 pt-2 text-[10px] leading-relaxed text-white/40">
                   Size and delay are in playback settings.
@@ -446,6 +492,27 @@ export function PlayerControls({
                   >
                     <PictureInPicture2 className="size-4" />
                     Picture in picture
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleAutoFullscreen}
+                    aria-pressed={autoFullscreen}
+                    className="flex w-full items-center justify-between gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Maximize className="size-4" />
+                      Auto fullscreen
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase',
+                        autoFullscreen
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : 'text-white/40',
+                      )}
+                    >
+                      {autoFullscreen ? 'On' : 'Off'}
+                    </span>
                   </button>
                 </div>
               </div>

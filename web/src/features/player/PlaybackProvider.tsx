@@ -25,6 +25,23 @@ import { useSubtitleTracks } from './useSubtitleTracks'
 import { useThumbnails } from './useThumbnails'
 
 const ACTIVE_DOWNLOAD_KEY = 'twatch.active-download'
+const AUTO_FULLSCREEN_KEY = 'twatch.player-auto-fullscreen'
+
+function readAutoFullscreen(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_FULLSCREEN_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function rememberAutoFullscreen(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(AUTO_FULLSCREEN_KEY, enabled ? '1' : '0')
+  } catch {
+    // Best-effort persistence.
+  }
+}
 
 function readActiveDownload(): number | null {
   try {
@@ -65,7 +82,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [fallback, setFallback] = useState<DownloadSnapshot | null>(null)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const [restoredPause, setRestoredPause] = useState(false)
+  const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
   const activeRef = useRef<number | null>(null)
+  const autoFullscreenTried = useRef(false)
   const restoreId = useRef<number | null>(readActiveDownload())
   const restoreTried = useRef(false)
 
@@ -107,6 +126,33 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [download?.id, download?.isStreaming])
 
   const { externalSubtitle, setExternalSubtitle } = useExternalSubtitle(track, addToast)
+  const toggleAutoFullscreen = useCallback(() => {
+    setAutoFullscreen(previous => {
+      const next = !previous
+      rememberAutoFullscreen(next)
+      return next
+    })
+  }, [])
+  const loadExternalSubtitle = useCallback(
+    async (file: File) => {
+      if (!/\.(srt|vtt|ass|ssa)$/i.test(file.name)) {
+        addToast('warning', 'Choose an SRT, VTT, ASS or SSA subtitle file')
+        return
+      }
+      try {
+        const content = await file.text()
+        setExternalSubtitle({ name: file.name, content })
+        addToast('success', `Loaded ${file.name}`)
+      } catch (error) {
+        addToast(
+          'error',
+          error instanceof Error ? error.message : 'Could not read that subtitle file',
+        )
+      }
+    },
+    [addToast, setExternalSubtitle],
+  )
+  const removeExternalSubtitle = useCallback(() => setExternalSubtitle(null), [setExternalSubtitle])
 
   const cover = useCover(
     track?.source === 'download' ? track.torrentName : null,
@@ -116,15 +162,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const video = track?.media.kind === 'video'
   const audio = track?.media.kind === 'audio'
   const hlsActive = track?.media.playback === 'hls' || directAudio.useHls
-  const effectiveStreamPath =
-    directAudio.pending
-      ? null
-      : directAudio.useHls && track
-        ? hlsUrlFor(track)
-        : (track?.streamPath ?? null)
+  const effectiveStreamPath = directAudio.pending
+    ? null
+    : directAudio.useHls && track
+      ? hlsUrlFor(track)
+      : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
     if (!track) return null
-    if (track.streamPath === effectiveStreamPath && hlsActive === (track.media.playback === 'hls')) {
+    if (
+      track.streamPath === effectiveStreamPath &&
+      hlsActive === (track.media.playback === 'hls')
+    ) {
       return track
     }
     return {
@@ -345,6 +393,27 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const dockActive = Boolean(track && streamUrl && (audio || inlineVideo || transcodePath))
 
+  useEffect(() => {
+    if (location.pathname !== '/player') {
+      autoFullscreenTried.current = false
+      return
+    }
+    if (!autoFullscreen || !dockActive || autoFullscreenTried.current) return
+    const element = containerRef.current
+    if (!element?.requestFullscreen) return
+    autoFullscreenTried.current = true
+    if (document.fullscreenElement) return
+    void element.requestFullscreen().catch(() => {
+      // Route changes are not a user gesture in every browser. Retry on the
+      // first click inside the player, which is allowed to enter fullscreen.
+      const retry = () => {
+        element.removeEventListener('pointerdown', retry)
+        if (!document.fullscreenElement) void element.requestFullscreen().catch(() => {})
+      }
+      element.addEventListener('pointerdown', retry, { once: true, capture: true })
+    })
+  }, [autoFullscreen, dockActive, location.pathname])
+
   const value = useMemo<PlaybackContextValue>(
     () => ({
       track: playbackTrack,
@@ -370,13 +439,18 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       streamUrl,
       dockActive,
       autoPlay: !restoredPause,
+      autoFullscreen,
+      toggleAutoFullscreen,
       externalSubtitle,
       setExternalSubtitle,
+      loadExternalSubtitle,
+      removeExternalSubtitle,
     }),
     [
       activate,
       activateLibrary,
       subtitleCanvasRef,
+      autoFullscreen,
       cover,
       deactivate,
       dockActive,
@@ -385,8 +459,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       getThumbnail,
       hasNext,
       hasPrev,
+      loadExternalSubtitle,
       mediaRef,
       mode,
+      removeExternalSubtitle,
       streamUrl,
       playNext,
       playPrev,
@@ -398,6 +474,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       subtitles,
       switchTo,
       playbackTrack,
+      toggleAutoFullscreen,
     ],
   )
 

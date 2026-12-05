@@ -45,6 +45,7 @@ function AppShell() {
       <BrowserRouter>
         <PlaybackProvider>
           <Routes>
+            <Route path="player" element={<PlayerPage />} />
             <Route element={<Shell />}>
               <Route index element={<HomePage />} />
               <Route path="catalog" element={<CatalogPage />} />
@@ -53,7 +54,6 @@ function AppShell() {
               <Route path="torrent" element={<TorrentPage />} />
               <Route path="downloads" element={<DownloadsPage />} />
               <Route path="library" element={<LibraryPage />} />
-              <Route path="player" element={<PlayerPage />} />
               <Route path="history" element={<HistoryPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />

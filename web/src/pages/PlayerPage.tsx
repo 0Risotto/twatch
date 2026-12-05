@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import type { ChangeEvent as ReactChangeEvent } from 'react'
+import { ArrowLeft, Copy, Eye } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import { fileKind } from '@/lib/fileIcons'
+import { formatBytes } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
 
@@ -14,8 +15,6 @@ import { downloadTrack } from '@/features/player/playbackTrack'
 import { hlsUrlFor, useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
 
 import { PlayerEmptyState } from './player/PlayerEmptyState'
-import { PlayerHeader } from './player/PlayerHeader'
-import { PlayerSidebar } from './player/PlayerSidebar'
 import { PlayerSlot } from './player/PlayerSlot'
 
 export function PlayerPage() {
@@ -24,19 +23,10 @@ export function PlayerPage() {
   const location = useLocation()
   const downloads = useAppStore(state => state.downloads)
   const addToast = useAppStore(state => state.addToast)
-  const subtitleInputRef = useRef<HTMLInputElement | null>(null)
   const {
     track: activeTrack,
     cover,
     player,
-    subtitles,
-    externalSubtitle,
-    setExternalSubtitle,
-    switchTo,
-    playPrev,
-    playNext,
-    hasPrev,
-    hasNext,
     activate,
     activateLibrary,
     registerSlot,
@@ -95,18 +85,11 @@ export function PlayerPage() {
   const audio = track?.media.kind === 'audio'
   const image = track?.media.kind === 'image'
   const previewable = video || audio || image
-  const playable = video || audio
-  const queue = track?.queue ?? []
-  const queueIndex = queue.findIndex(item => item.index === (track?.fileIndex ?? 0))
   const preparing = Boolean(download) && !streamUrl && download?.state !== 'failed'
   const probingAudio = directAudio.pending
   const waitingForPeers = Boolean(download) && download?.peers === 0 && download?.speed === 0
-  const bufferedAhead = Math.max(
-    0,
-    ...player.state.buffered.map(range => range.end - player.state.currentTime),
-  )
   const error = Boolean(track) && (player.state.error || download?.state === 'failed')
-  const dockActive = Boolean(track && streamUrl && playable && !error)
+  const dockActive = Boolean(track && streamUrl && (video || audio) && !error)
 
   const goBack = () => {
     const from = (location.state as { from?: string } | null)?.from
@@ -128,68 +111,74 @@ export function PlayerPage() {
     }
   }
 
-  const loadSubtitle = async (event: ReactChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    if (!/\.(srt|vtt|ass|ssa)$/i.test(file.name)) {
-      addToast('warning', 'Choose an SRT, VTT, ASS or SSA subtitle file')
-      return
-    }
-    try {
-      const content = await file.text()
-      setExternalSubtitle({ name: file.name, content })
-      addToast('success', `Loaded ${file.name}`)
-    } catch {
-      addToast('error', 'Could not read that subtitle file')
-    }
+  if (!track) {
+    return (
+      <div className="min-h-dvh bg-[var(--bg)] px-4 py-6 sm:px-6 lg:px-8">
+        <PlayerEmptyState />
+      </div>
+    )
   }
 
-  if (!track) return <PlayerEmptyState />
-
   return (
-    <div className="space-y-4">
-      <PlayerHeader track={track} streamUrl={streamUrl} previewable={previewable} onBack={goBack} />
+    <div className="relative h-dvh w-full overflow-hidden bg-black">
+      <PlayerSlot
+        track={track}
+        kind={kind}
+        streamUrl={streamUrl}
+        coverUrl={cover?.url ?? null}
+        audio={audio}
+        image={image}
+        previewable={previewable}
+        dockActive={dockActive}
+        preparing={preparing}
+        probingAudio={probingAudio}
+        waitingForPeers={waitingForPeers}
+        error={error}
+        fullPage
+        player={player}
+        onRegisterSlot={registerSlot}
+        onCopy={() => void copyStream()}
+      />
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
-        <PlayerSlot
-          track={track}
-          kind={kind}
-          streamUrl={streamUrl}
-          coverUrl={cover?.url ?? null}
-          audio={audio}
-          image={image}
-          previewable={previewable}
-          dockActive={dockActive}
-          preparing={preparing}
-          probingAudio={probingAudio}
-          waitingForPeers={waitingForPeers}
-          error={error}
-          player={player}
-          onRegisterSlot={registerSlot}
-          onCopy={() => void copyStream()}
-        />
-
-        <PlayerSidebar
-          track={track}
-          video={video}
-          playable={playable}
-          streamUrl={streamUrl}
-          bufferedAhead={bufferedAhead}
-          queue={queue}
-          queueIndex={queueIndex}
-          hasPrev={hasPrev}
-          hasNext={hasNext}
-          onPrev={playPrev}
-          onNext={playNext}
-          onSwitch={switchTo}
-          player={player}
-          subtitles={subtitles}
-          externalSubtitle={externalSubtitle}
-          setExternalSubtitle={setExternalSubtitle}
-          subtitleInputRef={subtitleInputRef}
-          onLoadSubtitle={event => void loadSubtitle(event)}
-        />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Back"
+          className="pointer-events-auto grid size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-black/45 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+        >
+          <ArrowLeft className="size-4" />
+        </button>
+        <div className="min-w-0 pt-0.5">
+          <h1 className="truncate text-sm font-semibold text-white sm:text-base">{track.title}</h1>
+          <p className="mt-0.5 truncate text-[11px] text-white/55 sm:text-xs">
+            {track.subtitle} · {formatBytes(track.size)}
+          </p>
+        </div>
+        <div className="pointer-events-auto ml-auto flex items-center gap-1.5">
+          {streamUrl && (
+            <button
+              type="button"
+              onClick={() => void copyStream()}
+              aria-label="Copy stream URL"
+              title="Copy stream URL"
+              className="grid size-9 place-items-center rounded-full border border-white/15 bg-black/45 text-white/75 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+            >
+              <Copy className="size-4" />
+            </button>
+          )}
+          {streamUrl && !previewable && (
+            <a
+              href={streamUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 text-xs text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+            >
+              <Eye className="size-4" />
+              Open file
+            </a>
+          )}
+        </div>
       </div>
     </div>
   )
