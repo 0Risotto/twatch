@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { ReaderAnnotation, ReaderProgress, ReaderSettings } from './types'
+import type { ReaderAnnotation, ReaderBookmark, ReaderProgress, ReaderSettings } from './types'
 
 interface StoredReaderState {
   progress: ReaderProgress
   settings: ReaderSettings
   annotations: ReaderAnnotation[]
+  bookmarks: ReaderBookmark[]
 }
 
 const DEFAULT_PROGRESS: ReaderProgress = { locator: '', percent: 0, label: 'Not started' }
@@ -24,9 +25,15 @@ function load(bookId: string): StoredReaderState {
       progress: { ...DEFAULT_PROGRESS, ...(parsed.progress ?? {}) },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       annotations: Array.isArray(parsed.annotations) ? parsed.annotations : [],
+      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
     }
   } catch {
-    return { progress: DEFAULT_PROGRESS, settings: DEFAULT_SETTINGS, annotations: [] }
+    return {
+      progress: DEFAULT_PROGRESS,
+      settings: DEFAULT_SETTINGS,
+      annotations: [],
+      bookmarks: [],
+    }
   }
 }
 
@@ -40,7 +47,12 @@ export function useReaderState(bookId: string | null) {
   const [state, setState] = useState<StoredReaderState>(() =>
     bookId
       ? load(bookId)
-      : { progress: DEFAULT_PROGRESS, settings: DEFAULT_SETTINGS, annotations: [] },
+      : {
+          progress: DEFAULT_PROGRESS,
+          settings: DEFAULT_SETTINGS,
+          annotations: [],
+          bookmarks: [],
+        },
   )
 
   useEffect(() => {
@@ -81,5 +93,33 @@ export function useReaderState(bookId: string | null) {
     }))
   }, [])
 
-  return { state, setProgress, setSettings, addAnnotation, removeAnnotation }
+  const addBookmark = useCallback((bookmark: Omit<ReaderBookmark, 'id' | 'createdAt'>) => {
+    if (!bookmark.locator) return
+    setState(current => {
+      if (current.bookmarks.some(item => item.locator === bookmark.locator)) {
+        return current
+      }
+      return {
+        ...current,
+        bookmarks: [...current.bookmarks, { ...bookmark, id: identifier(), createdAt: Date.now() }],
+      }
+    })
+  }, [])
+
+  const removeBookmark = useCallback((id: string) => {
+    setState(current => ({
+      ...current,
+      bookmarks: current.bookmarks.filter(bookmark => bookmark.id !== id),
+    }))
+  }, [])
+
+  return {
+    state,
+    setProgress,
+    setSettings,
+    addAnnotation,
+    removeAnnotation,
+    addBookmark,
+    removeBookmark,
+  }
 }

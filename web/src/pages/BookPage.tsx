@@ -4,6 +4,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
+  Bookmark,
+  BookmarkPlus,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -17,6 +19,7 @@ import {
   Plus,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-react'
 
 import { api } from '@/lib/api'
@@ -33,11 +36,33 @@ import { nextScrollGesture, type ScrollGesture } from '@/features/books/scroll'
 import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/types'
 import { useReaderState } from '@/features/books/useReaderState'
 
-type SidebarTab = 'contents' | 'notes'
+type SidebarTab = 'contents' | 'notes' | 'bookmarks'
 
 function formatOf(name: string): string {
   const extension = name.split('.').pop()?.toUpperCase()
   return extension || 'BOOK'
+}
+
+const OPEN_BOOKS_KEY = 'twatch.reader.open-books'
+const MAX_OPEN_BOOKS = 8
+
+function readOpenBooks(): string[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(OPEN_BOOKS_KEY) ?? '[]') as unknown
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === 'string').slice(-MAX_OPEN_BOOKS)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function writeOpenBooks(ids: string[]): void {
+  try {
+    window.localStorage.setItem(OPEN_BOOKS_KEY, JSON.stringify(ids.slice(-MAX_OPEN_BOOKS)))
+  } catch {
+    // Tabs are best-effort.
+  }
 }
 
 interface TocNode extends TocEntry {
@@ -82,17 +107,23 @@ export function BookPage() {
   const library = useQuery({
     queryKey: ['library'],
     queryFn: api.library,
-    enabled: Boolean(libraryId),
     staleTime: 30_000,
   })
   const entry = libraryId ? (library.data?.find(item => item.id === libraryId) ?? null) : null
   const reader = useRef<ReaderHandle>(null)
-  const { state, setProgress, setSettings, addAnnotation, removeAnnotation } = useReaderState(
-    entry?.id ?? null,
-  )
+  const {
+    state,
+    setProgress,
+    setSettings,
+    addAnnotation,
+    removeAnnotation,
+    addBookmark,
+    removeBookmark,
+  } = useReaderState(entry?.id ?? null)
   const [toc, setToc] = useState<TocEntry[]>([])
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [tab, setTab] = useState<SidebarTab>('contents')
+  const [openBooks, setOpenBooks] = useState<string[]>(readOpenBooks)
   const [pageNote, setPageNote] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [pageControlsVisible, setPageControlsVisible] = useState(true)
@@ -127,6 +158,17 @@ export function BookPage() {
   const isText = entry?.name.toLowerCase().endsWith('.txt') ?? false
   const hasReader = Boolean(entry && (isPdf || isEpub || isText))
   const notes = state.annotations
+  const bookmarks = state.bookmarks
+
+  useEffect(() => {
+    if (!entry?.id) return
+    setOpenBooks(previous => {
+      if (previous.includes(entry.id)) return previous
+      const next = [...previous, entry.id].slice(-MAX_OPEN_BOOKS)
+      writeOpenBooks(next)
+      return next
+    })
+  }, [entry?.id])
 
   useEffect(() => {
     revealPageControls()
@@ -291,6 +333,35 @@ export function BookPage() {
     else navigate('/library')
   }
 
+  const bookmarkCurrent = () => {
+    if (!hasReader || !progress.locator) return
+    addBookmark({
+      locator: progress.locator,
+      label: isEpub
+        ? `${progress.label || 'Reading'} · ${Math.round(progress.percent)}%`
+        : progress.label || 'Bookmark',
+      chapter: progress.label,
+    })
+  }
+
+  const switchBook = (id: string) => {
+    navigate(`/book?library=${encodeURIComponent(id)}`)
+  }
+
+  const closeBook = (id: string) => {
+    const remaining = openBooks.filter(bookId => bookId !== id)
+    setOpenBooks(remaining)
+    writeOpenBooks(remaining)
+    if (entry?.id === id) {
+      const fallback = remaining.at(-1)
+      navigate(fallback ? `/book?library=${encodeURIComponent(fallback)}` : '/library', {
+        replace: true,
+      })
+    }
+  }
+
+  const bookName = (id: string) => library.data?.find(item => item.id === id)?.name ?? 'Book'
+
   const addPageNote = () => {
     if (!entry || !pageNote.trim()) return
     addAnnotation({
@@ -330,7 +401,19 @@ export function BookPage() {
             {entry ? formatOf(entry.name) : 'Loading…'}
           </p>
         </div>
-        {isEpub && (
+        {hasReader && (
+          <IconButton
+            label="Bookmark this location"
+            title="Bookmark this location"
+            variant="ghost"
+            size="sm"
+            disabled={!progress.locator}
+            onClick={bookmarkCurrent}
+          >
+            <BookmarkPlus className="size-4" />
+          </IconButton>
+        )}
+        {(isEpub || isPdf) && (
           <IconButton
             label={state.settings.spread ? 'Single page view' : 'Two page view'}
             variant={state.settings.spread ? 'secondary' : 'ghost'}
@@ -367,6 +450,38 @@ export function BookPage() {
             >
               <Plus className="size-3.5" />
             </IconButton>
+          </div>
+        )}
+        {openBooks.length > 1 && (
+          <div className="order-last flex w-full items-center gap-1 overflow-x-auto border-t border-[var(--border-soft)] pt-2">
+            {openBooks.map(id => (
+              <div
+                key={id}
+                className={cn(
+                  'flex shrink-0 items-center gap-0.5 rounded-[3px] border px-1 text-[10px]',
+                  id === entry?.id
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]'
+                    : 'border-[var(--border-soft)] text-[var(--muted)]',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => switchBook(id)}
+                  className="max-w-40 truncate px-1.5 py-1 text-left hover:text-[var(--fg)]"
+                  title={bookName(id)}
+                >
+                  {bookName(id)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => closeBook(id)}
+                  aria-label={`Close ${bookName(id)}`}
+                  className="grid size-5 place-items-center rounded-[2px] text-[var(--faint)] hover:bg-[var(--surface-2)] hover:text-[var(--fg)]"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -438,6 +553,24 @@ export function BookPage() {
                     </span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('bookmarks')}
+                  className={cn(
+                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    tab === 'bookmarks'
+                      ? 'bg-[var(--surface-2)] text-[var(--fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]',
+                  )}
+                >
+                  <Bookmark className="size-3.5" />
+                  Marks
+                  {bookmarks.length > 0 && (
+                    <span className="rounded-full bg-[var(--accent)] px-1.5 text-[9px] text-[var(--accent-fg)]">
+                      {bookmarks.length}
+                    </span>
+                  )}
+                </button>
                 <IconButton
                   label="Hide contents and notes"
                   title="Hide contents and notes"
@@ -459,6 +592,48 @@ export function BookPage() {
                         : 'No chapter list is available for this book.'}
                     </p>
                   )
+                ) : tab === 'bookmarks' ? (
+                  <div className="space-y-2">
+                    {bookmarks.length === 0 ? (
+                      <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
+                        No bookmarks yet. Use the bookmark button in the header to save your current
+                        page or location.
+                      </p>
+                    ) : (
+                      bookmarks.map(bookmark => (
+                        <div
+                          key={bookmark.id}
+                          className="group flex items-start gap-1 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => reader.current?.goTo(bookmark.locator)}
+                            className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                          >
+                            <Bookmark className="mt-0.5 size-3.5 shrink-0 text-[var(--accent)]" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block line-clamp-2 text-[11px] leading-snug text-[var(--fg)]">
+                                {bookmark.label}
+                              </span>
+                              {bookmark.chapter && bookmark.chapter !== bookmark.label && (
+                                <span className="mt-0.5 block truncate text-[9px] uppercase tracking-[0.06em] text-[var(--faint)]">
+                                  {bookmark.chapter}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                          <IconButton
+                            label="Remove bookmark"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeBookmark(bookmark.id)}
+                          >
+                            <Trash2 className="size-3" />
+                          </IconButton>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 ) : (
                   <div className="space-y-2">
                     {isPdf && (
@@ -569,6 +744,7 @@ export function BookPage() {
                 ref={reader}
                 entry={entry}
                 initialLocator={state.progress.locator}
+                spread={state.settings.spread}
                 annotations={notes}
                 onToc={setToc}
                 onProgress={setProgress}

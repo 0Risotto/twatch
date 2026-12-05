@@ -29,6 +29,7 @@ GlobalWorkerOptions.workerSrc = workerSrc
 interface PdfReaderProps {
   entry: LibraryEntry
   initialLocator?: string
+  spread: boolean
   annotations: ReaderAnnotation[]
   onToc: (toc: TocEntry[]) => void
   onProgress: (progress: ReaderProgress) => void
@@ -260,7 +261,7 @@ function PdfPage({
 }
 
 export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfReader(
-  { entry, initialLocator, annotations, onToc, onProgress, onAddAnnotation },
+  { entry, initialLocator, spread, annotations, onToc, onProgress, onAddAnnotation },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -420,10 +421,10 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       scrollToPage(pageFromLocator(locator))
     },
     next() {
-      scrollToPage(currentPage + 1)
+      scrollToPage(currentPage + (spread ? 2 : 1))
     },
     prev() {
-      scrollToPage(currentPage - 1)
+      scrollToPage(currentPage - (spread ? 2 : 1))
     },
     first() {
       scrollToPage(1, false)
@@ -521,18 +522,40 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
           className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-4"
         >
           {document && numPages > 0
-            ? Array.from({ length: numPages }, (_, index) => (
-                <PdfPage
-                  key={index + 1}
-                  pdf={document}
-                  pageNumber={index + 1}
-                  width={width}
-                  annotations={annotations}
-                  onVisible={onVisible}
-                  registerPage={registerPage}
-                  onHoverAnnotation={onHoverAnnotation}
-                />
-              ))
+            ? spread
+              ? Array.from({ length: Math.ceil(numPages / 2) }, (_, index) => {
+                  const first = index * 2 + 1
+                  const pages = [first, first + 1].filter(page => page <= numPages)
+                  const pageWidth = Math.max(160, (width - 12) / 2)
+                  return (
+                    <div key={first} className="flex w-full items-start justify-center gap-3">
+                      {pages.map(page => (
+                        <PdfPage
+                          key={page}
+                          pdf={document}
+                          pageNumber={page}
+                          width={pageWidth}
+                          annotations={annotations}
+                          onVisible={onVisible}
+                          registerPage={registerPage}
+                          onHoverAnnotation={onHoverAnnotation}
+                        />
+                      ))}
+                    </div>
+                  )
+                })
+              : Array.from({ length: numPages }, (_, index) => (
+                  <PdfPage
+                    key={index + 1}
+                    pdf={document}
+                    pageNumber={index + 1}
+                    width={width}
+                    annotations={annotations}
+                    onVisible={onVisible}
+                    registerPage={registerPage}
+                    onHoverAnnotation={onHoverAnnotation}
+                  />
+                ))
             : null}
         </div>
         {loading && (

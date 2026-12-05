@@ -25,6 +25,14 @@ export interface ReaderAnnotation {
   pdfRects?: ReaderAnnotationRect[]
 }
 
+export interface ReaderBookmark {
+  id: string
+  locator: string
+  label: string
+  chapter: string
+  createdAt: number
+}
+
 export interface ReaderProgress {
   locator: string
   percent: number
