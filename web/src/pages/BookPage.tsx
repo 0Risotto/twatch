@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
@@ -95,7 +95,31 @@ export function BookPage() {
   const [tab, setTab] = useState<SidebarTab>('contents')
   const [pageNote, setPageNote] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [pageControlsVisible, setPageControlsVisible] = useState(true)
   const heldScroll = useRef<ScrollGesture | null>(null)
+  const pageControlsRef = useRef<HTMLDivElement>(null)
+  const pageControlsTimer = useRef<number | null>(null)
+
+  const schedulePageControlsHide = useCallback(() => {
+    if (pageControlsTimer.current) window.clearTimeout(pageControlsTimer.current)
+    pageControlsTimer.current = window.setTimeout(() => {
+      const controls = pageControlsRef.current
+      if (controls?.matches(':hover') || controls?.contains(document.activeElement)) return
+      setPageControlsVisible(false)
+    }, 2600)
+  }, [])
+
+  const revealPageControls = useCallback(() => {
+    setPageControlsVisible(true)
+    schedulePageControlsHide()
+  }, [schedulePageControlsHide])
+
+  useEffect(() => {
+    revealPageControls()
+    return () => {
+      if (pageControlsTimer.current) window.clearTimeout(pageControlsTimer.current)
+    }
+  }, [revealPageControls])
 
   const progress: ReaderProgress = state.progress
   const isPdf = entry?.name.toLowerCase().endsWith('.pdf') ?? false
@@ -103,6 +127,11 @@ export function BookPage() {
   const isText = entry?.name.toLowerCase().endsWith('.txt') ?? false
   const hasReader = Boolean(entry && (isPdf || isEpub || isText))
   const notes = state.annotations
+
+  useEffect(() => {
+    revealPageControls()
+  }, [progress.locator, revealPageControls])
+
   const tocTree = useMemo(() => buildTocTree(toc), [toc])
   const activeTocId = (() => {
     if (toc.length === 0) return null
@@ -168,6 +197,7 @@ export function BookPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       const action = readerKeyAction(event)
       if (!action) return
+      revealPageControls()
       event.preventDefault()
       event.stopPropagation()
       if (action === 'up' || action === 'down') {
@@ -192,7 +222,7 @@ export function BookPage() {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('keyup', onKeyUp, true)
     }
-  }, [hasReader])
+  }, [hasReader, revealPageControls])
 
   const toggleExpanded = (id: string) => {
     setExpanded(previous => {
@@ -507,6 +537,9 @@ export function BookPage() {
             tabIndex={0}
             aria-label="Book content"
             aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End"
+            onPointerMove={revealPageControls}
+            onPointerDownCapture={revealPageControls}
+            onFocusCapture={revealPageControls}
             onPointerDown={event => {
               if (
                 event.target instanceof HTMLElement &&
@@ -577,9 +610,21 @@ export function BookPage() {
             {(isPdf || isEpub) && (
               <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
                 <div
+                  ref={pageControlsRef}
                   role="group"
                   aria-label="Page navigation"
-                  className="pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-white/10 bg-[var(--bg)]/95 px-1 py-0.5 opacity-90 shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-opacity hover:opacity-100 focus-within:opacity-100"
+                  aria-hidden={!pageControlsVisible}
+                  inert={!pageControlsVisible}
+                  onPointerEnter={revealPageControls}
+                  onPointerLeave={schedulePageControlsHide}
+                  onFocusCapture={revealPageControls}
+                  onBlurCapture={schedulePageControlsHide}
+                  className={cn(
+                    'pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-white/10 bg-[var(--bg)]/95 px-1 py-0.5 shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-[opacity,transform] duration-300 ease-out',
+                    pageControlsVisible
+                      ? 'translate-y-0 opacity-90 hover:opacity-100 focus-within:opacity-100'
+                      : 'pointer-events-none translate-y-2 opacity-0',
+                  )}
                 >
                   <IconButton
                     label="Previous page"

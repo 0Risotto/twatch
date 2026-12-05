@@ -111,6 +111,7 @@ test('reads a local PDF in the app', async ({ page, isMobile }) => {
   await expect(textRun).toBeVisible()
   await textRun.selectText()
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('')
+  await page.mouse.move(600, 500)
   await expect(page.getByRole('group', { name: 'Page navigation' })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: 'Reading progress' })).toBeVisible()
   const contents = page.locator('#reader-contents')
