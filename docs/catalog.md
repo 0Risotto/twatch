@@ -388,7 +388,7 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 - **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
-- **Book reader**: custom shell with compact title/progress bar, scrollable EPUB/PDF stages, chapter sidebar, EPUB selections with highlights/notes/copy, PDF text selection and page notes, font sizing, two-page EPUB mode, and resumable local state.
+- **Book reader**: custom shell with compact title/progress bar, scrollable EPUB/PDF stages, nested chapter sidebar with active-section highlighting and auto-expansion, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB mode, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.
 - **Release preview**: torrent releases use the existing preview dialog and
@@ -458,6 +458,9 @@ repository code is fetched only when the user previews and installs it.
 - EPUB highlights and notes
 - PDF page notes
 - scrollable reading stages
+- nested chapter navigation that opens the current branch
+- accelerated ArrowUp/ArrowDown scrolling with a soft settle on release
+- PageUp/PageDown and space page turns
 - EPUB two-page mode and PDF text selection
 - future: PDF two-page mode, PDF text highlights, multi-book tabs, bookmarks
 

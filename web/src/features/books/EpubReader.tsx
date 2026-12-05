@@ -9,6 +9,13 @@ import { cn } from '@/lib/cn'
 
 import { Button } from '@/components/ui/Button'
 
+import { readerKeyAction } from './keyboard'
+import {
+  nextScrollGesture,
+  scrollElementBy,
+  type ScrollGesture,
+  settleElementScroll,
+} from './scroll'
 import type {
   ReaderAnnotation,
   ReaderHandle,
@@ -69,6 +76,10 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const [noteText, setNoteText] = useState('')
   const [copied, setCopied] = useState(false)
 
+  const scrollBy = (delta: number) => scrollElementBy(viewerRef.current, delta)
+  const settleScroll = (direction: 'up' | 'down') =>
+    settleElementScroll(viewerRef.current, direction)
+
   useImperativeHandle(ref, () => ({
     goTo(locator) {
       void renditionRef.current?.display(locator)
@@ -79,6 +90,8 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     prev() {
       void renditionRef.current?.prev()
     },
+    scrollBy,
+    settleScroll,
   }))
 
   useEffect(() => {
@@ -127,6 +140,30 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
         spread: spread ? 'auto' : 'none',
       })
       renditionRef.current = rendition
+      rendition.on('rendered', (_section, view) => {
+        const document = view.contents?.document
+        if (!document) return
+        let heldScroll: ScrollGesture | null = null
+        document.addEventListener('keydown', (event: KeyboardEvent) => {
+          const action = readerKeyAction(event, document)
+          if (!action) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (action === 'up' || action === 'down') {
+            const { gesture, delta } = nextScrollGesture(heldScroll, action)
+            heldScroll = gesture
+            scrollElementBy(viewerRef.current, delta)
+            return
+          }
+          if (action === 'next') void rendition.next()
+          else void rendition.prev()
+        })
+        document.addEventListener('keyup', (event: KeyboardEvent) => {
+          if (!heldScroll || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+          settleElementScroll(viewerRef.current, heldScroll.direction)
+          heldScroll = null
+        })
+      })
       rendition.themes.fontSize(`${fontSize}%`)
       rendition.themes.default({
         '::selection': { background: '#f6d365', color: '#161616' },
@@ -144,6 +181,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
           locator: cfi,
           percent: typeof percent === 'number' ? Math.round(percent * 1000) / 10 : 0,
           label: chapterForHref(tocRef.current, location.start.href) ?? 'Reading',
+          href: location.start.href,
         }
         progressRef.current = progress
         onProgress(progress)

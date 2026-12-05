@@ -131,8 +131,13 @@ test('reads a local EPUB in the app', async ({ page, isMobile }) => {
   await expect(page.getByRole('button', { name: 'Chapter One' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Chapter Two' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Chapter Three' })).toBeVisible()
-  await page.getByRole('button', { name: 'Chapter Two' }).click()
   const frame = page.locator('iframe').first()
+  await page.getByRole('heading', { name: 'Reader.Sample.epub' }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect(frame.contentFrame().locator('body')).toContainText('The Middle', {
+    timeout: 15000,
+  })
+  await page.getByRole('button', { name: 'Chapter Two' }).click()
   await expect(frame.contentFrame().locator('body')).toContainText('The Middle', {
     timeout: 15000,
   })

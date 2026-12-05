@@ -20,6 +20,7 @@ export interface ReaderProgress {
   locator: string
   percent: number
   label: string
+  href?: string
 }
 
 export interface ReaderSettings {
@@ -37,4 +38,6 @@ export interface ReaderHandle {
   goTo: (locator: string) => void
   next: () => void
   prev: () => void
+  scrollBy: (delta: number) => void
+  settleScroll: (direction: 'up' | 'down') => void
 }

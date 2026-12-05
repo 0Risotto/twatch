@@ -1,11 +1,18 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
 import { Loader2 } from 'lucide-react'
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, TextLayer } from 'pdfjs-dist'
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
+  TextLayer,
+} from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import type { LibraryEntry } from '@/types/api'
 
+import { scrollElementBy, settleElementScroll } from './scroll'
 import type { ReaderHandle, ReaderProgress, TocEntry } from './types'
 
 GlobalWorkerOptions.workerSrc = workerSrc
@@ -23,34 +30,217 @@ function pageFromLocator(locator: string | undefined): number {
   return Number.isFinite(value) && value > 0 ? value : 1
 }
 
+interface OutlineItem {
+  title: string
+  dest: string | unknown[] | null
+  items?: OutlineItem[]
+}
+
+async function flattenOutline(
+  pdf: PDFDocumentProxy,
+  items: OutlineItem[],
+  depth: number,
+  out: TocEntry[],
+): Promise<void> {
+  for (const item of items) {
+    let destination = item.dest
+    if (typeof destination === 'string') {
+      destination = await pdf.getDestination(destination).catch(() => null)
+    }
+    if (Array.isArray(destination) && destination[0]) {
+      const index = await pdf.getPageIndex(destination[0] as never).catch(() => null)
+      if (index !== null) {
+        out.push({
+          id: `pdf-${out.length}`,
+          label: item.title || `Section ${out.length + 1}`,
+          depth,
+          locator: `page:${index + 1}`,
+        })
+      }
+    }
+    if (item.items?.length) {
+      await flattenOutline(pdf, item.items, depth + 1, out)
+    }
+  }
+}
+
+interface PdfPageProps {
+  pdf: PDFDocumentProxy
+  pageNumber: number
+  width: number
+  onVisible: (pageNumber: number, ratio: number) => void
+  registerPage: (pageNumber: number, node: HTMLDivElement | null) => void
+}
+
+function PdfPage({ pdf, pageNumber, width, onVisible, registerPage }: PdfPageProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const textLayerRef = useRef<HTMLDivElement>(null)
+  const renderTaskRef = useRef<{ cancel: () => void } | null>(null)
+  const textTaskRef = useRef<{ cancel: () => void } | null>(null)
+  const [visible, setVisible] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const node = wrapperRef.current
+    if (!node) return
+    registerPage(pageNumber, node)
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[0]
+        if (!entry) return
+        if (entry.isIntersecting) setVisible(true)
+        onVisible(pageNumber, entry.intersectionRatio)
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] },
+    )
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+      registerPage(pageNumber, null)
+    }
+  }, [onVisible, pageNumber, registerPage])
+
+  useEffect(() => {
+    if (!visible || width <= 0) return
+    let cancelled = false
+    renderTaskRef.current?.cancel()
+    textTaskRef.current?.cancel()
+
+    const render = async () => {
+      const page: PDFPageProxy = await pdf.getPage(pageNumber)
+      if (cancelled) return
+      const base = page.getViewport({ scale: 1 })
+      const scale = Math.max(0.45, Math.min(2.4, (width - 24) / base.width))
+      const viewport = page.getViewport({ scale })
+      const ratio = window.devicePixelRatio || 1
+      const cssWidth = Math.floor(viewport.width)
+      const cssHeight = Math.floor(viewport.height)
+      const canvas = canvasRef.current
+      const wrapper = wrapperRef.current
+      if (!canvas || !wrapper || !textLayerRef.current) return
+
+      wrapper.style.width = `${cssWidth}px`
+      wrapper.style.height = `${cssHeight}px`
+      canvas.width = Math.floor(viewport.width * ratio)
+      canvas.height = Math.floor(viewport.height * ratio)
+      canvas.style.width = `${cssWidth}px`
+      canvas.style.height = `${cssHeight}px`
+
+      const context = canvas.getContext('2d')
+      if (!context) return
+      const task = page.render({
+        canvas,
+        canvasContext: context,
+        viewport,
+        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+      })
+      renderTaskRef.current = task
+      await task.promise
+      if (cancelled) return
+
+      const layer = textLayerRef.current
+      layer.innerHTML = ''
+      layer.style.width = `${cssWidth}px`
+      layer.style.height = `${cssHeight}px`
+      layer.style.setProperty('--total-scale-factor', String(scale))
+      layer.style.setProperty('--scale-factor', String(scale))
+      const textLayer = new TextLayer({
+        textContentSource: await page.getTextContent(),
+        container: layer,
+        viewport,
+      })
+      textTaskRef.current = textLayer
+      await textLayer.render()
+    }
+
+    render().catch(reason => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not render page')
+    })
+    return () => {
+      cancelled = true
+      renderTaskRef.current?.cancel()
+      textTaskRef.current?.cancel()
+      renderTaskRef.current = null
+      textTaskRef.current = null
+    }
+  }, [pageNumber, pdf, visible, width])
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-pdf-page={pageNumber}
+      className="relative shrink-0 bg-white shadow-[var(--shadow-md)]"
+    >
+      {visible ? (
+        <>
+          <canvas ref={canvasRef} className="block max-w-full" />
+          <div ref={textLayerRef} className="textLayer" />
+        </>
+      ) : (
+        <div className="grid h-[360px] w-[min(100%,680px)] place-items-center text-[10px] text-[var(--muted)]">
+          Page {pageNumber}
+        </div>
+      )}
+      {error && (
+        <p className="absolute inset-x-2 bottom-2 rounded bg-[var(--danger-soft)] p-1 text-[10px] text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfReader(
   { entry, initialLocator, onToc, onProgress },
   ref,
 ) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const pageRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const textLayerRef = useRef<HTMLDivElement>(null)
-  const textLayerTaskRef = useRef<{ cancel: () => void } | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const pageRefs = useRef(new Map<number, HTMLDivElement>())
   const pdfRef = useRef<PDFDocumentProxy | null>(null)
-  const renderTaskRef = useRef<{ cancel: () => void } | null>(null)
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
-  const [pageNumber, setPageNumber] = useState(() => pageFromLocator(initialLocator))
   const [numPages, setNumPages] = useState(0)
   const [width, setWidth] = useState(0)
+  const [currentPage, setCurrentPage] = useState(() => pageFromLocator(initialLocator))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  const registerPage = useCallback((pageNumber: number, node: HTMLDivElement | null) => {
+    if (node) pageRefs.current.set(pageNumber, node)
+    else pageRefs.current.delete(pageNumber)
+  }, [])
+
+  const scrollToPage = useCallback(
+    (page: number) => {
+      const target = Math.max(1, Math.min(numPages || page, page))
+      setCurrentPage(target)
+      const node = pageRefs.current.get(target)
+      node?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    },
+    [numPages],
+  )
+
+  const onVisible = useCallback((pageNumber: number, ratio: number) => {
+    if (ratio >= 0.5) setCurrentPage(pageNumber)
+  }, [])
+
+  const scrollBy = (delta: number) => scrollElementBy(scrollRef.current, delta)
+  const settleScroll = (direction: 'up' | 'down') =>
+    settleElementScroll(scrollRef.current, direction)
+
   useImperativeHandle(ref, () => ({
     goTo(locator) {
-      setPageNumber(pageFromLocator(locator))
+      scrollToPage(pageFromLocator(locator))
     },
     next() {
-      setPageNumber(current => Math.min(numPages || current, current + 1))
+      scrollToPage(currentPage + 1)
     },
     prev() {
-      setPageNumber(current => Math.max(1, current - 1))
+      scrollToPage(currentPage - 1)
     },
+    scrollBy,
+    settleScroll,
   }))
 
   useEffect(() => {
@@ -62,25 +252,10 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
         pdfRef.current = loaded
         setDocument(loaded)
         setNumPages(loaded.numPages)
-        setPageNumber(pageFromLocator(initialLocator))
         const outline = await loaded.getOutline().catch(() => null)
         const entries: TocEntry[] = []
-        if (outline) {
-          for (const item of outline) {
-            let destination = item.dest
-            if (typeof destination === 'string') {
-              destination = await loaded.getDestination(destination).catch(() => null)
-            }
-            if (!Array.isArray(destination) || !destination[0]) continue
-            const index = await loaded.getPageIndex(destination[0]).catch(() => null)
-            if (index === null) continue
-            entries.push({
-              id: `pdf-${entries.length}`,
-              label: item.title,
-              depth: 0,
-              locator: `page:${index + 1}`,
-            })
-          }
+        if (outline?.length) {
+          await flattenOutline(loaded, outline as OutlineItem[], 0, entries)
         }
         if (entries.length === 0) {
           for (let page = 1; page <= loaded.numPages; page += 1) {
@@ -106,100 +281,56 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       pdfRef.current = null
     }
     // The document URL is the identity of the loaded PDF.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.streamPath, onToc])
 
   useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
+    const content = contentRef.current
+    if (!content) return
     const observer = new ResizeObserver(entries => {
       const next = entries[0]?.contentRect.width
       if (next && next > 0) setWidth(next)
     })
-    observer.observe(container)
-    setWidth(container.clientWidth)
+    observer.observe(content)
+    setWidth(content.clientWidth)
     return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const pdf = document
-    const canvas = canvasRef.current
-    if (!pdf || !canvas || width <= 0) return
-    let cancelled = false
-    renderTaskRef.current?.cancel()
-    textLayerTaskRef.current?.cancel()
-
-    const render = async () => {
-      const page = await pdf.getPage(pageNumber)
-      if (cancelled) return
-      const base = page.getViewport({ scale: 1 })
-      const scale = Math.max(0.5, Math.min(2.4, (width - 2) / base.width))
-      const viewport = page.getViewport({ scale })
-      const ratio = window.devicePixelRatio || 1
-      const cssWidth = Math.floor(viewport.width)
-      const cssHeight = Math.floor(viewport.height)
-      canvas.width = Math.floor(viewport.width * ratio)
-      canvas.height = Math.floor(viewport.height * ratio)
-      canvas.style.width = `${cssWidth}px`
-      canvas.style.height = `${cssHeight}px`
-      if (pageRef.current) {
-        pageRef.current.style.width = `${cssWidth}px`
-        pageRef.current.style.height = `${cssHeight}px`
-      }
-      const context = canvas.getContext('2d')
-      if (!context) return
-      const task = page.render({
-        canvas,
-        canvasContext: context,
-        viewport,
-        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-      })
-      renderTaskRef.current = task
-      await task.promise
-      if (cancelled || !textLayerRef.current) return
-      textLayerRef.current.innerHTML = ''
-      const textLayer = new TextLayer({
-        textContentSource: await page.getTextContent(),
-        container: textLayerRef.current,
-        viewport,
-      })
-      textLayerTaskRef.current = textLayer
-      await textLayer.render()
-    }
-    render().catch(reason => {
-      if (cancelled) return
-      setError(reason instanceof Error ? reason.message : 'Could not render this page.')
-    })
-
-    return () => {
-      cancelled = true
-      renderTaskRef.current?.cancel()
-      textLayerTaskRef.current?.cancel()
-      renderTaskRef.current = null
-      textLayerTaskRef.current = null
-    }
-  }, [document, pageNumber, width])
+  }, [document])
 
   useEffect(() => {
     if (!numPages) return
     onProgress({
-      locator: `page:${pageNumber}`,
-      percent: Math.round((pageNumber / numPages) * 1000) / 10,
-      label: `Page ${pageNumber} of ${numPages}`,
+      locator: `page:${currentPage}`,
+      percent: Math.round((currentPage / numPages) * 1000) / 10,
+      label: `Page ${currentPage} of ${numPages}`,
     })
-  }, [numPages, onProgress, pageNumber])
+  }, [currentPage, numPages, onProgress])
+
+  useEffect(() => {
+    if (!numPages) return
+    const initial = pageFromLocator(initialLocator)
+    if (initial > 1) {
+      requestAnimationFrame(() => scrollToPage(initial))
+    }
+  }, [initialLocator, numPages, scrollToPage])
 
   return (
-    <div className="panel flex h-full min-h-0 flex-col overflow-hidden bg-[var(--surface-2)]">
-      <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
-        <div ref={containerRef} className="mx-auto flex w-full justify-center">
-          <div
-            ref={pageRef}
-            className="relative shrink-0 overflow-hidden shadow-[var(--shadow-md)]"
-          >
-            <canvas ref={canvasRef} className="block max-w-full" />
-            <div ref={textLayerRef} className="textLayer" />
-          </div>
+    <div className="panel relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--surface-2)]">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div
+          ref={contentRef}
+          className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-4"
+        >
+          {document && numPages > 0
+            ? Array.from({ length: numPages }, (_, index) => (
+                <PdfPage
+                  key={index + 1}
+                  pdf={document}
+                  pageNumber={index + 1}
+                  width={width}
+                  onVisible={onVisible}
+                  registerPage={registerPage}
+                />
+              ))
+            : null}
         </div>
         {loading && (
           <div className="absolute inset-0 grid place-items-center bg-[var(--surface-2)]">

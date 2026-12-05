@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
@@ -26,7 +26,9 @@ import { ProgressBar } from '@/components/ui/Progress'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { EpubReader } from '@/features/books/EpubReader'
+import { readerKeyAction } from '@/features/books/keyboard'
 import { PdfReader } from '@/features/books/PdfReader'
+import { nextScrollGesture, type ScrollGesture } from '@/features/books/scroll'
 import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/types'
 import { useReaderState } from '@/features/books/useReaderState'
 
@@ -35,6 +37,41 @@ type SidebarTab = 'contents' | 'notes'
 function formatOf(name: string): string {
   const extension = name.split('.').pop()?.toUpperCase()
   return extension || 'BOOK'
+}
+
+interface TocNode extends TocEntry {
+  children: TocNode[]
+}
+
+function buildTocTree(entries: TocEntry[]): TocNode[] {
+  const roots: TocNode[] = []
+  const stack: TocNode[] = []
+
+  for (const entry of entries) {
+    const node: TocNode = { ...entry, children: [] }
+    while (stack.length > 0 && stack[stack.length - 1].depth >= node.depth) stack.pop()
+    const parent = stack[stack.length - 1]
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+    stack.push(node)
+  }
+
+  return roots
+}
+
+function findAncestorIds(nodes: TocNode[], id: string, path: string[] = []): string[] | null {
+  for (const node of nodes) {
+    if (node.id === id) return path
+    const nested = findAncestorIds(node.children, id, [...path, node.id])
+    if (nested !== null) return nested
+  }
+  return null
+}
+
+function pageOfLocator(locator: string): number | null {
+  if (!locator.startsWith('page:')) return null
+  const page = Number(locator.slice(5))
+  return Number.isFinite(page) ? page : null
 }
 
 export function BookPage() {
@@ -53,8 +90,10 @@ export function BookPage() {
     entry?.id ?? null,
   )
   const [toc, setToc] = useState<TocEntry[]>([])
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [tab, setTab] = useState<SidebarTab>('contents')
   const [pageNote, setPageNote] = useState('')
+  const heldScroll = useRef<ScrollGesture | null>(null)
 
   const progress: ReaderProgress = state.progress
   const isPdf = entry?.name.toLowerCase().endsWith('.pdf') ?? false
@@ -62,6 +101,153 @@ export function BookPage() {
   const isText = entry?.name.toLowerCase().endsWith('.txt') ?? false
   const hasReader = Boolean(entry && (isPdf || isEpub || isText))
   const notes = state.annotations
+  const tocTree = useMemo(() => buildTocTree(toc), [toc])
+  const activeTocId = (() => {
+    if (toc.length === 0) return null
+    if (isPdf) {
+      const current = pageOfLocator(progress.locator)
+      if (current === null) return null
+      const candidates = toc
+        .map((item, index) => ({
+          item,
+          index,
+          page: pageOfLocator(item.locator),
+          depth: item.depth,
+        }))
+        .filter((entry): entry is typeof entry & { page: number } => entry.page !== null)
+        .filter(entry => entry.page <= current)
+        .sort((a, b) => a.page - b.page || a.depth - b.depth || a.index - b.index)
+      return candidates.at(-1)?.item.id ?? null
+    }
+    if (isEpub) {
+      const href = progress.href?.split('#')[0]
+      if (href) {
+        const exact = toc.find(item => item.locator.split('#')[0] === href)
+        if (exact) return exact.id
+      }
+      return toc.find(item => item.label === progress.label)?.id ?? null
+    }
+    return null
+  })()
+
+  useEffect(() => {
+    setExpanded(new Set())
+  }, [entry?.id])
+
+  useEffect(() => {
+    if (!activeTocId) return
+    const ancestors = findAncestorIds(tocTree, activeTocId)
+    if (!ancestors?.length) return
+    setExpanded(previous => {
+      let changed = false
+      const next = new Set(previous)
+      for (const id of ancestors) {
+        if (!next.has(id)) {
+          next.add(id)
+          changed = true
+        }
+      }
+      return changed ? next : previous
+    })
+  }, [activeTocId, tocTree])
+
+  useEffect(() => {
+    if (!activeTocId || tab !== 'contents') return
+    const timer = window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>(`[data-toc-id="${CSS.escape(activeTocId)}"]`)
+        ?.scrollIntoView({ block: 'nearest' })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [activeTocId, expanded, tab])
+
+  useEffect(() => {
+    if (!hasReader) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = readerKeyAction(event)
+      if (!action) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (action === 'up' || action === 'down') {
+        const { gesture, delta } = nextScrollGesture(heldScroll.current, action)
+        heldScroll.current = gesture
+        reader.current?.scrollBy(delta)
+        return
+      }
+      if (action === 'next') reader.current?.next()
+      else reader.current?.prev()
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!heldScroll.current) return
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      reader.current?.settleScroll(heldScroll.current.direction)
+      heldScroll.current = null
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+    }
+  }, [hasReader])
+
+  const toggleExpanded = (id: string) => {
+    setExpanded(previous => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const renderTocNode = (node: TocNode): ReactNode => {
+    const hasChildren = node.children.length > 0
+    const isExpanded = expanded.has(node.id)
+    const isActive = activeTocId === node.id
+    return (
+      <div key={node.id} data-toc-id={node.id} style={{ paddingLeft: `${node.depth * 10}px` }}>
+        <div
+          className={cn(
+            'flex items-start rounded-[3px] transition-colors',
+            isActive ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface-2)]',
+          )}
+        >
+          {hasChildren ? (
+            <button
+              type="button"
+              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.label}`}
+              aria-expanded={isExpanded}
+              onClick={() => toggleExpanded(node.id)}
+              className="mt-0.5 grid size-6 shrink-0 place-items-center text-[var(--faint)] transition-colors hover:text-[var(--fg)]"
+            >
+              <ChevronRight
+                className={cn('size-3 transition-transform', isExpanded && 'rotate-90')}
+              />
+            </button>
+          ) : (
+            <span className="size-6 shrink-0" />
+          )}
+          <button
+            type="button"
+            onClick={() => reader.current?.goTo(node.locator)}
+            className={cn(
+              'flex min-w-0 flex-1 items-start gap-2 py-1.5 pr-2 text-left text-[11px] leading-snug',
+              isActive ? 'text-[var(--fg)]' : 'text-[var(--muted)]',
+            )}
+          >
+            <span
+              className={cn(
+                'mt-1 size-1 shrink-0 rounded-full bg-current',
+                isActive ? 'opacity-100' : 'opacity-40',
+              )}
+            />
+            <span className="line-clamp-2">{node.label}</span>
+          </button>
+        </div>
+        {hasChildren && isExpanded ? <div>{node.children.map(renderTocNode)}</div> : null}
+      </div>
+    )
+  }
 
   const back = () => {
     if (window.history.length > 1) navigate(-1)
@@ -118,6 +304,8 @@ export function BookPage() {
         <div className="flex items-center gap-1">
           <IconButton
             label="Previous page"
+            title="Previous page · Left arrow / Page Up"
+            aria-keyshortcuts="ArrowLeft PageUp"
             variant="ghost"
             size="sm"
             onClick={() => reader.current?.prev()}
@@ -126,6 +314,8 @@ export function BookPage() {
           </IconButton>
           <IconButton
             label="Next page"
+            title="Next page · Right arrow / Page Down / Space"
+            aria-keyshortcuts="ArrowRight PageDown Space"
             variant="ghost"
             size="sm"
             onClick={() => reader.current?.next()}
@@ -215,25 +405,7 @@ export function BookPage() {
             <div className="h-[calc(100%-46px)] overflow-y-auto p-2">
               {tab === 'contents' ? (
                 toc.length ? (
-                  <div className="space-y-0.5">
-                    {toc.map(item => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => reader.current?.goTo(item.locator)}
-                        className={cn(
-                          'flex w-full items-start gap-2 rounded-[3px] px-2 py-1.5 text-left text-[11px] leading-snug transition-colors hover:bg-[var(--surface-2)]',
-                          progress.label === item.label
-                            ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
-                            : 'text-[var(--muted)]',
-                        )}
-                        style={{ paddingLeft: `${8 + item.depth * 10}px` }}
-                      >
-                        <span className="mt-1 size-1 shrink-0 rounded-full bg-current opacity-40" />
-                        <span className="line-clamp-2">{item.label}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <div className="space-y-0.5">{tocTree.map(renderTocNode)}</div>
                 ) : (
                   <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
                     {isPdf

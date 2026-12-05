@@ -354,9 +354,12 @@
 
 /* ── PDF text layer ───────────────────────────────────────────── */
 .textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   line-height: 1;
   text-align: initial;
   text-size-adjust: none;
@@ -371,11 +374,27 @@
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+  user-select: text;
 }
 
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+/* Keep the painted PDF glyphs visible beneath the selection. The invisible    text layer must not paint fallback-font glyphs over the canvas. */
 .textLayer :is(span, br)::selection {
-  background: #f6d365;
-  color: #161616;
+  background: rgba(246, 211, 101, 0.58);
+  color: transparent;
 }
 
 .textLayer ::selection {
