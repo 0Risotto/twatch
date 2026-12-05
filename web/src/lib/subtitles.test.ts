@@ -29,6 +29,9 @@ describe('subtitles', () => {
     expect(subtitleLanguage('episode.srt')).toEqual({ code: 'und', label: 'Subtitles' })
     expect(subtitleLabel({ index: 2, name: 'episode.en.forced.srt' })).toBe('English (Forced)')
     expect(subtitleLabel({ index: 2, name: 'episode.en.sdh.srt' })).toBe('English (SDH)')
+    expect(subtitleLabel({ index: 3, name: 'English (Forced)', embedded: true })).toBe(
+      'English (Forced)',
+    )
   })
 
   it('matches subtitle files to the playing episode', () => {

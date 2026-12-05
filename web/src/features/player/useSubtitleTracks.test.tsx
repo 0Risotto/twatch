@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 
 afterEach(() => {
   vi.restoreAllMocks()
+  window.localStorage.clear()
 })
 
 const mockState = vi.hoisted(() => {
@@ -142,6 +143,146 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(result.current.nativeTracks.find(track => track.name === 'English')?.url).toBe(
       '/api/embedded-subtitles/download/1/3',
     )
+  })
+
+  it('prefers a full embedded subtitle over a forced default track', async () => {
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 3,
+        name: 'English (Forced)',
+        language: 'eng',
+        title: 'Forced',
+        codec: 'subrip',
+        default: true,
+        forced: true,
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+      {
+        index: 4,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/4',
+      },
+      {
+        index: 5,
+        name: 'English 2',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/5',
+      },
+      {
+        index: 6,
+        name: 'English (SDH)',
+        language: 'eng',
+        title: 'SDH',
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/6',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.tracks).toHaveLength(4))
+    await waitFor(() => expect(result.current.selected).toBe('English'))
+  })
+
+  it('migrates a saved forced subtitle choice to a full track', async () => {
+    window.localStorage.setItem(
+      'twatch.subtitle-preferences',
+      JSON.stringify({
+        'Test Torrent': { name: 'English (Forced)', delay: 0, size: 'md' },
+      }),
+    )
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 3,
+        name: 'English (Forced)',
+        language: 'eng',
+        title: 'Forced',
+        codec: 'subrip',
+        default: true,
+        forced: true,
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+      {
+        index: 4,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/4',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('English'))
+    expect(
+      JSON.parse(window.localStorage.getItem('twatch.subtitle-preferences') ?? '{}')['Test Torrent']
+        .name,
+    ).toBe('English')
+  })
+
+  it('waits for a ready stream before loading embedded subtitles', async () => {
+    const spy = vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 3,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const pending = downloadTrack({ ...download, subtitles: [] })
+    pending.streamPath = null
+    pending.media = { ...pending.media, streamPath: null }
+    const { result, rerender } = renderHook(
+      ({ track }: { track: typeof pending }) =>
+        useSubtitleTracks(track, mediaRef, containerRef, canvasRef, null),
+      { initialProps: { track: pending } },
+    )
+
+    await waitFor(() => expect(result.current.loadingEmbedded).toBe(true))
+    expect(spy).not.toHaveBeenCalled()
+
+    rerender({ track: downloadTrack({ ...download, subtitles: [] }) })
+
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('download', 1))
+    await waitFor(() =>
+      expect(result.current.tracks.some(track => track.name === 'English')).toBe(true),
+    )
+    await waitFor(() => expect(result.current.loadingEmbedded).toBe(false))
   })
 
   it('passes external ASS content to JASSUB and exposes a native fallback track', async () => {

@@ -48,6 +48,11 @@ export type { ToastLevel } from './generated/ToastLevel'
 export interface EmbeddedSubtitle {
   index: number
   name: string
+  language?: string | null
+  title?: string | null
+  codec?: string | null
+  default?: boolean
+  forced?: boolean
   url: string
 }
 

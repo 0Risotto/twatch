@@ -1,5 +1,6 @@
 //! Embedded subtitle discovery and WebVTT extraction for MKV/MP4 files.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::Json;
@@ -19,6 +20,11 @@ const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct EmbeddedSubtitle {
     index: usize,
     name: String,
+    language: Option<String>,
+    title: Option<String>,
+    codec: Option<String>,
+    default: bool,
+    forced: bool,
     url: String,
 }
 
@@ -32,12 +38,21 @@ struct ProbeStream {
     index: Option<usize>,
     codec_name: Option<String>,
     tags: Option<ProbeTags>,
+    disposition: Option<ProbeDisposition>,
 }
 
 #[derive(Deserialize)]
 struct ProbeTags {
     language: Option<String>,
     title: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ProbeDisposition {
+    #[serde(default)]
+    default: u8,
+    #[serde(default)]
+    forced: u8,
 }
 
 fn base_url(headers: &HeaderMap) -> String {
@@ -85,13 +100,65 @@ fn supported_codec(codec: &str) -> bool {
     matches!(codec, "subrip" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
 }
 
-fn label(stream: &ProbeStream, index: usize) -> String {
-    stream
-        .tags
-        .as_ref()
-        .and_then(|tags| tags.title.clone().or_else(|| tags.language.clone()))
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| format!("Subtitle {index}"))
+fn is_flag_title(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "forced" | "sdh" | "cc" | "full" | "default" | "sub" | "subs"
+    )
+}
+
+fn language_label(code: Option<&str>) -> Option<String> {
+    let code = code?.trim().to_ascii_lowercase();
+    if code.is_empty() {
+        return None;
+    }
+    let label = match code.as_str() {
+        "eng" | "en" => "English",
+        "jpn" | "ja" | "jp" => "Japanese",
+        "spa" | "es" => "Spanish",
+        "fra" | "fre" | "fr" => "French",
+        "deu" | "ger" | "de" => "German",
+        "ita" | "it" => "Italian",
+        "por" | "pt" => "Portuguese",
+        "rus" | "ru" => "Russian",
+        "kor" | "ko" => "Korean",
+        "zho" | "chi" | "zh" => "Chinese",
+        "ara" | "ar" => "Arabic",
+        "hin" | "hi" => "Hindi",
+        _ => return Some(code.to_uppercase()),
+    };
+    Some(label.to_owned())
+}
+
+fn label(language: Option<&str>, title: Option<&str>, forced: bool, position: usize) -> String {
+    let language = language_label(language);
+    let title = title.map(str::trim).filter(|title| !title.is_empty());
+    let mut base = match (title, language.as_deref()) {
+        (Some(title), Some(language))
+            if !is_flag_title(title) && !title.eq_ignore_ascii_case(language) =>
+        {
+            format!("{language} ({title})")
+        }
+        (Some(title), _) if !is_flag_title(title) => title.to_owned(),
+        (_, Some(language)) => language.to_owned(),
+        (Some(title), None) => title.to_owned(),
+        (None, None) => format!("Subtitle {}", position + 1),
+    };
+
+    let mut flags = Vec::new();
+    if forced {
+        flags.push("Forced");
+    }
+    if title.is_some_and(|title| {
+        let title = title.to_ascii_lowercase();
+        title.contains("sdh") || title.contains("cc")
+    }) {
+        flags.push("SDH");
+    }
+    if !flags.is_empty() {
+        base.push_str(&format!(" ({})", flags.join(", ")));
+    }
+    base
 }
 
 pub async fn embedded_subtitles(
@@ -107,7 +174,7 @@ pub async fn embedded_subtitles(
         "-select_streams",
         "s",
         "-show_entries",
-        "stream=index,codec_name:stream_tags=language,title",
+        "stream=index,codec_name:stream_tags=language,title:stream_disposition=default,forced",
         "-of",
         "json",
     ]);
@@ -128,23 +195,45 @@ pub async fn embedded_subtitles(
 
     let parsed: ProbeOutput = serde_json::from_slice(&output.stdout)
         .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string()))?;
-    let tracks = parsed
+    let mut tracks: Vec<EmbeddedSubtitle> = parsed
         .streams
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|stream| {
+        .enumerate()
+        .filter_map(|(position, stream)| {
             let index = stream.index?;
-            let codec = stream.codec_name.as_deref()?;
-            if !supported_codec(codec) {
+            let codec = stream.codec_name.clone()?;
+            if !supported_codec(&codec) {
                 return None;
             }
+            let language = stream.tags.as_ref().and_then(|tags| tags.language.clone());
+            let title = stream.tags.as_ref().and_then(|tags| tags.title.clone());
+            let forced = stream.disposition.as_ref().is_some_and(|value| value.forced != 0)
+                || title
+                    .as_deref()
+                    .is_some_and(|title| title.to_ascii_lowercase().contains("forced"));
+            let default = stream.disposition.as_ref().is_some_and(|value| value.default != 0);
             Some(EmbeddedSubtitle {
                 index,
-                name: label(&stream, index),
+                name: label(language.as_deref(), title.as_deref(), forced, position),
+                language,
+                title,
+                codec: Some(codec),
+                default,
+                forced,
                 url: format!("/api/embedded-subtitles/{kind}/{id}/{index}"),
             })
         })
         .collect();
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for track in &mut tracks {
+        let count = counts.entry(track.name.clone()).or_default();
+        *count += 1;
+        if *count > 1 {
+            track.name = format!("{} {}", track.name, count);
+        }
+    }
     Ok(Json(tracks))
 }
 

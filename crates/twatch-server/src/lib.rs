@@ -14,6 +14,7 @@ pub mod transcode;
 pub mod ws;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
@@ -108,6 +109,15 @@ pub async fn serve(
     config: ServerConfig,
 ) -> anyhow::Result<()> {
     let state = AppState::new(gateway, Some(stream), covers, &config);
+    let reaper = Arc::clone(&state.transcode);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            reaper.reap_idle().await;
+        }
+    });
     let app = router(state);
     axum::serve(listener, app).await?;
     Ok(())

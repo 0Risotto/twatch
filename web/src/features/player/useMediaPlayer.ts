@@ -122,6 +122,7 @@ export function useMediaPlayer(
         volume: media.volume,
         muted: media.muted,
         rate: media.playbackRate,
+        waiting: media.readyState >= 3 ? false : previous.waiting,
       }))
 
     const onPlay = () => {
@@ -226,6 +227,25 @@ export function useMediaPlayer(
     }
   }, [addToast, advertisedDuration, mediaRef, resumePosition, saveProgress, streamPath, track?.key])
 
+  // Autoplay can start before the event listeners attach, and background tabs
+  // can throttle media events. Keep the play/buffering overlays honest.
+  useEffect(() => {
+    const media = mediaRef.current
+    if (!media) return
+    const timer = window.setInterval(() => {
+      if (media.readyState < 1) return
+      const paused = media.paused
+      const waiting = media.readyState >= 3 ? false : undefined
+      setState(previous => {
+        if (previous.paused === paused && (waiting === undefined || previous.waiting === waiting)) {
+          return previous
+        }
+        return { ...previous, paused, waiting: waiting ?? previous.waiting }
+      })
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [mediaRef, streamPath, track?.key])
+
   // Reset per-stream UI state when the stream changes.
   useEffect(() => {
     const key = `${track?.key ?? ''}:${streamPath ?? ''}`
@@ -235,6 +255,7 @@ export function useMediaPlayer(
     resumeApplied.current = false
     setState({
       ...initialState,
+      paused: mediaRef.current?.paused ?? true,
       duration: advertisedDuration ?? 0,
       volume: state.volume,
       muted: state.muted,

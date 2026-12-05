@@ -1,0 +1,118 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const mockHls = vi.hoisted(() => {
+  type MockAudioTrack = {
+    id: number
+    name: string
+    lang?: string
+    default: boolean
+    channels?: string
+  }
+
+  class MockHls {
+    static Events = {
+      ERROR: 'error',
+      MANIFEST_PARSED: 'manifestParsed',
+      AUDIO_TRACKS_UPDATED: 'audioTracksUpdated',
+      AUDIO_TRACK_SWITCHED: 'audioTrackSwitched',
+    }
+
+    static isSupported = () => true
+    static instances: MockHls[] = []
+
+    audioTracks: MockAudioTrack[] = []
+    audioTrack = 0
+    handlers = new Map<string, Set<(event: string, data?: unknown) => void>>()
+    loadSource = vi.fn()
+    attachMedia = vi.fn()
+    destroy = vi.fn()
+
+    constructor() {
+      MockHls.instances.push(this)
+    }
+
+    on(event: string, handler: (event: string, data?: unknown) => void) {
+      const handlers = this.handlers.get(event) ?? new Set()
+      handlers.add(handler)
+      this.handlers.set(event, handlers)
+    }
+
+    off(event: string, handler: (event: string, data?: unknown) => void) {
+      this.handlers.get(event)?.delete(handler)
+    }
+
+    emit(event: string, data?: unknown) {
+      for (const handler of this.handlers.get(event) ?? []) handler(event, data)
+    }
+  }
+
+  return { instances: MockHls.instances, MockHls }
+})
+
+vi.mock('hls.js', () => ({ default: mockHls.MockHls }))
+
+import { type HlsAudioController, useHlsPlayback } from './useHlsPlayback'
+
+function videoRef() {
+  const media = document.createElement('video')
+  media.load = vi.fn()
+  return { current: media as HTMLMediaElement | null }
+}
+
+afterEach(() => {
+  mockHls.instances.length = 0
+  vi.restoreAllMocks()
+})
+
+describe('useHlsPlayback audio tracks', () => {
+  it('exposes and switches HLS audio renditions', async () => {
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        onAudioController,
+      }),
+    )
+
+    const instance = mockHls.instances[0]
+    expect(instance).toBeDefined()
+    expect(instance.loadSource).toHaveBeenCalledWith('/api/transcode/download/1/index.m3u8')
+
+    instance.audioTracks = [
+      { id: 0, name: 'English', lang: 'eng', default: true },
+      { id: 1, name: 'Japanese', lang: 'jpn', default: false },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+
+    await waitFor(() => expect(onAudioController).toHaveBeenCalled())
+    let controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    expect(controller?.tracks.map(track => track.name)).toEqual(['English', 'Japanese'])
+    expect(controller?.selected).toBe(0)
+
+    act(() => controller?.select(1))
+    expect(instance.audioTrack).toBe(1)
+
+    act(() => instance.emit(mockHls.MockHls.Events.AUDIO_TRACK_SWITCHED))
+    await waitFor(() => {
+      controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+      expect(controller?.selected).toBe(1)
+    })
+  })
+
+  it('does not expose a controller for a single audio rendition', async () => {
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        onAudioController,
+      }),
+    )
+
+    const instance = mockHls.instances[0]
+    instance.audioTracks = [{ id: 0, name: 'English', lang: 'eng', default: true }]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+
+    await waitFor(() => expect(onAudioController).toHaveBeenCalledWith(null))
+  })
+})
