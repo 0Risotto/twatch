@@ -512,6 +512,14 @@ export function SettingsPage() {
                           {type}
                         </span>
                       ))}
+                      {(entry.plugin.releaseSources ?? []).map(source => (
+                        <span
+                          key={source}
+                          className="rounded-full bg-[var(--success-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--success)]"
+                        >
+                          {source}
+                        </span>
+                      ))}
                       {entry.plugin.permissions.map(permission => (
                         <span
                           key={permission}
@@ -836,6 +844,14 @@ function PluginRow({
             className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]"
           >
             {resource}
+          </span>
+        ))}
+        {(plugin.releaseSources ?? []).map(source => (
+          <span
+            key={source}
+            className="rounded-full bg-[var(--success-soft)] px-2 py-0.5 text-[9px] font-semibold text-[var(--success)]"
+          >
+            {source}
           </span>
         ))}
       </div>

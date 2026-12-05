@@ -4,6 +4,7 @@ import type { PluginCatalog } from "./PluginCatalog";
 import type { PluginPermission } from "./PluginPermission";
 import type { PluginResource } from "./PluginResource";
 import type { PluginSetting } from "./PluginSetting";
+import type { ReleaseSource } from "./ReleaseSource";
 
 /**
  * The static plugin description loaded before any JavaScript runs.
@@ -12,4 +13,8 @@ export type PluginManifest = { apiVersion: number, id: string, name: string, ver
 /**
  * Path to the ES module entry file, relative to the plugin directory.
  */
-main: string, types: Array<MediaType>, resources: Array<PluginResource>, catalogs: Array<PluginCatalog>, permissions: Array<PluginPermission>, settings: Array<PluginSetting>, };
+main: string, types: Array<MediaType>, resources: Array<PluginResource>, catalogs: Array<PluginCatalog>, 
+/**
+ * Release sources this plugin can return. Empty means unspecified.
+ */
+releaseSources: Array<ReleaseSource>, permissions: Array<PluginPermission>, settings: Array<PluginSetting>, };

@@ -33,6 +33,7 @@ const plugin: PluginSummary = {
   types: ['movie', 'book'],
   resources: ['search', 'meta', 'releases'],
   catalogs: [],
+  releaseSources: ['torrent'],
   permissions: [],
   settings: [],
   enabled: true,

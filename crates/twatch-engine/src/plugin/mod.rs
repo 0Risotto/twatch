@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use twatch_core::domain::catalog::{
     CATALOG_PAGE_LIMIT, CatalogFailure, CatalogItem, CatalogItemPage, CatalogItemRequest,
-    CatalogItemResponse, CatalogReleasePage, CatalogReleaseRequest, CatalogRow, CatalogRowRequest,
-    CatalogSearchRequest, CatalogSearchResponse, MediaType,
+    CatalogItemResponse, CatalogRelease, CatalogReleasePage, CatalogReleaseRequest, CatalogRow,
+    CatalogRowRequest, CatalogSearchRequest, CatalogSearchResponse, MediaType, ReleaseSource,
 };
 use twatch_core::domain::plugin::{
     PluginManifest, PluginResource, PluginSettingsView, PluginSummary,
@@ -293,24 +293,27 @@ impl PluginRegistry {
         let request_json = request_json(&request)?;
         let dir = plugin.dir.clone();
         let manifest = plugin.manifest.clone();
+        let call_manifest = manifest.clone();
         let settings = plugin.settings.clone();
         let page: CatalogReleasePage = tokio::task::spawn_blocking(move || {
-            let value =
-                runtime::call(&dir, &manifest, PluginMethod::Releases, &request_json, &settings)?;
+            let value = runtime::call(
+                &dir,
+                &call_manifest,
+                PluginMethod::Releases,
+                &request_json,
+                &settings,
+            )?;
             runtime::parse_releases(&value)
         })
         .await
         .context("plugin task cancelled")??;
-        Ok(CatalogReleasePage {
-            releases: page
-                .releases
-                .into_iter()
-                .map(|mut release| {
-                    release.plugin_id = plugin_id.to_owned();
-                    release
-                })
-                .collect(),
-        })
+        let mut releases = Vec::with_capacity(page.releases.len());
+        for mut release in page.releases {
+            validate_release(&manifest, &release)?;
+            release.plugin_id = plugin_id.to_owned();
+            releases.push(release);
+        }
+        Ok(CatalogReleasePage { releases })
     }
 
     #[must_use]
@@ -401,6 +404,39 @@ impl PluginRegistry {
             .cloned()
             .collect()
     }
+}
+
+fn validate_release(manifest: &PluginManifest, release: &CatalogRelease) -> Result<()> {
+    if !manifest.release_sources.is_empty() && !manifest.release_sources.contains(&release.source) {
+        anyhow::bail!(
+            "plugin returned a {} release but did not declare that release source",
+            release.source.as_str()
+        );
+    }
+
+    let has_http_url = release
+        .url
+        .as_deref()
+        .is_some_and(|url| url.starts_with("http://") || url.starts_with("https://"));
+    match release.source {
+        ReleaseSource::Torrent => {
+            let has_magnet =
+                release.magnet.as_deref().is_some_and(|url| url.starts_with("magnet:?"));
+            if !has_magnet && !has_http_url {
+                anyhow::bail!(
+                    "torrent release `{}` has no magnet link or HTTP torrent URL",
+                    release.id
+                );
+            }
+        }
+        ReleaseSource::Http => {
+            if !has_http_url {
+                anyhow::bail!("HTTP release `{}` has no HTTP URL", release.id);
+            }
+        }
+        ReleaseSource::Local => {}
+    }
+    Ok(())
 }
 
 fn aggregate_pages(results: Vec<(String, Result<CatalogItemPage>)>) -> CatalogSearchResponse {

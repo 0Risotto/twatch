@@ -7,6 +7,7 @@
   "main": "index.js",
   "types": ["movie", "series", "anime", "book", "music"],
   "resources": ["search", "catalog", "meta", "releases"],
+  "releaseSources": ["torrent"],
   "catalogs": [
     { "id": "popular", "name": "Popular", "type": "movie" }
   ],

@@ -132,6 +132,17 @@ pub enum ReleaseSource {
     Local,
 }
 
+impl ReleaseSource {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Torrent => "torrent",
+            Self::Http => "http",
+            Self::Local => "local",
+        }
+    }
+}
+
 /// One downloadable or playable source for a catalog item.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

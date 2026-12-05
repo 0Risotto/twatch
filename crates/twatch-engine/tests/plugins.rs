@@ -29,6 +29,7 @@ fn write_demo(root: &Path) {
           "main": "index.js",
           "types": ["movie", "book", "music"],
           "resources": ["search", "meta", "releases", "catalog"],
+          "releaseSources": ["torrent"],
           "catalogs": [
             { "id": "popular", "name": "Popular", "type": "movie" }
           ],
@@ -140,6 +141,78 @@ async fn loads_and_searches_a_local_plugin() {
 
     let row = registry.catalog_row("demo.catalog", "popular", 0, None).await.unwrap();
     assert_eq!(row.items.len(), 3);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn write_release_plugin(root: &Path, id: &str, release_sources: Option<&str>, release: &str) {
+    let dir = root.join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let sources = release_sources
+        .map(|sources| format!(r#""releaseSources": {sources},"#))
+        .unwrap_or_default();
+    fs::write(
+        dir.join("manifest.json"),
+        format!(
+            r#"{{
+              "apiVersion": 1,
+              "id": "{id}",
+              "name": "{id}",
+              "version": "1.0.0",
+              "main": "index.js",
+              "types": ["movie"],
+              "resources": ["releases"],
+              {sources}
+              "permissions": []
+            }}"#
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("index.js"),
+        format!(
+            r#"
+            export default class ReleasePlugin {{
+              async releases() {{
+                return {{ releases: [{release}] }};
+              }}
+            }}
+            "#
+        ),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn validates_declared_release_sources() {
+    let root = scratch_dir("release-sources");
+    let release = r#"{
+      "id": "release-one",
+      "itemId": "movie",
+      "title": "Release one",
+      "source": "torrent",
+      "magnet": "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"
+    }"#;
+    write_release_plugin(&root, "declared", Some(r#"["torrent"]"#), release);
+    write_release_plugin(&root, "unspecified", None, release);
+    write_release_plugin(&root, "wrong-source", Some(r#"["http"]"#), release);
+    write_release_plugin(
+        &root,
+        "missing-link",
+        Some(r#"["torrent"]"#),
+        r#"{
+          "id": "release-two",
+          "itemId": "movie",
+          "title": "Release two",
+          "source": "torrent"
+        }"#,
+    );
+    let registry = PluginRegistry::load(root.clone());
+
+    assert!(registry.releases("declared", "movie", MediaType::Movie, None).await.is_ok());
+    assert!(registry.releases("unspecified", "movie", MediaType::Movie, None).await.is_ok());
+    assert!(registry.releases("wrong-source", "movie", MediaType::Movie, None).await.is_err());
+    assert!(registry.releases("missing-link", "movie", MediaType::Movie, None).await.is_err());
 
     fs::remove_dir_all(root).unwrap();
 }

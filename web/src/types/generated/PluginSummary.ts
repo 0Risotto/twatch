@@ -4,8 +4,9 @@ import type { PluginCatalog } from "./PluginCatalog";
 import type { PluginPermission } from "./PluginPermission";
 import type { PluginResource } from "./PluginResource";
 import type { PluginSetting } from "./PluginSetting";
+import type { ReleaseSource } from "./ReleaseSource";
 
 /**
  * Summary shown in Settings.
  */
-export type PluginSummary = { id: string, name: string, version: string, description: string | null, types: Array<MediaType>, resources: Array<PluginResource>, catalogs: Array<PluginCatalog>, permissions: Array<PluginPermission>, settings: Array<PluginSetting>, enabled: boolean, error: string | null, };
+export type PluginSummary = { id: string, name: string, version: string, description: string | null, types: Array<MediaType>, resources: Array<PluginResource>, catalogs: Array<PluginCatalog>, releaseSources: Array<ReleaseSource>, permissions: Array<PluginPermission>, settings: Array<PluginSetting>, enabled: boolean, error: string | null, };

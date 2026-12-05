@@ -35,6 +35,7 @@ const plugin: PluginSummary = {
   types: ['movie'],
   resources: ['search'],
   catalogs: [],
+  releaseSources: ['torrent'],
   permissions: ['network'],
   settings: [],
   enabled: true,
@@ -104,9 +105,33 @@ describe('Settings plugin repositories', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 
     expect(await screen.findByText('Repository demo')).toBeInTheDocument()
+    expect(screen.getAllByText('torrent').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Install selected (1)' }))
 
     await waitFor(() => expect(api.installPlugins).toHaveBeenCalledWith('/repo', ['repo.demo']))
+  })
+
+  it('renders plugins from servers without release sources', async () => {
+    vi.mocked(api.getSearchConfig).mockResolvedValue({
+      url: '',
+      headers: {},
+      fieldMap: {
+        name: 'name',
+        infoHash: 'info_hash',
+        seeders: 'seeders',
+        leechers: 'leechers',
+        size: 'size',
+        username: 'username',
+        category: 'category',
+      },
+      blockedCategories: [],
+    })
+    const legacy = { ...plugin, releaseSources: undefined } as unknown as PluginSummary
+    vi.mocked(api.plugins).mockResolvedValue([legacy])
+
+    renderPage()
+
+    expect(await screen.findByText('Repository demo')).toBeInTheDocument()
   })
 
   it('edits plugin settings', async () => {

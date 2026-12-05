@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::catalog::MediaType;
+use super::catalog::{MediaType, ReleaseSource};
 use serde_json::Value;
 
 const MAX_ID_LEN: usize = 120;
@@ -203,6 +203,9 @@ pub struct PluginManifest {
     pub resources: Vec<PluginResource>,
     #[serde(default)]
     pub catalogs: Vec<PluginCatalog>,
+    /// Release sources this plugin can return. Empty means unspecified.
+    #[serde(default)]
+    pub release_sources: Vec<ReleaseSource>,
     #[serde(default)]
     pub permissions: Vec<PluginPermission>,
     #[serde(default)]
@@ -267,6 +270,9 @@ impl PluginManifest {
         }
         if !self.catalogs.is_empty() && !self.resources.contains(&PluginResource::Catalog) {
             return Err(PluginManifestError::MissingCatalogResource);
+        }
+        if !self.release_sources.is_empty() && !self.resources.contains(&PluginResource::Releases) {
+            return Err(PluginManifestError::MissingReleasesResource);
         }
         let mut setting_keys = std::collections::HashSet::new();
         for setting in &self.settings {
@@ -333,6 +339,8 @@ pub struct PluginSummary {
     pub types: Vec<MediaType>,
     pub resources: Vec<PluginResource>,
     pub catalogs: Vec<PluginCatalog>,
+    #[serde(default)]
+    pub release_sources: Vec<ReleaseSource>,
     pub permissions: Vec<PluginPermission>,
     pub settings: Vec<PluginSetting>,
     pub enabled: bool,
@@ -350,6 +358,7 @@ impl PluginSummary {
             types: manifest.types.clone(),
             resources: manifest.resources.clone(),
             catalogs: manifest.catalogs.clone(),
+            release_sources: manifest.release_sources.clone(),
             permissions: manifest.permissions.clone(),
             settings: manifest.settings.clone(),
             enabled: true,
@@ -386,6 +395,8 @@ pub enum PluginManifestError {
     DuplicateCatalog(String),
     #[error("plugin declares catalogs but not the catalog resource")]
     MissingCatalogResource,
+    #[error("plugin declares release sources but not the releases resource")]
+    MissingReleasesResource,
     #[error("plugin setting key is missing or invalid")]
     InvalidSettingKey,
     #[error("plugin setting label is missing or too long")]
@@ -437,6 +448,7 @@ mod tests {
             types: vec![MediaType::Movie, MediaType::Book],
             resources: vec![PluginResource::Search, PluginResource::Releases],
             catalogs: Vec::new(),
+            release_sources: Vec::new(),
             permissions: vec![PluginPermission::Network],
             settings: Vec::new(),
         }
@@ -480,6 +492,16 @@ mod tests {
         manifest.catalogs[1].id = "books".into();
         manifest.catalogs[1].media_type = MediaType::Music;
         assert_eq!(manifest.validate(), Err(PluginManifestError::CatalogTypeNotDeclared));
+    }
+
+    #[test]
+    fn release_sources_require_the_releases_resource() {
+        let mut manifest = valid();
+        manifest.release_sources = vec![ReleaseSource::Torrent];
+        assert!(manifest.validate().is_ok());
+
+        manifest.resources.retain(|resource| *resource != PluginResource::Releases);
+        assert_eq!(manifest.validate(), Err(PluginManifestError::MissingReleasesResource));
     }
 }
 

@@ -86,10 +86,7 @@ A repository is a list of plugin directories. Repositories can be local paths
 or HTTPS `index.json` files. HTTP is allowed only on localhost for development.
 
 ```json
-[
-  { "main": "plugins/anime" },
-  { "main": "plugins/books" }
-]
+[{ "main": "plugins/anime" }, { "main": "plugins/books" }]
 ```
 
 Each entry points to a directory containing `manifest.json` and the entry module
@@ -118,9 +115,8 @@ overwritten. Remote update/version pinning is future work.
   "main": "index.js",
   "types": ["movie", "series", "anime", "book", "music"],
   "resources": ["search", "catalog", "meta", "releases"],
-  "catalogs": [
-    { "id": "popular", "name": "Popular", "type": "movie" }
-  ],
+  "releaseSources": ["torrent"],
+  "catalogs": [{ "id": "popular", "name": "Popular", "type": "movie" }],
   "permissions": ["network"],
   "settings": [
     {
@@ -141,6 +137,9 @@ Manifest rules:
   `.mjs`.
 - Every catalog `type` must appear in `types`.
 - A manifest that declares catalogs must also declare the `catalog` resource.
+- `releaseSources` is optional. When present, the plugin must also declare the
+  `releases` resource, and every returned release must use a declared source.
+  An empty or missing list leaves the source unrestricted for older plugins.
 - `network` must be declared before the plugin can make HTTP requests.
 - Setting keys are unique; select defaults must match a declared option.
 
@@ -151,19 +150,19 @@ The entry module exports a default class:
 ```js
 export default class Plugin {
   async search(ctx, request) {
-    return { items: [], nextPage: null }
+    return { items: [], nextPage: null };
   }
 
   async catalog(ctx, request) {
-    return { items: [], nextPage: null }
+    return { items: [], nextPage: null };
   }
 
   async meta(ctx, request) {
-    return { item: null }
+    return { item: null };
   }
 
   async releases(ctx, request) {
-    return { releases: [] }
+    return { releases: [] };
   }
 }
 ```
@@ -256,6 +255,27 @@ Releases return:
 The host attaches `pluginId` to items and releases. Plugin item IDs are local to
 that plugin.
 
+### Torrent releases
+
+A torrent release is a normal catalog release with `"source": "torrent"` and a
+`magnet` link or an HTTP(S) `.torrent` URL. Twatch passes it to the existing
+preview dialog, so the plugin does not need to download or stream files itself.
+
+A plugin that returns torrent releases should declare the capability:
+
+```json
+"releaseSources": ["torrent"]
+```
+
+The host validates the declaration when releases are fetched. If a manifest
+declares a non-empty `releaseSources` list, a release with any other source is
+rejected. Torrent releases must have a `magnet` or `url`; HTTP releases must
+have a `url`. Manifests that omit `releaseSources` keep the old unrestricted
+behavior.
+
+Twatch does not bundle, proxy, or scrape an index. A plugin chooses its own
+source, and the user installs and enables that plugin explicitly.
+
 ### Context
 
 The plugin receives a small context object:
@@ -268,7 +288,7 @@ ctx = {
   fetchJson: async (url, options) => {},
   fetchText: async (url, options) => {},
   log: (...values) => {},
-}
+};
 ```
 
 `ctx.settings` contains the effective values for the plugin's declared
@@ -409,7 +429,32 @@ examples/plugins/demo/
 └── index.js
 ```
 
-Install it locally:
+Repositories are local directories or HTTPS `index.json` files. Each entry
+points to a plugin directory containing `manifest.json` and its entry module.
+See the plugin discovery and manifest sections above for the full layout.
+
+### Porting a torrent source
+
+A catalog plugin can add torrent releases without changing the host contract.
+The same plugin directory can implement `releases(ctx, request)`, return
+`CatalogRelease` values with `source: "torrent"`, and declare
+`"releaseSources": ["torrent"]` in its manifest.
+
+Extensions written for another host use a different, torrent-source-oriented
+API. To port one locally:
+
+- map its single-episode, batch, and movie lookups to one `releases` method;
+- derive titles and episode numbers from the catalog item, or re-fetch them
+  from the provider;
+- map each result to a `CatalogRelease` with a magnet or `.torrent` URL, size,
+  seeders, and quality.
+
+Unmodified multi-file extensions from other ecosystems, and `gh:` repository
+entries, are not supported. Use a local repository path or an HTTPS
+`index.json` with `manifest.json` plugin directories, and check the source
+project's license before copying code.
+
+Install the synthetic demo locally:
 
 ```bash
 mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/twatch/plugins"
@@ -430,6 +475,7 @@ repository code is fetched only when the user previews and installs it.
 - local plugin discovery
 - JavaScript runtime and host HTTP bridge
 - search/meta/releases API
+- declared release sources with torrent/HTTP validation
 - Catalog page and plugin settings
 - demo plugin and integration tests
 
@@ -456,7 +502,7 @@ repository code is fetched only when the user previews and installs it.
 - import remote book releases into the local library
 - chapter sidebar and reading progress
 - EPUB highlights and notes
-- PDF text highlights and notes
+- PDF text highlights and notes with hover previews
 - scrollable reading stages
 - nested chapter navigation that opens the current branch
 - a merged contents/notes pane that collapses into the reader card
