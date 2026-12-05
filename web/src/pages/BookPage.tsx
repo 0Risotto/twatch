@@ -579,7 +579,7 @@ export function BookPage() {
                 <div
                   role="group"
                   aria-label="Page navigation"
-                  className="pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-[var(--border-soft)] bg-[var(--bg)]/90 px-1 py-0.5 opacity-85 shadow-[var(--shadow-lg)] backdrop-blur-md transition-opacity hover:opacity-100 focus-within:opacity-100"
+                  className="pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-white/10 bg-[var(--bg)]/95 px-1 py-0.5 opacity-90 shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-opacity hover:opacity-100 focus-within:opacity-100"
                 >
                   <IconButton
                     label="Previous page"
