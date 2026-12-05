@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn'
 
 import { Button } from '@/components/ui/Button'
 
+import { HIGHLIGHT_COLORS } from './annotationColors'
 import { readerKeyAction } from './keyboard'
 import { nextScrollGesture, scrollElementBy, type ScrollGesture } from './scroll'
 import type {
@@ -29,8 +30,6 @@ interface EpubReaderProps {
   onProgress: (progress: ReaderProgress) => void
   onAddAnnotation: (annotation: Omit<ReaderAnnotation, 'id' | 'createdAt'>) => void
 }
-
-const HIGHLIGHT_COLORS = ['#f6d365', '#8bd3dd', '#f6a6c1', '#b8e986']
 
 function flattenToc(items: NavItem[], depth = 0): TocEntry[] {
   const result: TocEntry[] = []

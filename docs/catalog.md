@@ -456,7 +456,7 @@ repository code is fetched only when the user previews and installs it.
 - import remote book releases into the local library
 - chapter sidebar and reading progress
 - EPUB highlights and notes
-- PDF page notes
+- PDF text highlights and notes
 - scrollable reading stages
 - nested chapter navigation that opens the current branch
 - a merged contents/notes pane that collapses into the reader card
@@ -464,8 +464,8 @@ repository code is fetched only when the user previews and installs it.
 - progress as a full-width bottom line with no numeric percentage
 - focusable content with accelerated ArrowUp/ArrowDown or J/K scrolling
 - PageUp/PageDown, Space, or N/P page turns; Home/End jump to book boundaries
-- EPUB two-page mode and PDF text selection
-- future: PDF two-page mode, PDF text highlights, multi-book tabs, bookmarks
+- EPUB two-page mode, PDF text selection, and PDF text highlights
+- future: PDF two-page mode, multi-book tabs, bookmarks
 
 ### Phase 5: Rich metadata
 

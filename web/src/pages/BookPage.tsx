@@ -569,8 +569,10 @@ export function BookPage() {
                 ref={reader}
                 entry={entry}
                 initialLocator={state.progress.locator}
+                annotations={notes}
                 onToc={setToc}
                 onProgress={setProgress}
+                onAddAnnotation={addAnnotation}
               />
             )}
 

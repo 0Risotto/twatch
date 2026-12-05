@@ -5,6 +5,13 @@ export interface TocEntry {
   locator: string
 }
 
+export interface ReaderAnnotationRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface ReaderAnnotation {
   id: string
   kind: 'highlight' | 'note'
@@ -14,6 +21,8 @@ export interface ReaderAnnotation {
   text: string
   note: string
   createdAt: number
+  pdfPage?: number
+  pdfRects?: ReaderAnnotationRect[]
 }
 
 export interface ReaderProgress {

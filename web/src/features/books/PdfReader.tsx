@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
-import { Loader2 } from 'lucide-react'
+import { Copy, Highlighter, Loader2, StickyNote, X } from 'lucide-react'
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -12,16 +12,34 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import type { LibraryEntry } from '@/types/api'
 
+import { Button } from '@/components/ui/Button'
+
+import { HIGHLIGHT_COLORS } from './annotationColors'
 import { scrollElementBy } from './scroll'
-import type { ReaderHandle, ReaderProgress, TocEntry } from './types'
+import type {
+  ReaderAnnotation,
+  ReaderAnnotationRect,
+  ReaderHandle,
+  ReaderProgress,
+  TocEntry,
+} from './types'
 
 GlobalWorkerOptions.workerSrc = workerSrc
 
 interface PdfReaderProps {
   entry: LibraryEntry
   initialLocator?: string
+  annotations: ReaderAnnotation[]
   onToc: (toc: TocEntry[]) => void
   onProgress: (progress: ReaderProgress) => void
+  onAddAnnotation: (annotation: Omit<ReaderAnnotation, 'id' | 'createdAt'>) => void
+}
+
+interface PdfSelection {
+  page: number
+  text: string
+  locator: string
+  rects: ReaderAnnotationRect[]
 }
 
 function pageFromLocator(locator: string | undefined): number {
@@ -68,11 +86,12 @@ interface PdfPageProps {
   pdf: PDFDocumentProxy
   pageNumber: number
   width: number
+  annotations: ReaderAnnotation[]
   onVisible: (pageNumber: number, ratio: number) => void
   registerPage: (pageNumber: number, node: HTMLDivElement | null) => void
 }
 
-function PdfPage({ pdf, pageNumber, width, onVisible, registerPage }: PdfPageProps) {
+function PdfPage({ pdf, pageNumber, width, annotations, onVisible, registerPage }: PdfPageProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const textLayerRef = useRef<HTMLDivElement>(null)
@@ -175,6 +194,24 @@ function PdfPage({ pdf, pageNumber, width, onVisible, registerPage }: PdfPagePro
       {visible ? (
         <>
           <canvas ref={canvasRef} className="block max-w-full" />
+          <div className="pointer-events-none absolute inset-0 z-0">
+            {annotations.flatMap(annotation => {
+              if (annotation.pdfPage !== pageNumber || !annotation.pdfRects?.length) return []
+              return annotation.pdfRects.map((rect, index) => (
+                <span
+                  key={`${annotation.id}-${index}`}
+                  className="absolute rounded-[1px] opacity-40"
+                  style={{
+                    left: `${rect.x * 100}%`,
+                    top: `${rect.y * 100}%`,
+                    width: `${rect.width * 100}%`,
+                    height: `${rect.height * 100}%`,
+                    backgroundColor: annotation.color,
+                  }}
+                />
+              ))
+            })}
+          </div>
           <div ref={textLayerRef} className="textLayer" />
         </>
       ) : (
@@ -192,7 +229,7 @@ function PdfPage({ pdf, pageNumber, width, onVisible, registerPage }: PdfPagePro
 }
 
 export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfReader(
-  { entry, initialLocator, onToc, onProgress },
+  { entry, initialLocator, annotations, onToc, onProgress, onAddAnnotation },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -206,6 +243,105 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   const [currentPage, setCurrentPage] = useState(() => pageFromLocator(initialLocator))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selection, setSelection] = useState<PdfSelection | null>(null)
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [noteText, setNoteText] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const captureSelection = useCallback(() => {
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      setSelection(null)
+      return
+    }
+    const range = selection.getRangeAt(0)
+    const start =
+      range.startContainer instanceof HTMLElement
+        ? range.startContainer
+        : range.startContainer.parentElement
+    const pageElement = start?.closest<HTMLElement>('[data-pdf-page]')
+    if (
+      !pageElement ||
+      !start?.closest('.textLayer') ||
+      pageElement.dataset.pdfPage === undefined
+    ) {
+      return
+    }
+    const page = Number(pageElement.dataset.pdfPage)
+    const pageRect = pageElement.getBoundingClientRect()
+    if (!pageRect.width || !pageRect.height) return
+    const rects = Array.from(range.getClientRects()).flatMap(rect => {
+      const left = Math.max(rect.left, pageRect.left)
+      const right = Math.min(rect.right, pageRect.right)
+      const top = Math.max(rect.top, pageRect.top)
+      const bottom = Math.min(rect.bottom, pageRect.bottom)
+      if (right - left < 1 || bottom - top < 1) return []
+      return [
+        {
+          x: (left - pageRect.left) / pageRect.width,
+          y: (top - pageRect.top) / pageRect.height,
+          width: (right - left) / pageRect.width,
+          height: (bottom - top) / pageRect.height,
+        },
+      ]
+    })
+    const text = selection.toString().trim()
+    if (rects.length === 0 || !text) {
+      setSelection(null)
+      return
+    }
+    setSelection({ page, text, locator: `page:${page}`, rects })
+  }, [])
+
+  useEffect(() => {
+    let timer: number | null = null
+    const onSelectionChange = () => {
+      if (window.getSelection()?.isCollapsed) return
+      if (timer) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        captureSelection()
+        timer = null
+      }, 120)
+    }
+    window.document.addEventListener('selectionchange', onSelectionChange)
+    return () => {
+      window.document.removeEventListener('selectionchange', onSelectionChange)
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [captureSelection])
+
+  const clearSelection = () => {
+    window.getSelection()?.removeAllRanges()
+    setSelection(null)
+    setNoteOpen(false)
+    setNoteText('')
+  }
+
+  const saveSelection = (kind: 'highlight' | 'note', color: string, note = '') => {
+    if (!selection) return
+    onAddAnnotation({
+      kind,
+      color,
+      locator: selection.locator,
+      chapter: `Page ${selection.page}`,
+      text: selection.text,
+      note,
+      pdfPage: selection.page,
+      pdfRects: selection.rects,
+    })
+    clearSelection()
+  }
+
+  const copySelection = async () => {
+    if (!selection) return
+    try {
+      await navigator.clipboard.writeText(selection.text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
+  }
 
   const registerPage = useCallback((pageNumber: number, node: HTMLDivElement | null) => {
     if (node) pageRefs.current.set(pageNumber, node)
@@ -323,7 +459,12 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
 
   return (
     <div className="panel relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--surface-2)]">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 pb-16">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto p-3 pb-16"
+        onMouseUp={captureSelection}
+        onKeyUp={captureSelection}
+      >
         <div
           ref={contentRef}
           className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-4"
@@ -335,6 +476,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
                   pdf={document}
                   pageNumber={index + 1}
                   width={width}
+                  annotations={annotations}
                   onVisible={onVisible}
                   registerPage={registerPage}
                 />
@@ -355,6 +497,83 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
           </div>
         )}
       </div>
+
+      {selection && (
+        <div className="absolute bottom-16 left-1/2 z-30 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                <Highlighter className="size-3 text-[var(--accent)]" />
+                Selected text · Page {selection.page}
+              </p>
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
+                {selection.text}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss PDF selection"
+              className="text-[var(--faint)] hover:text-[var(--fg)]"
+              onClick={clearSelection}
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+          {noteOpen ? (
+            <div className="mt-2 space-y-2">
+              <textarea
+                value={noteText}
+                onChange={event => setNoteText(event.target.value)}
+                placeholder="Write a note…"
+                rows={3}
+                autoFocus
+                className="input min-h-[72px] resize-y py-2 text-xs"
+              />
+              <div className="flex justify-end gap-1.5">
+                <Button variant="ghost" size="sm" onClick={() => setNoteOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!noteText.trim()}
+                  onClick={() => saveSelection('note', HIGHLIGHT_COLORS[0], noteText.trim())}
+                >
+                  Save note
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {HIGHLIGHT_COLORS.map(color => (
+                <button
+                  key={color}
+                  type="button"
+                  aria-label={`Highlight ${color}`}
+                  className="size-6 rounded-full border border-black/10 transition-transform hover:scale-110"
+                  style={{ background: color }}
+                  onClick={() => saveSelection('highlight', color)}
+                />
+              ))}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setNoteOpen(true)
+                  setNoteText('')
+                }}
+              >
+                <StickyNote className="size-3.5" />
+                Add note
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => void copySelection()}>
+                <Copy className="size-3.5" />
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 })
