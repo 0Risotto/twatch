@@ -10,7 +10,6 @@ import {
   Columns2,
   ExternalLink,
   Highlighter,
-  Keyboard,
   ListTree,
   Minus,
   PanelLeftClose,
@@ -18,7 +17,6 @@ import {
   Plus,
   StickyNote,
   Trash2,
-  X,
 } from 'lucide-react'
 
 import { api } from '@/lib/api'
@@ -36,14 +34,6 @@ import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/ty
 import { useReaderState } from '@/features/books/useReaderState'
 
 type SidebarTab = 'contents' | 'notes'
-
-function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[var(--fg)]">
-      {children}
-    </kbd>
-  )
-}
 
 function formatOf(name: string): string {
   const extension = name.split('.').pop()?.toUpperCase()
@@ -104,7 +94,6 @@ export function BookPage() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [tab, setTab] = useState<SidebarTab>('contents')
   const [pageNote, setPageNote] = useState('')
-  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const heldScroll = useRef<ScrollGesture | null>(null)
 
@@ -376,14 +365,6 @@ export function BookPage() {
               >
                 <PanelLeftOpen className="size-3.5" />
               </IconButton>
-              <IconButton
-                label="Keyboard shortcuts"
-                title="Keyboard shortcuts"
-                size="sm"
-                onClick={() => setShortcutsOpen(true)}
-              >
-                <Keyboard className="size-3.5" />
-              </IconButton>
             </div>
           )}
           <aside
@@ -519,21 +500,6 @@ export function BookPage() {
                   </div>
                 )}
               </div>
-              <div className="border-t border-[var(--border-soft)] px-2 py-1.5">
-                <button
-                  type="button"
-                  aria-label="Keyboard shortcuts"
-                  onClick={() => setShortcutsOpen(true)}
-                  className="flex w-full items-center gap-1.5 rounded-[3px] px-1 py-1 text-left text-[9px] text-[var(--faint)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--muted)]"
-                >
-                  <Keyboard className="size-3 text-[var(--accent)]" />
-                  <span className="min-w-0 truncate">
-                    <span className="font-mono text-[var(--muted)]">↑↓</span> scroll ·{' '}
-                    <span className="font-mono text-[var(--muted)]">PgUp/PgDn</span> pages
-                  </span>
-                  <span className="ml-auto shrink-0 uppercase tracking-[0.08em]">Keys</span>
-                </button>
-              </div>
             </div>
           </aside>
 
@@ -548,7 +514,6 @@ export function BookPage() {
               ) {
                 return
               }
-              setShortcutsOpen(false)
               event.currentTarget.focus({ preventScroll: true })
             }}
             className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] [&>.panel]:rounded-none [&>.panel]:border-0 [&>.panel]:shadow-none"
@@ -614,7 +579,7 @@ export function BookPage() {
                 <div
                   role="group"
                   aria-label="Page navigation"
-                  className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/70 px-1 py-0.5 opacity-70 shadow-[var(--shadow-lg)] backdrop-blur-md transition-opacity hover:opacity-100 focus-within:opacity-100"
+                  className="pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-[var(--border-soft)] bg-[var(--bg)]/90 px-1 py-0.5 opacity-85 shadow-[var(--shadow-lg)] backdrop-blur-md transition-opacity hover:opacity-100 focus-within:opacity-100"
                 >
                   <IconButton
                     label="Previous page"
@@ -657,62 +622,6 @@ export function BookPage() {
               style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }}
             />
           </div>
-
-          {shortcutsOpen && (
-            <div
-              role="dialog"
-              aria-label="Reader keyboard shortcuts"
-              className="absolute right-2 top-2 z-40 w-[min(340px,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
-                    Reader keyboard
-                  </p>
-                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--faint)]">
-                    Tab into the book or click the page to put keys in context.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close keyboard shortcuts"
-                  className="text-[var(--faint)] hover:text-[var(--fg)]"
-                  onClick={() => setShortcutsOpen(false)}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-              <ul className="mt-3 space-y-1.5 text-[11px] text-[var(--muted)]">
-                <li className="flex items-center justify-between gap-3">
-                  <span>Scroll</span>
-                  <span className="flex items-center gap-1">
-                    <Kbd>↑</Kbd>
-                    <Kbd>↓</Kbd>
-                    <span className="px-0.5 text-[var(--faint)]">or</span>
-                    <Kbd>J</Kbd>
-                    <Kbd>K</Kbd>
-                  </span>
-                </li>
-                <li className="flex items-center justify-between gap-3">
-                  <span>Page / chapter</span>
-                  <span className="flex items-center gap-1">
-                    <Kbd>PgUp</Kbd>
-                    <Kbd>PgDn</Kbd>
-                    <span className="px-0.5 text-[var(--faint)]">or</span>
-                    <Kbd>N</Kbd>
-                    <Kbd>P</Kbd>
-                  </span>
-                </li>
-                <li className="flex items-center justify-between gap-3">
-                  <span>Jump</span>
-                  <span className="flex items-center gap-1">
-                    <Kbd>Home</Kbd>
-                    <Kbd>End</Kbd>
-                  </span>
-                </li>
-              </ul>
-            </div>
-          )}
         </div>
       )}
     </div>

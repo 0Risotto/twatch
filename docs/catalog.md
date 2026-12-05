@@ -460,12 +460,10 @@ repository code is fetched only when the user previews and installs it.
 - scrollable reading stages
 - nested chapter navigation that opens the current branch
 - a merged contents/notes pane that collapses into the reader card
-- an in-card keyboard shortcut panel and key legend
 - translucent page navigation at the bottom center of the reading card
 - progress as a full-width bottom line with no numeric percentage
 - focusable content with accelerated ArrowUp/ArrowDown or J/K scrolling
 - PageUp/PageDown, Space, or N/P page turns; Home/End jump to book boundaries
-- an in-reader keyboard shortcut panel
 - EPUB two-page mode and PDF text selection
 - future: PDF two-page mode, PDF text highlights, multi-book tabs, bookmarks
 
