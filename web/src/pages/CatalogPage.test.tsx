@@ -202,6 +202,43 @@ describe('CatalogPage', () => {
     expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
   })
 
+  it('filters idle catalog rows by the selected media type', async () => {
+    const bookItem: CatalogItem = {
+      ...item,
+      id: 'demo-book',
+      type: 'book',
+      title: 'Demo Book',
+    }
+    vi.mocked(api.plugins).mockResolvedValue([
+      {
+        ...plugin,
+        catalogs: [
+          { id: 'movies', name: 'Movies', type: 'movie' },
+          { id: 'books', name: 'Books', type: 'book' },
+        ],
+      },
+    ])
+    vi.mocked(api.catalogRows).mockResolvedValue([
+      { pluginId: 'demo.catalog', id: 'movies', name: 'Movies', type: 'movie' },
+      { pluginId: 'demo.catalog', id: 'books', name: 'Books', type: 'book' },
+    ])
+    vi.mocked(api.catalogRow).mockImplementation(async (_pluginId, catalogId) => ({
+      items: catalogId === 'books' ? [bookItem] : [item],
+      nextPage: null,
+    }))
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Movies' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Books' }))
+
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Movies' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Demo Book')).toBeInTheDocument()
+  })
+
   it('imports a PDF book release and opens the reader', async () => {
     const bookItem: CatalogItem = {
       ...item,

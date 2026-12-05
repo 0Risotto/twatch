@@ -182,7 +182,8 @@ impl PluginRegistry {
             return CatalogSearchResponse::default();
         }
         let plugins = self.plugins_for(PluginResource::Search, &types);
-        let request = CatalogSearchRequest { query, types, page, limit: CATALOG_PAGE_LIMIT };
+        let request =
+            CatalogSearchRequest { query, types: types.clone(), page, limit: CATALOG_PAGE_LIMIT };
         let Ok(request_json) = request_json(&request) else {
             return CatalogSearchResponse::default();
         };
@@ -214,7 +215,7 @@ impl PluginRegistry {
             .collect()
             .await;
 
-        aggregate_pages(results)
+        aggregate_pages(results, &types)
     }
 
     /// Fetch one manifest-declared catalog row.
@@ -439,13 +440,19 @@ fn validate_release(manifest: &PluginManifest, release: &CatalogRelease) -> Resu
     Ok(())
 }
 
-fn aggregate_pages(results: Vec<(String, Result<CatalogItemPage>)>) -> CatalogSearchResponse {
+fn aggregate_pages(
+    results: Vec<(String, Result<CatalogItemPage>)>,
+    types: &[MediaType],
+) -> CatalogSearchResponse {
     let mut response = CatalogSearchResponse::default();
     let mut seen = BTreeSet::new();
     for (plugin_id, result) in results {
         match result {
             Ok(page) => {
                 for mut item in page.items {
+                    if !types.is_empty() && !types.contains(&item.media_type) {
+                        continue;
+                    }
                     let key = dedup_key(&item);
                     if seen.insert(key) {
                         item.plugin_id = plugin_id.clone();
@@ -616,5 +623,42 @@ mod tests {
             vec![MediaType::Movie, MediaType::Anime]
         );
         assert!(parse_types(Some("movie,nope")).is_err());
+    }
+
+    #[test]
+    fn filters_search_results_by_requested_type() {
+        fn item(id: &str, media_type: MediaType) -> CatalogItem {
+            CatalogItem {
+                id: id.into(),
+                plugin_id: String::new(),
+                media_type,
+                title: id.into(),
+                original_title: None,
+                year: None,
+                description: None,
+                genres: Vec::new(),
+                external_ids: BTreeMap::new(),
+                artwork: Default::default(),
+                episodes: Vec::new(),
+                tracks: Vec::new(),
+                authors: Vec::new(),
+                artists: Vec::new(),
+                album: None,
+                isbn: None,
+                metadata: BTreeMap::new(),
+            }
+        }
+
+        let results = vec![(
+            "plugin".to_string(),
+            Ok(CatalogItemPage {
+                items: vec![item("anime", MediaType::Anime), item("book", MediaType::Book)],
+                next_page: None,
+            }),
+        )];
+        let response = aggregate_pages(results, &[MediaType::Book]);
+        assert_eq!(response.items.len(), 1);
+        assert_eq!(response.items[0].media_type, MediaType::Book);
+        assert_eq!(response.items[0].plugin_id, "plugin");
     }
 }

@@ -238,6 +238,10 @@ export function CatalogPage() {
   const items = search.data?.items ?? []
   const activeItem = detail.data ?? selected
   const pluginFailures = search.data?.failures ?? []
+  const idleRows = useMemo(
+    () => (type === 'all' ? rows.data : rows.data?.filter(row => row.type === type)),
+    [rows.data, type],
+  )
 
   const openItem = (item: CatalogItem) => {
     setSelected(item)
@@ -348,7 +352,7 @@ export function CatalogPage() {
       )}
 
       {!canSearch &&
-        (local.data?.length || rows.data?.length ? (
+        (local.data?.length || idleRows?.length ? (
           <div className="space-y-6">
             {local.data?.length ? (
               <section>
@@ -374,7 +378,7 @@ export function CatalogPage() {
                 </div>
               </section>
             ) : null}
-            {rows.data?.map(row => (
+            {idleRows?.map(row => (
               <CatalogShelf
                 key={`${row.pluginId}:${row.id}`}
                 row={row}
@@ -386,8 +390,12 @@ export function CatalogPage() {
         ) : (
           <EmptyState
             icon={<Search className="size-6" />}
-            title="Search the catalog"
-            description="Type at least two characters. Results are merged across enabled plugins and the local library."
+            title={type === 'all' ? 'Search the catalog' : 'No shelves for this type'}
+            description={
+              type === 'all'
+                ? 'Type at least two characters. Results are merged across enabled plugins and the local library.'
+                : `No installed source exposes a ${typeLabel(type).toLowerCase()} shelf. Search above to look across plugins.`
+            }
           />
         ))}
 
