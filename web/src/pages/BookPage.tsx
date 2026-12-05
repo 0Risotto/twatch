@@ -180,7 +180,6 @@ export function BookPage() {
     const onKeyUp = (event: KeyboardEvent) => {
       if (!heldScroll.current) return
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-      reader.current?.settleScroll(heldScroll.current.direction)
       heldScroll.current = null
     }
     window.addEventListener('keydown', onKeyDown, true)

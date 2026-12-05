@@ -1,5 +1,3 @@
-const settleTimers = new WeakMap<Element, number>()
-
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }
@@ -58,23 +56,4 @@ export function scrollElementBy(node: Element | null, delta: number): void {
     top: clamp(node.scrollTop + delta, 0, Math.max(0, max)),
     behavior: prefersReducedMotion() ? 'auto' : 'smooth',
   })
-}
-
-/** A tiny overshoot and settle, used when a held scroll key is released. */
-export function settleElementScroll(node: Element | null, direction: 'up' | 'down'): void {
-  if (!node || prefersReducedMotion()) return
-  if (!(node instanceof HTMLElement) && !(node instanceof SVGElement)) return
-  const max = Math.max(0, node.scrollHeight - node.clientHeight)
-  const current = node.scrollTop
-  const overshoot = direction === 'down' ? 10 : -10
-  const settle = direction === 'down' ? -3 : 3
-  const previous = settleTimers.get(node)
-  if (previous) window.clearTimeout(previous)
-
-  node.scrollTo({ top: clamp(current + overshoot, 0, max), behavior: 'smooth' })
-  const timer = window.setTimeout(() => {
-    node.scrollTo({ top: clamp(current + settle, 0, max), behavior: 'smooth' })
-    settleTimers.delete(node)
-  }, 85)
-  settleTimers.set(node, timer)
 }

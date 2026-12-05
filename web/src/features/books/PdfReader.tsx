@@ -12,7 +12,7 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import type { LibraryEntry } from '@/types/api'
 
-import { scrollElementBy, settleElementScroll } from './scroll'
+import { scrollElementBy } from './scroll'
 import type { ReaderHandle, ReaderProgress, TocEntry } from './types'
 
 GlobalWorkerOptions.workerSrc = workerSrc
@@ -226,8 +226,6 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   }, [])
 
   const scrollBy = (delta: number) => scrollElementBy(scrollRef.current, delta)
-  const settleScroll = (direction: 'up' | 'down') =>
-    settleElementScroll(scrollRef.current, direction)
 
   useImperativeHandle(ref, () => ({
     goTo(locator) {
@@ -240,7 +238,6 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       scrollToPage(currentPage - 1)
     },
     scrollBy,
-    settleScroll,
   }))
 
   useEffect(() => {

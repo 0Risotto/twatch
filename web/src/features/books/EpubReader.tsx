@@ -10,12 +10,7 @@ import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
 
 import { readerKeyAction } from './keyboard'
-import {
-  nextScrollGesture,
-  scrollElementBy,
-  type ScrollGesture,
-  settleElementScroll,
-} from './scroll'
+import { nextScrollGesture, scrollElementBy, type ScrollGesture } from './scroll'
 import type {
   ReaderAnnotation,
   ReaderHandle,
@@ -77,8 +72,6 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const [copied, setCopied] = useState(false)
 
   const scrollBy = (delta: number) => scrollElementBy(viewerRef.current, delta)
-  const settleScroll = (direction: 'up' | 'down') =>
-    settleElementScroll(viewerRef.current, direction)
 
   useImperativeHandle(ref, () => ({
     goTo(locator) {
@@ -91,7 +84,6 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
       void renditionRef.current?.prev()
     },
     scrollBy,
-    settleScroll,
   }))
 
   useEffect(() => {
@@ -160,7 +152,6 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
         })
         document.addEventListener('keyup', (event: KeyboardEvent) => {
           if (!heldScroll || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
-          settleElementScroll(viewerRef.current, heldScroll.direction)
           heldScroll = null
         })
       })

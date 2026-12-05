@@ -39,5 +39,4 @@ export interface ReaderHandle {
   next: () => void
   prev: () => void
   scrollBy: (delta: number) => void
-  settleScroll: (direction: 'up' | 'down') => void
 }
