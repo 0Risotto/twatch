@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-core"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3062,7 +3062,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-engine"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-server"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "twatchd"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "fs2",

@@ -11,7 +11,7 @@
   go,
 }:
 let
-  version = "0.2.7";
+  version = "0.3.0";
 
   sourceFilter =
     path: type:
@@ -36,7 +36,7 @@ let
       src = ../web;
       filter = sourceFilter;
     };
-    npmDepsHash = "sha256-1Ag1EesHCOTkUUFtZPExBpkAH6TdikwlgbUWqIiWsZc=";
+    npmDepsHash = "sha256-UOkxMp1uM5Rp9Ch//Bv1Hxr84fJzBXlmzF9G1L7yPSI=";
     installPhase = ''
       runHook preInstall
       mkdir -p $out
