@@ -43,6 +43,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/downloads", get(routes::downloads))
         .route("/api/downloads/{id}/pause", post(routes::pause_download))
         .route("/api/downloads/{id}/resume", post(routes::resume_download))
+        .route("/api/downloads/{id}/heartbeat", post(routes::heartbeat_download))
         .route("/api/downloads/{id}", delete(routes::remove_download))
         .route("/api/library", get(routes::library))
         .route("/api/library/rescan", post(routes::rescan_library))

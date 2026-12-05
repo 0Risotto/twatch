@@ -97,6 +97,7 @@ export const api = {
   downloads: () => request<DownloadSnapshot[]>('/api/downloads'),
   pauseDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/pause`),
   resumeDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/resume`),
+  heartbeatDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/heartbeat`),
   removeDownload: (id: number) => del<{ ok: boolean }>(`/api/downloads/${id}`),
 
   library: () => request<LibraryEntry[]>('/api/library'),

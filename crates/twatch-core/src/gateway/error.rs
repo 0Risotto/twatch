@@ -18,6 +18,8 @@ pub enum GatewayError {
     FileNotFound,
     #[error("Download not found")]
     DownloadNotFound,
+    #[error("Download is not a stream")]
+    NotAStream,
     #[error("History entry not found")]
     HistoryNotFound,
     #[error("Stream is not ready yet")]

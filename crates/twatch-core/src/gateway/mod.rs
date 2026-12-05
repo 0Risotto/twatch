@@ -11,6 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,11 @@ impl TransferKind {
         matches!(self, Self::Stream)
     }
 }
+
+/// How long a stream stays selected after its last player heartbeat.  The
+/// player renews this every few seconds while the stream is open, so a closed
+/// or crashed tab falls back to the cache instead of downloading forever.
+const STREAM_LEASE_TTL: Duration = Duration::from_secs(90);
 
 /// Events the WebSocket layer forwards to connected clients.
 #[derive(Debug, Clone)]
@@ -213,10 +219,10 @@ struct DownloadEntry {
     speed_ema: f64,
     kind: TransferKind,
     state: DownloadState,
-    /// The stream the player most recently opened for this torrent.  Only one
-    /// stream per torrent is selected at a time so watching several episodes
-    /// does not silently queue the whole season.
-    active: bool,
+    /// Last player heartbeat for this stream.  Multiple streams from the same
+    /// torrent can hold live leases at once; stale leases let their files leave
+    /// the shared selection without affecting other players.
+    stream_lease: Option<Instant>,
     stream_path: Option<String>,
     subtitles: Vec<SubtitleTrack>,
     error: Option<String>,
@@ -301,18 +307,37 @@ impl DownloadEntry {
         } else {
             DownloadState::Downloading
         };
+        self.stream_lease = self.kind.is_streaming().then(Instant::now);
+    }
+
+    fn touch_stream(&mut self) -> bool {
+        if !self.kind.is_streaming() {
+            return false;
+        }
+        self.stream_lease = Some(Instant::now());
+        true
+    }
+
+    fn stream_lease_live(&self, now: Instant) -> bool {
+        self.kind.is_streaming()
+            && !matches!(self.state, DownloadState::Paused | DownloadState::Failed)
+            && self
+                .stream_lease
+                .is_some_and(|lease| now.saturating_duration_since(lease) < STREAM_LEASE_TTL)
     }
 
     fn mark_paused(&mut self) {
         self.state = DownloadState::Paused;
         self.speed = 0;
         self.speed_ema = 0.0;
+        self.stream_lease = None;
     }
 
     fn mark_completed(&mut self) {
         self.state = DownloadState::Completed;
         self.speed = 0;
         self.speed_ema = 0.0;
+        self.stream_lease = None;
     }
 
     fn mark_failed(&mut self, message: String) {
@@ -320,6 +345,7 @@ impl DownloadEntry {
         self.error = Some(message);
         self.speed = 0;
         self.speed_ema = 0.0;
+        self.stream_lease = None;
     }
 
     fn persisted(&self) -> PersistedDownload {
@@ -507,10 +533,10 @@ fn apply_stats(entry: &mut DownloadEntry, stats: &TorrentStats) {
 
 /// Files that should stay selected in the engine for one shared torrent handle.
 ///
-/// Batch downloads all contribute their file sets.  Streams are mutually
-/// exclusive per torrent: only the stream the player most recently opened is
-/// selected.  Paused transfers are excluded so pausing one transfer does not
-/// keep pulling data for it while another transfer shares the handle.
+/// Every active batch download contributes its file set.  Every stream with a
+/// live player lease contributes its primary file and subtitle sidecars.  A
+/// stream that was closed or crashed expires after [`STREAM_LEASE_TTL`], so
+/// switching episodes does not download a whole season forever.
 fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usize> {
     let mut files = std::collections::BTreeSet::new();
     for entry in downloads.iter().filter(|entry| {
@@ -521,16 +547,10 @@ fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usiz
         files.extend(entry.file_indices.iter().copied());
     }
 
-    let stream = downloads
+    let now = Instant::now();
+    for stream in downloads
         .iter()
-        .filter(|entry| {
-            entry.torrent_id == Some(torrent_id)
-                && entry.kind.is_streaming()
-                && entry.state != DownloadState::Failed
-        })
-        .max_by_key(|entry| (entry.active, entry.id.raw()));
-    if let Some(stream) = stream
-        && stream.state != DownloadState::Paused
+        .filter(|entry| entry.torrent_id == Some(torrent_id) && entry.stream_lease_live(now))
     {
         files.insert(stream.file_index);
         files.extend(stream.subtitles.iter().map(|track| track.index));
@@ -555,31 +575,6 @@ fn same_batch_selection(entry: &DownloadEntry, selected: &[usize]) -> bool {
     indices.sort_unstable();
     indices.dedup();
     indices == selected
-}
-
-/// Keep exactly one stream per shared torrent active.  When the active stream
-/// is removed, fall back to the most recently created remaining stream.
-fn activate_fallback_stream(downloads: &mut [DownloadEntry], torrent_id: TorrentId) {
-    let has_active = downloads.iter().any(|entry| {
-        entry.torrent_id == Some(torrent_id)
-            && entry.kind.is_streaming()
-            && entry.state != DownloadState::Failed
-            && entry.active
-    });
-    if has_active {
-        return;
-    }
-    if let Some(fallback) = downloads
-        .iter_mut()
-        .filter(|entry| {
-            entry.torrent_id == Some(torrent_id)
-                && entry.kind.is_streaming()
-                && entry.state != DownloadState::Failed
-        })
-        .max_by_key(|entry| (entry.state != DownloadState::Paused, entry.id.raw()))
-    {
-        fallback.active = true;
-    }
 }
 
 fn is_subtitle_file(name: &str) -> bool {
@@ -640,5 +635,73 @@ mod subtitle_tests {
         assert!(!is_subtitle_file("movie.mkv"));
         let subtitles = collect_subtitles(&files);
         assert_eq!(subtitles.iter().map(|track| track.index).collect::<Vec<_>>(), vec![1, 2, 4]);
+    }
+}
+
+#[cfg(test)]
+mod lease_tests {
+    use super::{
+        DownloadEntry, DownloadId, DownloadState, STREAM_LEASE_TTL, TorrentId, TransferKind,
+        desired_files,
+    };
+    use std::time::Instant;
+
+    fn entry(
+        id: u64,
+        kind: TransferKind,
+        state: DownloadState,
+        file_index: usize,
+        file_indices: Vec<usize>,
+        stream_lease: Option<Instant>,
+    ) -> DownloadEntry {
+        DownloadEntry {
+            id: DownloadId::new(id),
+            torrent_id: Some(TorrentId::new(7)),
+            torrent_name: "Shared".into(),
+            label: format!("file-{file_index}"),
+            file_names: vec![format!("file-{file_index}.mkv")],
+            url: "magnet:test".into(),
+            progress: 0.0,
+            speed: 0,
+            upload_speed: 0,
+            peers: 0,
+            total_size: 10,
+            downloaded: 0,
+            speed_ema: 0.0,
+            kind,
+            state,
+            stream_lease,
+            stream_path: None,
+            subtitles: Vec::new(),
+            error: None,
+            file_index,
+            file_indices,
+            output_subfolder: None,
+            queue: Vec::new(),
+            resume_position: None,
+        }
+    }
+
+    #[test]
+    fn unions_all_live_streams_and_batches() {
+        let now = Instant::now();
+        let downloads = vec![
+            entry(1, TransferKind::Stream, DownloadState::Streaming, 0, Vec::new(), Some(now)),
+            entry(2, TransferKind::Stream, DownloadState::Streaming, 1, Vec::new(), Some(now)),
+            entry(3, TransferKind::Download, DownloadState::Downloading, 0, vec![0, 2], None),
+        ];
+        assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn expired_or_paused_streams_leave_the_selection() {
+        let now = Instant::now();
+        let stale = now - STREAM_LEASE_TTL;
+        let downloads = vec![
+            entry(1, TransferKind::Stream, DownloadState::Streaming, 0, Vec::new(), Some(stale)),
+            entry(2, TransferKind::Stream, DownloadState::Streaming, 1, Vec::new(), Some(now)),
+            entry(3, TransferKind::Stream, DownloadState::Paused, 2, Vec::new(), Some(now)),
+        ];
+        assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![1]);
     }
 }

@@ -15,8 +15,8 @@ impl Gateway {
         };
         // Opening the same file again should reuse the live stream instead of
         // creating a second download, a second torrent handle, and a second
-        // ffmpeg transcode for the same media.  Re-selecting the file also
-        // makes it the active stream if a newer episode took the selection.
+        // ffmpeg transcode for the same media.  Renewing the lease also
+        // re-selects the file after another episode took the shared selection.
         let reused = {
             let mut downloads = self.downloads.write().unwrap_or_else(|error| error.into_inner());
             if let Some(index) = downloads.iter().position(|entry| {
@@ -26,19 +26,8 @@ impl Gateway {
                     && !matches!(entry.state, DownloadState::Failed)
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
             }) {
-                let (id, torrent_id) = (downloads[index].id, downloads[index].torrent_id);
-                downloads[index].active = true;
-                if let Some(torrent_id) = torrent_id {
-                    for entry in downloads.iter_mut() {
-                        if entry.id != id
-                            && entry.kind.is_streaming()
-                            && entry.torrent_id == Some(torrent_id)
-                        {
-                            entry.active = false;
-                        }
-                    }
-                }
-                Some((downloads[index].snapshot(), torrent_id))
+                downloads[index].touch_stream();
+                Some((downloads[index].snapshot(), downloads[index].torrent_id))
             } else {
                 None
             }
@@ -76,7 +65,7 @@ impl Gateway {
             speed_ema: 0.0,
             kind: TransferKind::Stream,
             state: DownloadState::Starting,
-            active: true,
+            stream_lease: Some(Instant::now()),
             stream_path: None,
             subtitles,
             error: None,
@@ -87,15 +76,7 @@ impl Gateway {
             resume_position,
         };
         let snapshot = entry.snapshot();
-        {
-            let mut downloads = self.downloads.write().unwrap_or_else(|error| error.into_inner());
-            for existing in downloads.iter_mut() {
-                if existing.kind.is_streaming() && same_torrent(&existing.url, &url) {
-                    existing.active = false;
-                }
-            }
-            downloads.push(entry);
-        }
+        self.downloads.write().unwrap_or_else(|error| error.into_inner()).push(entry);
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
 
@@ -216,7 +197,7 @@ impl Gateway {
             speed_ema: 0.0,
             kind: TransferKind::Download,
             state: DownloadState::Starting,
-            active: false,
+            stream_lease: None,
             stream_path: None,
             subtitles,
             error: None,

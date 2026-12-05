@@ -86,6 +86,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     [activeLibrary, download],
   )
 
+  // Renew the server-side stream lease while this browser has the stream open.
+  // The lease keeps the file selected even when other tabs stream other files
+  // from the same torrent; it expires automatically if the tab disappears.
+  useEffect(() => {
+    if (!download?.isStreaming) return
+    const id = download.id
+    let cancelled = false
+    const heartbeat = () => {
+      if (!cancelled) void api.heartbeatDownload(id).catch(() => {})
+    }
+    heartbeat()
+    const interval = window.setInterval(heartbeat, 25_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [download?.id, download?.isStreaming])
+
   const { externalSubtitle, setExternalSubtitle } = useExternalSubtitle(track, addToast)
 
   const cover = useCover(

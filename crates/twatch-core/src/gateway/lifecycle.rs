@@ -1,6 +1,26 @@
 use super::*;
 
 impl Gateway {
+    /// Renew the player lease for a stream.  The file stays in the shared
+    /// torrent selection while at least one player is still heartbeating it.
+    pub fn heartbeat_download(&self, id: DownloadId) -> GatewayResult<()> {
+        let torrent_id = {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            let entry = downloads
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or(GatewayError::DownloadNotFound)?;
+            if !entry.touch_stream() {
+                return Err(GatewayError::NotAStream);
+            }
+            entry.torrent_id
+        };
+        if let Some(torrent_id) = torrent_id {
+            self.spawn_selection_update(torrent_id);
+        }
+        Ok(())
+    }
+
     pub async fn pause_download(&self, id: DownloadId) -> GatewayResult<()> {
         let (torrent_id, files, pause_engine) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -13,13 +33,13 @@ impl Gateway {
             match entry.torrent_id {
                 Some(torrent_id) => {
                     let files = desired_files(&downloads, torrent_id);
+                    let now = Instant::now();
                     let has_pending = downloads.iter().any(|other| {
                         other.id != id
                             && ((other.torrent_id == Some(torrent_id)
-                                && matches!(
-                                    other.state,
-                                    DownloadState::Downloading | DownloadState::Streaming
-                                ))
+                                && (other.stream_lease_live(now)
+                                    || (!other.kind.is_streaming()
+                                        && other.state == DownloadState::Downloading)))
                                 || (other.torrent_id.is_none()
                                     && other.state == DownloadState::Starting
                                     && same_torrent(&other.url, &url)))
@@ -79,7 +99,6 @@ impl Gateway {
         if let Some(torrent_id) = torrent_id {
             let (files, needs_resume) = {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-                let mut stream_id = None;
                 if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                     entry.state = if kind.is_streaming() {
                         DownloadState::Streaming
@@ -87,18 +106,7 @@ impl Gateway {
                         DownloadState::Downloading
                     };
                     if kind.is_streaming() {
-                        entry.active = true;
-                        stream_id = Some(entry.id);
-                    }
-                }
-                if let Some(stream_id) = stream_id {
-                    for other in downloads.iter_mut() {
-                        if other.id != stream_id
-                            && other.kind.is_streaming()
-                            && other.torrent_id == Some(torrent_id)
-                        {
-                            other.active = false;
-                        }
+                        entry.stream_lease = Some(Instant::now());
                     }
                 }
                 let has_other = downloads.iter().any(|other| {
@@ -214,7 +222,6 @@ impl Gateway {
             let (has_references, files) = {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
                 downloads.retain(|entry| entry.id != id);
-                activate_fallback_stream(&mut downloads, torrent_id);
                 (
                     torrent_has_references(&downloads, torrent_id),
                     desired_files(&downloads, torrent_id),

@@ -45,6 +45,7 @@ impl From<GatewayError> for ApiError {
             GatewayError::NoSession
             | GatewayError::NoFilesSelected
             | GatewayError::NoMatchingFiles
+            | GatewayError::NotAStream
             | GatewayError::UnknownTheme(_)
             | GatewayError::InvalidFileNameLength
             | GatewayError::InvalidFileNameCharacters

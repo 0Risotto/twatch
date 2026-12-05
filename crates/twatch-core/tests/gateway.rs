@@ -429,7 +429,7 @@ async fn watch_file_reuses_stream_across_magnet_variants() {
 }
 
 #[tokio::test]
-async fn shared_torrent_keeps_batch_and_active_stream_selected() {
+async fn shared_torrent_keeps_multiple_streams_and_batch_selected() {
     let dir = temp_dir();
     let torrent = Arc::new(MockTorrent::new());
     let gateway = gateway_with_torrent(&dir, torrent.clone());
@@ -442,12 +442,12 @@ async fn shared_torrent_keeps_batch_and_active_stream_selected() {
     tokio::time::sleep(Duration::from_millis(20)).await;
     gateway.tick();
     tokio::time::sleep(Duration::from_millis(20)).await;
-    assert_eq!(*torrent.updated.lock().unwrap(), vec![vec![0], vec![1]]);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0, 1]));
 
-    // Reopening the first episode makes it the active stream again.
+    // Reopening the first episode renews its lease; both streams stay selected.
     gateway.watch_file(0).unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
-    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0, 1]));
 
     gateway.download_files(&[0, 1]).unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -522,11 +522,11 @@ async fn pausing_one_shared_download_keeps_other_selected() {
     assert_eq!(*torrent.pauses.lock().unwrap(), 0);
     assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
 
-    // Resuming the inactive stream makes it active without unpausing the live
-    // torrent (it was never globally paused).
+    // Resuming the first stream renews its lease without interfering with the
+    // second stream that is still open.
     gateway.resume_download(DownloadId::new(1)).await.unwrap();
     assert_eq!(*torrent.resumes.lock().unwrap(), 0);
-    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0, 1]));
 
     gateway.pause_download(DownloadId::new(2)).await.unwrap();
     assert_eq!(*torrent.pauses.lock().unwrap(), 0);
@@ -538,6 +538,22 @@ async fn pausing_one_shared_download_keeps_other_selected() {
     gateway.resume_download(DownloadId::new(2)).await.unwrap();
     assert_eq!(*torrent.resumes.lock().unwrap(), 1);
     assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
+}
+
+#[tokio::test]
+async fn heartbeat_only_applies_to_live_streams() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    gateway.download_files(&[0, 1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+
+    gateway.heartbeat_download(DownloadId::new(1)).unwrap();
+    assert!(gateway.heartbeat_download(DownloadId::new(2)).is_err());
+    assert!(gateway.heartbeat_download(DownloadId::new(99)).is_err());
 }
 
 #[tokio::test]

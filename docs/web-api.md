@@ -34,6 +34,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/downloads` | Active and recent downloads |
 | POST | `/api/downloads/{id}/pause` | Pause |
 | POST | `/api/downloads/{id}/resume` | Resume (or re-add a restored transfer) |
+| POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
 | DELETE | `/api/downloads/{id}` | Remove torrent from the engine |
 | GET | `/api/library` | Indexed local media from the cache and downloads roots |
 | POST | `/api/library/rescan` | Rebuild the local media index |
@@ -130,6 +131,18 @@ The SPA separately stores the active player download in
 stream as a paused miniplayer at the last persisted position. If the daemon
 restarted and the stream no longer exists, the key is cleared and the restored
 download card is shown instead.
+
+## Stream leases
+
+A stream file stays selected while at least one player is heartbeating it.
+`POST /api/downloads/{id}/heartbeat` renews the lease for 90 seconds. The player
+sends it every 25 seconds while a stream is open; closing a tab stops the
+heartbeat and its file drops out of the shared torrent selection after the TTL.
+
+Multiple streams from the same torrent can hold leases at once. Their files are
+combined with active batch selections in the torrent's `only_files` set, so two
+tabs can watch different episodes without deselecting each other. Paused or
+failed streams do not hold a lease.
 
 ## Playback progress
 

@@ -27,6 +27,14 @@ pub async fn resume_download(
     Ok(Json(OkResponse { ok: true }))
 }
 
+pub async fn heartbeat_download(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.heartbeat_download(DownloadId::new(id))?;
+    Ok(Json(OkResponse { ok: true }))
+}
+
 pub async fn remove_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,

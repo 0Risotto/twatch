@@ -21,9 +21,10 @@ use validation::{valid_file, valid_key};
 const START_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
-/// Keep the number of concurrent ffmpeg jobs bounded. The active player and
-/// the mini player only need one or two; older sessions are evicted first.
-const MAX_SESSIONS: usize = 2;
+/// Keep the number of concurrent ffmpeg jobs bounded.  Multi-stream playback
+/// can legitimately need several sessions from one torrent or across tabs;
+/// older idle sessions are still evicted first.
+const MAX_SESSIONS: usize = 4;
 
 struct Session {
     dir: PathBuf,

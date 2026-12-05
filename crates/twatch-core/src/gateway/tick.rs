@@ -3,6 +3,7 @@ use super::*;
 impl Gateway {
     /// Poll the engine.  Call this from a 250 ms ticker (daemon) or a test.
     pub fn tick(&self) {
+        self.expire_stream_leases();
         let ready_torrents = self.drain_internal();
         self.spawn_selection_updates(ready_torrents);
 
@@ -97,7 +98,6 @@ impl Gateway {
         let mut toasts: Vec<(ToastLevel, String)> = Vec::new();
         let mut orphaned = Vec::new();
         let mut selection_torrents = Vec::new();
-        let mut stream_ready = Vec::new();
         let mut paused_ready = Vec::new();
 
         for (id, torrent_id, stream_path) in ready {
@@ -115,11 +115,8 @@ impl Gateway {
             selection_torrents.push(torrent_id);
             if was_paused {
                 entry.state = DownloadState::Paused;
-                entry.active = false;
+                entry.stream_lease = None;
                 paused_ready.push((id, torrent_id, entry.url.clone()));
-            } else if entry.kind.is_streaming() {
-                entry.active = true;
-                stream_ready.push((id, torrent_id));
             }
             let is_streaming = entry.kind.is_streaming() && !was_paused;
             let file_names = entry.file_names.clone();
@@ -143,29 +140,18 @@ impl Gateway {
             dirty = true;
         }
 
-        if !stream_ready.is_empty() {
-            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-            for (id, torrent_id) in stream_ready {
-                for entry in downloads.iter_mut().filter(|entry| {
-                    entry.kind.is_streaming() && entry.torrent_id == Some(torrent_id)
-                }) {
-                    entry.active = entry.id == id;
-                }
-            }
-        }
-
         if !paused_ready.is_empty() {
             let mut pause_torrents = HashSet::new();
             {
                 let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
                 for (id, torrent_id, url) in paused_ready {
                     let has_pending = downloads.iter().any(|other| {
                         other.id != id
                             && ((other.torrent_id == Some(torrent_id)
-                                && matches!(
-                                    other.state,
-                                    DownloadState::Downloading | DownloadState::Streaming
-                                ))
+                                && (other.stream_lease_live(now)
+                                    || (!other.kind.is_streaming()
+                                        && other.state == DownloadState::Downloading)))
                                 || (other.torrent_id.is_none()
                                     && other.state == DownloadState::Starting
                                     && same_torrent(&other.url, &url)))
@@ -217,6 +203,30 @@ impl Gateway {
         }
 
         selection_torrents
+    }
+
+    /// Drop player leases that stopped heartbeating.  The torrent handle and
+    /// download entry stay around so the user can resume or remove them, but
+    /// their files leave the shared selection.
+    fn expire_stream_leases(&self) {
+        let now = Instant::now();
+        let mut torrents = Vec::new();
+        {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            for entry in downloads.iter_mut() {
+                if entry.kind.is_streaming()
+                    && entry.stream_lease.is_some_and(|lease| {
+                        now.saturating_duration_since(lease) >= STREAM_LEASE_TTL
+                    })
+                {
+                    entry.stream_lease = None;
+                    if let Some(torrent_id) = entry.torrent_id {
+                        torrents.push(torrent_id);
+                    }
+                }
+            }
+        }
+        self.spawn_selection_updates(torrents);
     }
 
     /// Recompute and apply the union of files each shared torrent should keep
