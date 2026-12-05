@@ -112,9 +112,19 @@ test('reads a local PDF in the app', async ({ page, isMobile }) => {
   await textRun.selectText()
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('')
   await expect(page.getByText(/Selected text · Page 1/)).toBeVisible()
-  await page.getByLabel('Highlight #f6d365').click()
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByPlaceholder('Write a note…').fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
   await page.getByRole('button', { name: /Notes/ }).click()
-  await expect(page.locator('#reader-contents')).toContainText('Hello PDF')
+  await expect(page.locator('#reader-contents')).toContainText('Remember this')
+  const highlight = page.locator('[data-pdf-page] span.absolute').first()
+  const highlightBox = await highlight.boundingBox()
+  expect(highlightBox).not.toBeNull()
+  await page.mouse.move(
+    highlightBox!.x + highlightBox!.width / 2,
+    highlightBox!.y + highlightBox!.height / 2,
+  )
+  await expect(page.getByRole('tooltip')).toContainText('Remember this')
   await page.mouse.move(600, 500)
   await expect(page.getByRole('group', { name: 'Page navigation' })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: 'Reading progress' })).toBeVisible()

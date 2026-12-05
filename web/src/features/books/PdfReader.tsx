@@ -89,9 +89,18 @@ interface PdfPageProps {
   annotations: ReaderAnnotation[]
   onVisible: (pageNumber: number, ratio: number) => void
   registerPage: (pageNumber: number, node: HTMLDivElement | null) => void
+  onHoverAnnotation: (annotation: ReaderAnnotation | null, point?: { x: number; y: number }) => void
 }
 
-function PdfPage({ pdf, pageNumber, width, annotations, onVisible, registerPage }: PdfPageProps) {
+function PdfPage({
+  pdf,
+  pageNumber,
+  width,
+  annotations,
+  onVisible,
+  registerPage,
+  onHoverAnnotation,
+}: PdfPageProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const textLayerRef = useRef<HTMLDivElement>(null)
@@ -190,6 +199,28 @@ function PdfPage({ pdf, pageNumber, width, annotations, onVisible, registerPage 
       ref={wrapperRef}
       data-pdf-page={pageNumber}
       className="relative shrink-0 bg-white shadow-[var(--shadow-md)]"
+      onPointerMove={event => {
+        if (!annotations.length) {
+          onHoverAnnotation(null)
+          return
+        }
+        const pageRect = event.currentTarget.getBoundingClientRect()
+        const x = (event.clientX - pageRect.left) / pageRect.width
+        const y = (event.clientY - pageRect.top) / pageRect.height
+        const hit = annotations.find(annotation =>
+          annotation.pdfPage === pageNumber
+            ? annotation.pdfRects?.some(
+                rect =>
+                  x >= rect.x &&
+                  x <= rect.x + rect.width &&
+                  y >= rect.y &&
+                  y <= rect.y + rect.height,
+              )
+            : false,
+        )
+        onHoverAnnotation(hit ?? null, hit ? { x: event.clientX, y: event.clientY } : undefined)
+      }}
+      onPointerLeave={() => onHoverAnnotation(null)}
     >
       {visible ? (
         <>
@@ -247,6 +278,26 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   const [noteOpen, setNoteOpen] = useState(false)
   const [noteText, setNoteText] = useState('')
   const [copied, setCopied] = useState(false)
+  const [hoveredAnnotation, setHoveredAnnotation] = useState<{
+    annotation: ReaderAnnotation
+    point: { x: number; y: number }
+  } | null>(null)
+
+  useEffect(() => {
+    if (
+      hoveredAnnotation &&
+      !annotations.some(item => item.id === hoveredAnnotation.annotation.id)
+    ) {
+      setHoveredAnnotation(null)
+    }
+  }, [annotations, hoveredAnnotation])
+
+  const onHoverAnnotation = useCallback(
+    (annotation: ReaderAnnotation | null, point?: { x: number; y: number }) => {
+      setHoveredAnnotation(annotation && point ? { annotation, point } : null)
+    },
+    [],
+  )
 
   const captureSelection = useCallback(() => {
     const selection = window.getSelection()
@@ -479,6 +530,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
                   annotations={annotations}
                   onVisible={onVisible}
                   registerPage={registerPage}
+                  onHoverAnnotation={onHoverAnnotation}
                 />
               ))
             : null}
@@ -497,6 +549,25 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
           </div>
         )}
       </div>
+
+      {hoveredAnnotation && (
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-[100] w-[min(18rem,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)]/95 p-2 text-[11px] shadow-[var(--shadow-lg)] backdrop-blur-md"
+          style={{
+            left: Math.min(hoveredAnnotation.point.x + 12, window.innerWidth - 300),
+            top: Math.min(hoveredAnnotation.point.y + 14, window.innerHeight - 150),
+          }}
+        >
+          <p className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+            {hoveredAnnotation.annotation.note ? 'Note' : 'Highlight'} ·{' '}
+            {hoveredAnnotation.annotation.chapter}
+          </p>
+          <p className="mt-1 line-clamp-4 leading-relaxed text-[var(--fg)]">
+            {hoveredAnnotation.annotation.note || hoveredAnnotation.annotation.text}
+          </p>
+        </div>
+      )}
 
       {selection && (
         <div className="absolute bottom-16 left-1/2 z-30 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]">
