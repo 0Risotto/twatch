@@ -26,7 +26,6 @@ import { cn } from '@/lib/cn'
 
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { ProgressBar } from '@/components/ui/Progress'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { EpubReader } from '@/features/books/EpubReader'
@@ -310,38 +309,8 @@ export function BookPage() {
             {entry?.name ?? 'Book'}
           </h1>
           <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.09em] text-[var(--faint)]">
-            {entry ? `${formatOf(entry.name)} · ${progress.label || 'Ready'}` : 'Loading…'}
+            {entry ? formatOf(entry.name) : 'Loading…'}
           </p>
-        </div>
-        <div className="hidden items-center gap-2 sm:flex">
-          <div className="w-28">
-            <ProgressBar progress={progress.percent / 100} height={4} />
-          </div>
-          <span className="w-9 text-right font-mono text-[10px] tabular text-[var(--muted)]">
-            {Math.round(progress.percent)}%
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton
-            label="Previous page"
-            title="Previous page · Left arrow / Page Up / P"
-            aria-keyshortcuts="ArrowLeft PageUp P"
-            variant="ghost"
-            size="sm"
-            onClick={() => reader.current?.prev()}
-          >
-            <ChevronLeft className="size-4" />
-          </IconButton>
-          <IconButton
-            label="Next page"
-            title="Next page · Right arrow / Page Down / Space / N"
-            aria-keyshortcuts="ArrowRight PageDown Space N"
-            variant="ghost"
-            size="sm"
-            onClick={() => reader.current?.next()}
-          >
-            <ChevronRight className="size-4" />
-          </IconButton>
         </div>
         {isEpub && (
           <IconButton
@@ -582,7 +551,7 @@ export function BookPage() {
               setShortcutsOpen(false)
               event.currentTarget.focus({ preventScroll: true })
             }}
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] [&>.panel]:rounded-none [&>.panel]:border-0 [&>.panel]:shadow-none"
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] [&>.panel]:rounded-none [&>.panel]:border-0 [&>.panel]:shadow-none"
           >
             {isEpub && (
               <EpubReader
@@ -639,7 +608,55 @@ export function BookPage() {
                 </a>
               </div>
             )}
+
+            {(isPdf || isEpub) && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+                <div
+                  role="group"
+                  aria-label="Page navigation"
+                  className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/70 px-1 py-0.5 opacity-70 shadow-[var(--shadow-lg)] backdrop-blur-md transition-opacity hover:opacity-100 focus-within:opacity-100"
+                >
+                  <IconButton
+                    label="Previous page"
+                    title="Previous page · Left arrow / Page Up / P"
+                    aria-keyshortcuts="ArrowLeft PageUp P"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => reader.current?.prev()}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </IconButton>
+                  <span className="max-w-[15rem] truncate px-2 text-center font-mono text-[10px] text-[var(--muted)]">
+                    {progress.label || 'Reading'}
+                  </span>
+                  <IconButton
+                    label="Next page"
+                    title="Next page · Right arrow / Page Down / Space / N"
+                    aria-keyshortcuts="ArrowRight PageDown Space N"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => reader.current?.next()}
+                  >
+                    <ChevronRight className="size-4" />
+                  </IconButton>
+                </div>
+              </div>
+            )}
           </section>
+
+          <div
+            role="progressbar"
+            aria-label="Reading progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress.percent)}
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[2px] bg-[var(--border-soft)]/40"
+          >
+            <div
+              className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-out"
+              style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }}
+            />
+          </div>
 
           {shortcutsOpen && (
             <div

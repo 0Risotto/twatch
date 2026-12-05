@@ -323,7 +323,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
 
   return (
     <div className="panel relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--surface-2)]">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 pb-16">
         <div
           ref={contentRef}
           className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-4"

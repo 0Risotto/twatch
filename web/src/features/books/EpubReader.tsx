@@ -309,7 +309,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
       <div className="relative min-h-0 flex-1">
         <div
           ref={viewerRef}
-          className="h-full min-h-0 w-full overflow-y-auto"
+          className="h-full min-h-0 w-full overflow-y-auto pb-14"
           aria-label={`EPUB reader for ${entry.name}`}
         />
         {loading && (

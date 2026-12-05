@@ -388,7 +388,7 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 - **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
-- **Book reader**: custom shell with compact title/progress bar, contents/notes and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB mode, and resumable local state.
+- **Book reader**: custom shell with compact title bar, contents/notes and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB mode, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.
 - **Release preview**: torrent releases use the existing preview dialog and
@@ -461,6 +461,8 @@ repository code is fetched only when the user previews and installs it.
 - nested chapter navigation that opens the current branch
 - a merged contents/notes pane that collapses into the reader card
 - an in-card keyboard shortcut panel and key legend
+- translucent page navigation at the bottom center of the reading card
+- progress as a full-width bottom line with no numeric percentage
 - focusable content with accelerated ArrowUp/ArrowDown or J/K scrolling
 - PageUp/PageDown, Space, or N/P page turns; Home/End jump to book boundaries
 - an in-reader keyboard shortcut panel
