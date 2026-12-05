@@ -15,17 +15,39 @@ impl Gateway {
         };
         // Opening the same file again should reuse the live stream instead of
         // creating a second download, a second torrent handle, and a second
-        // ffmpeg transcode for the same media.
-        if let Some(existing) =
-            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().find(|entry| {
+        // ffmpeg transcode for the same media.  Re-selecting the file also
+        // makes it the active stream if a newer episode took the selection.
+        let reused = {
+            let mut downloads = self.downloads.write().unwrap_or_else(|error| error.into_inner());
+            if let Some(index) = downloads.iter().position(|entry| {
                 entry.kind == TransferKind::Stream
                     && same_torrent(&entry.url, &url)
                     && entry.file_index == file.index
                     && !matches!(entry.state, DownloadState::Failed)
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
-            })
-        {
-            return Ok(existing.snapshot());
+            }) {
+                let (id, torrent_id) = (downloads[index].id, downloads[index].torrent_id);
+                downloads[index].active = true;
+                if let Some(torrent_id) = torrent_id {
+                    for entry in downloads.iter_mut() {
+                        if entry.id != id
+                            && entry.kind.is_streaming()
+                            && entry.torrent_id == Some(torrent_id)
+                        {
+                            entry.active = false;
+                        }
+                    }
+                }
+                Some((downloads[index].snapshot(), torrent_id))
+            } else {
+                None
+            }
+        };
+        if let Some((snapshot, torrent_id)) = reused {
+            if let Some(torrent_id) = torrent_id {
+                self.spawn_selection_update(torrent_id);
+            }
+            return Ok(snapshot);
         }
 
         let resume_position = self
@@ -54,6 +76,7 @@ impl Gateway {
             speed_ema: 0.0,
             kind: TransferKind::Stream,
             state: DownloadState::Starting,
+            active: true,
             stream_path: None,
             subtitles,
             error: None,
@@ -64,7 +87,15 @@ impl Gateway {
             resume_position,
         };
         let snapshot = entry.snapshot();
-        self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
+        {
+            let mut downloads = self.downloads.write().unwrap_or_else(|error| error.into_inner());
+            for existing in downloads.iter_mut() {
+                if existing.kind.is_streaming() && same_torrent(&existing.url, &url) {
+                    existing.active = false;
+                }
+            }
+            downloads.push(entry);
+        }
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
 
@@ -99,7 +130,9 @@ impl Gateway {
             return Err(GatewayError::NoFilesSelected);
         }
 
-        let download_dir = self.config().download_dir;
+        let config = self.config();
+        let download_dir = config.download_dir;
+        let cache_dir = config.session_path;
         let (url, torrent_name, output_dir, output_subfolder, file_names, total_size, subtitles) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
@@ -151,7 +184,16 @@ impl Gateway {
                     Some(folder) => download_dir.join(folder),
                     None => download_dir.clone(),
                 };
-                entry.file_names.iter().all(|name| output_root.join(name).exists())
+                // A stream may share the same torrent handle, in which case
+                // its files live under the session cache instead.
+                let cache_root = match &entry.output_subfolder {
+                    Some(folder) => cache_dir.join(folder),
+                    None => cache_dir.clone(),
+                };
+                entry
+                    .file_names
+                    .iter()
+                    .all(|name| output_root.join(name).exists() || cache_root.join(name).exists())
             })
         {
             return Ok(existing.snapshot());
@@ -174,6 +216,7 @@ impl Gateway {
             speed_ema: 0.0,
             kind: TransferKind::Download,
             state: DownloadState::Starting,
+            active: false,
             stream_path: None,
             subtitles,
             error: None,
@@ -199,7 +242,18 @@ impl Gateway {
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
         let indices = selected;
-        let recheck = file_names.iter().any(|name| !output_dir.join(name).exists());
+        // Deleting an already managed torrent to force a recheck would also
+        // tear down a stream or another batch sharing the same handle.  Only
+        // recheck when this selection is the sole consumer of the torrent.
+        let shares_with_other =
+            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().any(|entry| {
+                entry.id != id
+                    && entry.state != DownloadState::Failed
+                    && same_torrent(&entry.url, &url)
+                    && !same_batch_selection(entry, &indices)
+            });
+        let recheck =
+            !shares_with_other && file_names.iter().any(|name| !output_dir.join(name).exists());
         self.spawner.spawn(Box::pin(async move {
             match torrent.download_to_folder_rechecked(&url, &indices, &output_dir, recheck).await {
                 Ok(torrent_id) => {

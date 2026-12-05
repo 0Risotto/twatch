@@ -47,8 +47,21 @@ pub trait TorrentPort: Interface {
         self.download_to_folder(url, indices, dir).await
     }
 
+    /// Change which files an already managed torrent should download.  An
+    /// empty slice clears the selection without removing the handle.
+    /// Adapters that cannot update selections may keep the default.
+    async fn update_files(&self, _id: &TorrentId, _indices: &[usize]) -> Result<()> {
+        Ok(())
+    }
+
     /// Query download progress and speed for a running torrent.
     fn get_stats(&self, id: &TorrentId) -> Result<TorrentStats>;
+
+    /// Query progress for a subset of a torrent's files.  Adapters that only
+    /// expose torrent-wide progress may keep the default.
+    fn get_stats_for(&self, id: &TorrentId, _indices: &[usize]) -> Result<TorrentStats> {
+        self.get_stats(id)
+    }
 
     /// Pause a torrent.  Adapters that cannot pause may keep the default.
     async fn pause(&self, _id: &TorrentId) -> Result<()> {

@@ -24,6 +24,9 @@ use twatch_core::gateway::{DownloadId, DownloadState, Gateway};
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
     removed: Mutex<bool>,
+    updated: Mutex<Vec<Vec<usize>>>,
+    pauses: Mutex<usize>,
+    resumes: Mutex<usize>,
 }
 
 impl MockTorrent {
@@ -38,6 +41,9 @@ impl MockTorrent {
                 downloaded: 1_000,
             }),
             removed: Mutex::new(false),
+            updated: Mutex::new(Vec::new()),
+            pauses: Mutex::new(0),
+            resumes: Mutex::new(0),
         }
     }
 }
@@ -69,6 +75,29 @@ impl TorrentPort for MockTorrent {
 
     fn get_stats(&self, _id: &TorrentId) -> Result<TorrentStats> {
         Ok(self.stats.lock().unwrap().clone())
+    }
+
+    fn get_stats_for(&self, _id: &TorrentId, indices: &[usize]) -> Result<TorrentStats> {
+        let mut stats = self.stats.lock().unwrap().clone();
+        stats.total_size = indices.len() as u64 * 1_000;
+        stats.downloaded = indices.len() as u64 * 500;
+        stats.progress = 0.5;
+        Ok(stats)
+    }
+
+    async fn update_files(&self, _id: &TorrentId, indices: &[usize]) -> Result<()> {
+        self.updated.lock().unwrap().push(indices.to_vec());
+        Ok(())
+    }
+
+    async fn pause(&self, _id: &TorrentId) -> Result<()> {
+        *self.pauses.lock().unwrap() += 1;
+        Ok(())
+    }
+
+    async fn resume(&self, _id: &TorrentId) -> Result<()> {
+        *self.resumes.lock().unwrap() += 1;
+        Ok(())
     }
 
     async fn remove(&self, _id: &TorrentId, _delete_files: bool) -> Result<()> {
@@ -305,10 +334,12 @@ fn gateway_with_torrent(dir: &Path, torrent: Arc<dyn TorrentPort>) -> Arc<Gatewa
     let config = Config {
         config_dir: dir.join("config"),
         download_dir: dir.join("downloads"),
+        session_path: dir.join("session"),
         ..Config::default()
     };
     std::fs::create_dir_all(&config.config_dir).unwrap();
     std::fs::create_dir_all(&config.download_dir).unwrap();
+    std::fs::create_dir_all(&config.session_path).unwrap();
     Gateway::new(
         config,
         SearchConfig::default(),
@@ -398,6 +429,118 @@ async fn watch_file_reuses_stream_across_magnet_variants() {
 }
 
 #[tokio::test]
+async fn shared_torrent_keeps_batch_and_active_stream_selected() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+    gateway.watch_file(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(*torrent.updated.lock().unwrap(), vec![vec![0], vec![1]]);
+
+    // Reopening the first episode makes it the active stream again.
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+
+    gateway.download_files(&[0, 1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0, 1]));
+
+    gateway.remove_download(DownloadId::new(2)).await.unwrap();
+    assert!(!*torrent.removed.lock().unwrap());
+    gateway.remove_download(DownloadId::new(3)).await.unwrap();
+    assert!(!*torrent.removed.lock().unwrap());
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+    gateway.remove_download(DownloadId::new(1)).await.unwrap();
+    assert!(*torrent.removed.lock().unwrap());
+    assert!(gateway.downloads().is_empty());
+}
+
+#[tokio::test]
+async fn shared_torrent_reports_progress_for_each_download() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    gateway.download_files(&[0, 1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+
+    let downloads = gateway.downloads();
+    let stream = downloads.iter().find(|download| download.is_streaming).unwrap();
+    let batch = downloads.iter().find(|download| !download.is_streaming).unwrap();
+    assert_eq!(stream.total_size, 1_000);
+    assert_eq!(batch.total_size, 2_000);
+}
+
+#[tokio::test]
+async fn removing_the_last_active_transfer_clears_shared_selection() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    gateway.watch_file(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    gateway.pause_download(DownloadId::new(2)).await.unwrap();
+    gateway.remove_download(DownloadId::new(1)).await.unwrap();
+    assert!(!*torrent.removed.lock().unwrap());
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&Vec::new()));
+
+    gateway.remove_download(DownloadId::new(2)).await.unwrap();
+    assert!(*torrent.removed.lock().unwrap());
+}
+
+#[tokio::test]
+async fn pausing_one_shared_download_keeps_other_selected() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    gateway.watch_file(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    gateway.pause_download(DownloadId::new(1)).await.unwrap();
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
+
+    // Resuming the inactive stream makes it active without unpausing the live
+    // torrent (it was never globally paused).
+    gateway.resume_download(DownloadId::new(1)).await.unwrap();
+    assert_eq!(*torrent.resumes.lock().unwrap(), 0);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+
+    gateway.pause_download(DownloadId::new(2)).await.unwrap();
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
+
+    // Pausing the last live transfer can pause the shared handle.
+    gateway.pause_download(DownloadId::new(1)).await.unwrap();
+    assert_eq!(*torrent.pauses.lock().unwrap(), 1);
+
+    gateway.resume_download(DownloadId::new(2)).await.unwrap();
+    assert_eq!(*torrent.resumes.lock().unwrap(), 1);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
+}
+
+#[tokio::test]
 async fn batch_download_reuses_the_active_transfer() {
     let dir = temp_dir();
     let gateway = gateway(&dir);
@@ -405,6 +548,25 @@ async fn batch_download_reuses_the_active_transfer() {
 
     let first = gateway.download_files(&[0, 1]).unwrap();
     let second = gateway.download_files(&[1, 0]).unwrap();
+    assert_eq!(first.id, second.id);
+    assert_eq!(gateway.downloads().len(), 1);
+}
+
+#[tokio::test]
+async fn batch_download_reuses_files_written_into_stream_cache() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    let first = gateway.download_files(&[0]).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+
+    let cache_root = gateway.config().session_path.join("Mock Torrent");
+    std::fs::create_dir_all(&cache_root).unwrap();
+    std::fs::write(cache_root.join("one.bin"), b"data").unwrap();
+
+    let second = gateway.download_files(&[0]).unwrap();
     assert_eq!(first.id, second.id);
     assert_eq!(gateway.downloads().len(), 1);
 }
@@ -617,6 +779,24 @@ async fn retry_rechecks_only_when_the_file_is_missing() {
     gateway.tick();
 
     assert_eq!(*torrent.rechecks.lock().unwrap(), vec![false, true]);
+}
+
+#[tokio::test]
+async fn batch_does_not_recheck_a_shared_stream_handle() {
+    let dir = temp_dir();
+    let torrent = Arc::new(RecheckTorrent::default());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+
+    gateway.download_files(&[1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+
+    assert_eq!(*torrent.rechecks.lock().unwrap(), vec![false]);
 }
 
 #[tokio::test]

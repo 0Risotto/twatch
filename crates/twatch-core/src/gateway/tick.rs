@@ -3,7 +3,8 @@ use super::*;
 impl Gateway {
     /// Poll the engine.  Call this from a 250 ms ticker (daemon) or a test.
     pub fn tick(&self) {
-        self.drain_internal();
+        let ready_torrents = self.drain_internal();
+        self.spawn_selection_updates(ready_torrents);
 
         let mut changed = false;
         let mut completed: Vec<(String, Vec<String>, String)> = Vec::new();
@@ -17,7 +18,12 @@ impl Gateway {
                 let Some(torrent_id) = entry.torrent_id else {
                     continue;
                 };
-                let Ok(stats) = self.torrent.get_stats(&torrent_id) else {
+                let file_indices: &[usize] = if entry.kind.is_streaming() {
+                    std::slice::from_ref(&entry.file_index)
+                } else {
+                    &entry.file_indices
+                };
+                let Ok(stats) = self.torrent.get_stats_for(&torrent_id, file_indices) else {
                     continue;
                 };
                 let before = (entry.progress, entry.speed, entry.peers, entry.downloaded);
@@ -71,7 +77,7 @@ impl Gateway {
         }
     }
 
-    fn drain_internal(&self) {
+    fn drain_internal(&self) -> Vec<TorrentId> {
         let mut ready: Vec<(DownloadId, TorrentId, Option<String>)> = Vec::new();
         let mut failed: Vec<(DownloadId, String)> = Vec::new();
         {
@@ -90,6 +96,9 @@ impl Gateway {
         let mut session_dirty = false;
         let mut toasts: Vec<(ToastLevel, String)> = Vec::new();
         let mut orphaned = Vec::new();
+        let mut selection_torrents = Vec::new();
+        let mut stream_ready = Vec::new();
+        let mut paused_ready = Vec::new();
 
         for (id, torrent_id, stream_path) in ready {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -101,8 +110,18 @@ impl Gateway {
                 }
                 continue;
             };
+            let was_paused = entry.state == DownloadState::Paused;
             entry.mark_ready(torrent_id, stream_path);
-            let is_streaming = entry.kind.is_streaming();
+            selection_torrents.push(torrent_id);
+            if was_paused {
+                entry.state = DownloadState::Paused;
+                entry.active = false;
+                paused_ready.push((id, torrent_id, entry.url.clone()));
+            } else if entry.kind.is_streaming() {
+                entry.active = true;
+                stream_ready.push((id, torrent_id));
+            }
+            let is_streaming = entry.kind.is_streaming() && !was_paused;
             let file_names = entry.file_names.clone();
             let url = entry.url.clone();
             let label = entry.label.clone();
@@ -122,6 +141,51 @@ impl Gateway {
                 toasts.push((ToastLevel::Info, format!("Streaming: {label}")));
             }
             dirty = true;
+        }
+
+        if !stream_ready.is_empty() {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            for (id, torrent_id) in stream_ready {
+                for entry in downloads.iter_mut().filter(|entry| {
+                    entry.kind.is_streaming() && entry.torrent_id == Some(torrent_id)
+                }) {
+                    entry.active = entry.id == id;
+                }
+            }
+        }
+
+        if !paused_ready.is_empty() {
+            let mut pause_torrents = HashSet::new();
+            {
+                let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                for (id, torrent_id, url) in paused_ready {
+                    let has_pending = downloads.iter().any(|other| {
+                        other.id != id
+                            && ((other.torrent_id == Some(torrent_id)
+                                && matches!(
+                                    other.state,
+                                    DownloadState::Downloading | DownloadState::Streaming
+                                ))
+                                || (other.torrent_id.is_none()
+                                    && other.state == DownloadState::Starting
+                                    && same_torrent(&other.url, &url)))
+                    });
+                    if !has_pending {
+                        pause_torrents.insert(torrent_id);
+                    }
+                }
+            }
+            for torrent_id in pause_torrents {
+                let torrent = self.torrent.clone();
+                self.spawner.spawn(Box::pin(async move {
+                    if let Err(error) = torrent.pause(&torrent_id).await {
+                        tracing::warn!(
+                            torrent = torrent_id.raw(),
+                            "Could not pause torrent after startup: {error:#}"
+                        );
+                    }
+                }));
+            }
         }
 
         for (id, message) in failed {
@@ -151,5 +215,38 @@ impl Gateway {
         for (level, message) in toasts {
             self.emit(GatewayEvent::Toast { level, message });
         }
+
+        selection_torrents
+    }
+
+    /// Recompute and apply the union of files each shared torrent should keep
+    /// selected.  Runs in the background because the engine call is async and
+    /// `tick` is synchronous.  Each task reads the latest registry when it
+    /// runs, so a slower update cannot overwrite a newer one with stale files.
+    pub(super) fn spawn_selection_updates(&self, torrent_ids: impl IntoIterator<Item = TorrentId>) {
+        let mut seen = HashSet::new();
+        for torrent_id in torrent_ids {
+            if !seen.insert(torrent_id) {
+                continue;
+            }
+            let downloads = Arc::clone(&self.downloads);
+            let torrent = self.torrent.clone();
+            self.spawner.spawn(Box::pin(async move {
+                let files = {
+                    let downloads = downloads.read().unwrap_or_else(|e| e.into_inner());
+                    desired_files(&downloads, torrent_id)
+                };
+                if let Err(error) = torrent.update_files(&torrent_id, &files).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not update selected files: {error:#}"
+                    );
+                }
+            }));
+        }
+    }
+
+    pub(super) fn spawn_selection_update(&self, torrent_id: TorrentId) {
+        self.spawn_selection_updates([torrent_id]);
     }
 }
