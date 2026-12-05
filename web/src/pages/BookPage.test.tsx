@@ -10,6 +10,13 @@ import { api } from '@/lib/api'
 
 import { BookPage } from './BookPage'
 
+vi.mock('@/features/books/PdfReader', () => ({
+  PdfReader: () => <div data-testid="pdf-reader" />,
+}))
+vi.mock('@/features/books/EpubReader', () => ({
+  EpubReader: () => <div data-testid="epub-reader" />,
+}))
+
 import { mediaForFiles } from '@/test/fixtures'
 
 vi.mock('@/lib/api', () => ({
@@ -58,10 +65,7 @@ describe('BookPage', () => {
     vi.mocked(api.library).mockResolvedValue([book])
     renderPage()
 
-    expect(await screen.findByTitle('Book.pdf')).toHaveAttribute(
-      'src',
-      '/api/library/downloads-book/stream',
-    )
+    expect(await screen.findByTestId('pdf-reader')).toBeInTheDocument()
   })
 
   it('offers an external viewer for formats without an embedded reader', async () => {

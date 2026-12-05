@@ -330,9 +330,10 @@ replaced by a database in the current implementation.
 - Local releases use the existing `/player?library=<id>` flow.
 - Audio files are classified as music; episode-style video names are classified
   as series; other video files are movies; book files are books.
-- PDF and plain-text books open in the in-app iframe reader.
-- EPUB books render through the in-app EPUB reader.
-- Other formats still open through the local file link.
+- PDFs render through the in-app PDF canvas reader.
+- EPUBs render through the in-app EPUB reader with a chapter sidebar.
+- Selecting EPUB text opens a highlight/note toolbar.
+- Plain text opens in the in-app text view; other formats still use the local file link.
 
 Future work:
 
@@ -387,7 +388,7 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 - **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
-- **Book reader**: PDF and plain-text books render in an iframe; EPUB books render through the in-app EPUB reader.
+- **Book reader**: custom shell with compact title/progress bar, scrollable EPUB/PDF stages, chapter sidebar, EPUB selections with highlights/notes/copy, PDF text selection and page notes, font sizing, two-page EPUB mode, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.
 - **Release preview**: torrent releases use the existing preview dialog and
@@ -453,8 +454,12 @@ repository code is fetched only when the user previews and installs it.
 
 - PDF, plain-text, and EPUB readers
 - import remote book releases into the local library
-- pagination and reading progress
-- bookmarks and annotations
+- chapter sidebar and reading progress
+- EPUB highlights and notes
+- PDF page notes
+- scrollable reading stages
+- EPUB two-page mode and PDF text selection
+- future: PDF two-page mode, PDF text highlights, multi-book tabs, bookmarks
 
 ### Phase 5: Rich metadata
 

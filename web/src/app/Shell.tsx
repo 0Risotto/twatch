@@ -41,10 +41,10 @@ export function Shell() {
               </motion.div>
             </AnimatePresence>
           </main>
-          <ActivityPanel />
         </div>
         <MobileNav />
       </div>
+      <ActivityPanel />
       <CommandPalette />
       <ShortcutsHelp />
     </div>

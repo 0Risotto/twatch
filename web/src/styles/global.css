@@ -352,6 +352,46 @@
   }
 }
 
+/* ── PDF text layer ───────────────────────────────────────────── */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+}
+
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer :is(span, br)::selection {
+  background: #f6d365;
+  color: #161616;
+}
+
+.textLayer ::selection {
+  background: #f6d365;
+  color: #161616;
+}
+
+.textLayer .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  display: block;
+  cursor: default;
+  user-select: none;
+}
+
 /* ── Video player ─────────────────────────────────────────────── */
 
 .player-stage video::cue {

@@ -85,7 +85,7 @@ test('opens a local book through the player fallback', async ({ page, isMobile }
   await page.getByRole('button', { name: /rescan/i }).click()
   await page.getByLabel('Filter local library').fill('book.sample')
   await expect(page.getByText('Book.Sample.mobi').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Open' }).first().click()
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Book.Sample.mobi' })).toBeVisible()
   await expect(page.getByText(/This format needs an external viewer/i)).toBeVisible()
@@ -97,15 +97,20 @@ test('reads a local PDF in the app', async ({ page, isMobile }) => {
   const cache = '/tmp/twatch-playwright/cache/twatch/session'
   const path = `${cache}/Reader.Sample.pdf`
   await mkdir(cache, { recursive: true })
-  await writeFile(path, '%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+  await writeFile(path, await readFile(new URL('./fixtures/sample.pdf', import.meta.url)))
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
-  await page.getByLabel('Filter local library').fill('reader.sample')
-  await page.getByRole('button', { name: 'Open' }).first().click()
+  await page.getByLabel('Filter local library').fill('reader.sample.pdf')
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Reader.Sample.pdf' })).toBeVisible()
-  await expect(page.locator('iframe')).toHaveAttribute('src', /\/api\/library\/.*\/stream/)
+  await expect(page.getByText(/Page 1 of 1/)).toBeVisible()
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15_000 })
+  const textRun = page.locator('.textLayer span').first()
+  await expect(textRun).toBeVisible()
+  await textRun.selectText()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('')
   await rm(path, { force: true })
 })
 
@@ -118,16 +123,24 @@ test('reads a local EPUB in the app', async ({ page, isMobile }) => {
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
-  await page.getByLabel('Filter local library').fill('reader.sample')
-  await page.getByRole('button', { name: 'Open' }).first().click()
+  await page.getByLabel('Filter local library').fill('reader.sample.epub')
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Reader.Sample.epub' })).toBeVisible()
   await expect(page.getByLabel('EPUB reader for Reader.Sample.epub')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter One' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter Two' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter Three' })).toBeVisible()
+  await page.getByRole('button', { name: 'Chapter Two' }).click()
   const frame = page.locator('iframe').first()
-  await expect(frame).toBeVisible()
-  await expect(frame.contentFrame().locator('body')).toContainText('Sample EPUB', {
+  await expect(frame.contentFrame().locator('body')).toContainText('The Middle', {
     timeout: 15000,
   })
+  await frame.contentFrame().locator('p').first().selectText()
+  await expect(page.getByText('Selected text')).toBeVisible()
+  await page.getByLabel('Highlight #f6d365').click()
+  await page.getByRole('button', { name: /Notes/ }).click()
+  await expect(page.getByText('This is the second test chapter.')).toBeVisible()
   await rm(path, { force: true })
 })
 
@@ -177,6 +190,16 @@ test('installs a plugin from a local repository', async ({ page, isMobile }) => 
   await expect(page.getByText('E2E repository plugin').last()).toBeVisible()
   await page.getByRole('button', { name: 'Install selected (1)' }).click()
   await expect(page.getByText('E2E repository plugin').last()).toBeVisible()
+})
+
+test('opens the activity drawer from the header', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open activity' }).click()
+  const drawer = page.getByRole('complementary', { name: 'Activity and engine' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByText('Transfers', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('Engine').first()).toBeVisible()
+  await drawer.getByRole('button', { name: 'Close activity' }).click()
+  await expect(drawer).not.toBeVisible()
 })
 
 test('opens search and shows the configure state', async ({ page }) => {
