@@ -882,3 +882,62 @@ async fn local_books_are_catalog_items() {
     let library: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(library[0]["media"]["kind"], "book");
 }
+
+async fn serve_pdf() -> (String, tokio::task::JoinHandle<()>) {
+    use axum::Router;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+
+    async fn pdf() -> (StatusCode, [(&'static str, &'static str); 1], &'static [u8]) {
+        (StatusCode::OK, [("content-type", "application/pdf")], b"%PDF-1.4\n%%EOF\n")
+    }
+
+    let app = Router::new().route("/book.pdf", get(pdf));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{address}/book.pdf"), server)
+}
+
+#[tokio::test]
+async fn imports_a_remote_book_into_the_library() {
+    let (url, server) = serve_pdf().await;
+    let dir = temp_dir();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(json_request("POST", "/api/books/import", serde_json::json!({ "url": url })))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entry: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entry["name"], "book.pdf");
+    assert_eq!(entry["root"], "downloads");
+    assert_eq!(entry["media"]["kind"], "book");
+
+    let response = app.oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let library: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(library.as_array().unwrap().iter().any(|item| item["name"] == "book.pdf"));
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn rejects_invalid_book_imports() {
+    let app = app();
+    let response = app
+        .oneshot(json_request(
+            "POST",
+            "/api/books/import",
+            serde_json::json!({ "url": "file:///etc/passwd" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

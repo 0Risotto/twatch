@@ -132,8 +132,8 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
             "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; \
              style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; \
              worker-src 'self'; connect-src 'self' ws: wss: https://api.github.com; \
-             font-src 'self' data:; \
-             object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+             font-src 'self' data:; frame-src 'self' blob:; \
+             object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
         ),
     );
     response

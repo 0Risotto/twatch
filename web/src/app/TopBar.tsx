@@ -13,6 +13,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 const titles: Record<string, string> = {
   '/': 'Home',
   '/catalog': 'Catalog',
+  '/book': 'Book',
   '/search': 'Search',
   '/torrent': 'Torrent',
   '/downloads': 'Downloads',

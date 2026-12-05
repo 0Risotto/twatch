@@ -102,6 +102,8 @@ export const api = {
   library: () => request<LibraryEntry[]>('/api/library'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
 
+  importBook: (url: string) => post<LibraryEntry>('/api/books/import', { url }),
+
   plugins: () => request<PluginSummary[]>('/api/plugins'),
   rescanPlugins: () => post<PluginSummary[]>('/api/plugins/rescan'),
   setPluginEnabled: (id: string, enabled: boolean) =>

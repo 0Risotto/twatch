@@ -193,6 +193,7 @@ export function CatalogPage() {
   const [selected, setSelected] = useState<CatalogItem | null>(null)
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
+  const [importingRelease, setImportingRelease] = useState<string | null>(null)
   const debounced = useDebounced(query.trim(), 280)
   const types = type === 'all' ? [] : [type]
   const canSearch = debounced.length >= 2
@@ -246,11 +247,23 @@ export function CatalogPage() {
   const previewRelease = (release: CatalogRelease) => {
     if (release.source === 'local') {
       setSelected(null)
-      navigate(`/player?library=${encodeURIComponent(release.itemId)}`)
+      navigate(
+        activeItem?.type === 'book'
+          ? `/book?library=${encodeURIComponent(release.itemId)}`
+          : `/player?library=${encodeURIComponent(release.itemId)}`,
+      )
+      return
+    }
+    if (release.source === 'http' && release.url) {
+      if (activeItem?.type === 'book') {
+        void importBook(release)
+        return
+      }
+      window.open(release.url, '_blank', 'noopener,noreferrer')
       return
     }
     if (!release.magnet) {
-      addToast('info', 'This release does not expose a magnet link yet.')
+      addToast('info', 'This release does not expose a playable link yet.')
       return
     }
     setPreviewTarget({
@@ -260,6 +273,21 @@ export function CatalogPage() {
         .filter(Boolean)
         .join(' · '),
     })
+  }
+
+  const importBook = async (release: CatalogRelease) => {
+    if (!release.url) return
+    setImportingRelease(release.id)
+    try {
+      const entry = await api.importBook(release.url)
+      setSelected(null)
+      addToast('success', 'Book imported into the local library')
+      navigate(`/book?library=${encodeURIComponent(entry.id)}`)
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not import the book')
+    } finally {
+      setImportingRelease(null)
+    }
   }
 
   const pluginLabel = useMemo(
@@ -578,6 +606,19 @@ export function CatalogPage() {
                       {release.source === 'local' ? (
                         <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>
                           {activeItem.type === 'book' ? 'Open' : 'Play'}
+                        </Button>
+                      ) : release.source === 'http' && release.url ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={importingRelease === release.id}
+                          onClick={() => previewRelease(release)}
+                        >
+                          {activeItem.type === 'book'
+                            ? release.quality === 'PDF'
+                              ? 'Read PDF'
+                              : 'Get book'
+                            : 'Open'}
                         </Button>
                       ) : release.magnet ? (
                         <Button size="sm" variant="primary" onClick={() => previewRelease(release)}>

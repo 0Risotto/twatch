@@ -1,5 +1,6 @@
 //! REST API routes.
 
+mod books;
 mod covers;
 mod downloads;
 mod dto;
@@ -13,6 +14,7 @@ mod session;
 mod settings;
 mod transcode;
 
+pub use books::*;
 pub use covers::covers;
 pub use downloads::*;
 pub use dto::*;

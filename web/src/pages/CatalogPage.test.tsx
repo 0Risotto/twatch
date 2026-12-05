@@ -1,7 +1,7 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
+    importBook: vi.fn(),
   },
 }))
 
@@ -82,6 +83,7 @@ function renderPage(initialEntry = '/catalog?q=demo') {
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/book" element={<div>Book route</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -197,6 +199,58 @@ describe('CatalogPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Popular' })).toBeInTheDocument()
     expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+  })
+
+  it('imports a PDF book release and opens the reader', async () => {
+    const bookItem: CatalogItem = {
+      ...item,
+      id: 'book-item',
+      type: 'book',
+      title: 'Real Book',
+    }
+    const pdfRelease: CatalogRelease = {
+      ...release,
+      id: 'pdf-release',
+      itemId: bookItem.id,
+      title: 'Real Book · PDF',
+      source: 'http',
+      quality: 'PDF',
+      magnet: null,
+      url: 'https://example.test/book.pdf',
+    }
+    const imported = {
+      id: 'downloads-book',
+      name: 'book.pdf',
+      relativePath: 'books/book.pdf',
+      root: 'downloads' as const,
+      size: 1024,
+      modifiedMs: null,
+      streamPath: '/api/library/downloads-book/stream',
+      media: {
+        id: { kind: 'library' as const, value: 'downloads-book' },
+        title: 'book.pdf',
+        filename: 'book.pdf',
+        kind: 'book' as const,
+        playback: 'direct' as const,
+        streamPath: '/api/library/downloads-book/stream',
+        size: 1024,
+      },
+    }
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [bookItem], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(bookItem)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [pdfRelease] })
+    vi.mocked(api.importBook).mockResolvedValue(imported)
+
+    renderPage('/catalog?q=book')
+    await screen.findByText('Real Book')
+    fireEvent.click(screen.getByRole('button', { name: /Real Book/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Read PDF' }))
+
+    await waitFor(() =>
+      expect(api.importBook).toHaveBeenCalledWith('https://example.test/book.pdf'),
+    )
+    expect(await screen.findByText('Book route')).toBeInTheDocument()
   })
 
   it('passes the selected type to the search request', async () => {

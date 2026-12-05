@@ -286,9 +286,12 @@ export function LibraryPage() {
               key={entry.id}
               entry={entry}
               onPlay={() =>
-                navigate(`/player?library=${encodeURIComponent(entry.id)}`, {
-                  state: { from: '/library' },
-                })
+                navigate(
+                  entry.media.kind === 'book'
+                    ? `/book?library=${encodeURIComponent(entry.id)}`
+                    : `/player?library=${encodeURIComponent(entry.id)}`,
+                  { state: { from: '/library' } },
+                )
               }
               onDelete={() => setDeleteTarget(entry)}
             />

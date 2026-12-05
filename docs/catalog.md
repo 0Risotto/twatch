@@ -330,12 +330,13 @@ replaced by a database in the current implementation.
 - Local releases use the existing `/player?library=<id>` flow.
 - Audio files are classified as music; episode-style video names are classified
   as series; other video files are movies; book files are books.
-- Books currently use the player's open-file fallback; a dedicated reader is not
-  part of this slice.
+- PDF and plain-text books open in the in-app iframe reader.
+- EPUB books render through the in-app EPUB reader.
+- Other formats still open through the local file link.
 
 Future work:
 
-- dedicated book reading and document pagination
+- EPUB rendering and document pagination
 - richer local metadata and sidecar support
 - match local files against plugin-provided catalog identities
 - add a persistent cache only when needed
@@ -386,6 +387,9 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 - **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
+- **Book reader**: PDF and plain-text books render in an iframe; EPUB books render through the in-app EPUB reader.
+- **Book import**: HTTP book releases are downloaded into `downloads/books` and
+  opened through the local reader.
 - **Release preview**: torrent releases use the existing preview dialog and
   player flow.
 - **Settings → Plugins**: local plugin list, capabilities, permission labels,
@@ -445,14 +449,21 @@ repository code is fetched only when the user previews and installs it.
 - local file metadata and sidecar support
 - match local files against plugin metadata
 
-### Phase 4: Rich metadata
+### Phase 4: Book reading
+
+- PDF, plain-text, and EPUB readers
+- import remote book releases into the local library
+- pagination and reading progress
+- bookmarks and annotations
+
+### Phase 5: Rich metadata
 
 - series/anime episode selection
 - book authors, ISBN, and reading action
 - music artist, album, and track playback
 - artwork and metadata caching
 
-### Phase 5: Background indexing
+### Phase 6: Background indexing
 
 - filesystem watchers
 - incremental local scans
