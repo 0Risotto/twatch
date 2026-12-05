@@ -13,6 +13,8 @@ import {
   Keyboard,
   ListTree,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   StickyNote,
   Trash2,
@@ -104,6 +106,7 @@ export function BookPage() {
   const [tab, setTab] = useState<SidebarTab>('contents')
   const [pageNote, setPageNote] = useState('')
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const heldScroll = useRef<ScrollGesture | null>(null)
 
   const progress: ReaderProgress = state.progress
@@ -379,206 +382,189 @@ export function BookPage() {
             </IconButton>
           </div>
         )}
-        <IconButton
-          label="Keyboard shortcuts"
-          title="Keyboard shortcuts"
-          aria-expanded={shortcutsOpen}
-          variant={shortcutsOpen ? 'secondary' : 'ghost'}
-          size="sm"
-          onClick={() => setShortcutsOpen(open => !open)}
-        >
-          <Keyboard className="size-4" />
-        </IconButton>
-
-        {shortcutsOpen && (
-          <div
-            role="dialog"
-            aria-label="Reader keyboard shortcuts"
-            className="absolute right-2 top-[calc(100%+4px)] z-30 w-[min(340px,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
-                  Reader keyboard
-                </p>
-                <p className="mt-1 text-[10px] leading-relaxed text-[var(--faint)]">
-                  Tab into the book or click the page to put keys in context.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close keyboard shortcuts"
-                className="text-[var(--faint)] hover:text-[var(--fg)]"
-                onClick={() => setShortcutsOpen(false)}
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-            <ul className="mt-3 space-y-1.5 text-[11px] text-[var(--muted)]">
-              <li className="flex items-center justify-between gap-3">
-                <span>Scroll</span>
-                <span className="flex items-center gap-1">
-                  <Kbd>↑</Kbd>
-                  <Kbd>↓</Kbd>
-                  <span className="px-0.5 text-[var(--faint)]">or</span>
-                  <Kbd>J</Kbd>
-                  <Kbd>K</Kbd>
-                </span>
-              </li>
-              <li className="flex items-center justify-between gap-3">
-                <span>Page / chapter</span>
-                <span className="flex items-center gap-1">
-                  <Kbd>PgUp</Kbd>
-                  <Kbd>PgDn</Kbd>
-                  <span className="px-0.5 text-[var(--faint)]">or</span>
-                  <Kbd>N</Kbd>
-                  <Kbd>P</Kbd>
-                </span>
-              </li>
-              <li className="flex items-center justify-between gap-3">
-                <span>Jump</span>
-                <span className="flex items-center gap-1">
-                  <Kbd>Home</Kbd>
-                  <Kbd>End</Kbd>
-                </span>
-              </li>
-            </ul>
-          </div>
-        )}
       </div>
 
       {library.isLoading && <SkeletonRows count={4} />}
 
       {entry && (
-        <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[260px_minmax(0,1fr)]">
-          <aside className="panel flex min-h-0 flex-col overflow-hidden">
-            <div className="flex items-center gap-1 border-b border-[var(--border-soft)] px-2 py-2">
-              <button
-                type="button"
-                onClick={() => setTab('contents')}
-                className={cn(
-                  'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
-                  tab === 'contents'
-                    ? 'bg-[var(--surface-2)] text-[var(--fg)]'
-                    : 'text-[var(--muted)] hover:text-[var(--fg)]',
-                )}
+        <div className="panel relative flex min-h-0 flex-1 overflow-hidden">
+          {sidebarOpen && (
+            <button
+              type="button"
+              aria-label="Close contents and notes"
+              className="absolute inset-0 z-10 bg-black/45 md:hidden"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
+          {!sidebarOpen && (
+            <div className="absolute left-2 top-2 z-30 flex items-center gap-0.5 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)]/95 p-0.5 shadow-[var(--shadow-md)] backdrop-blur-sm">
+              <IconButton
+                label="Show contents and notes"
+                title="Show contents and notes"
+                aria-controls="reader-contents"
+                size="sm"
+                onClick={() => setSidebarOpen(true)}
               >
-                <ListTree className="size-3.5" />
-                Contents
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('notes')}
-                className={cn(
-                  'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
-                  tab === 'notes'
-                    ? 'bg-[var(--surface-2)] text-[var(--fg)]'
-                    : 'text-[var(--muted)] hover:text-[var(--fg)]',
-                )}
-              >
-                <Highlighter className="size-3.5" />
-                Notes
-                {notes.length > 0 && (
-                  <span className="rounded-full bg-[var(--accent)] px-1.5 text-[9px] text-[var(--accent-fg)]">
-                    {notes.length}
-                  </span>
-                )}
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {tab === 'contents' ? (
-                toc.length ? (
-                  <div className="space-y-0.5">{tocTree.map(renderTocNode)}</div>
-                ) : (
-                  <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
-                    {isPdf
-                      ? 'This PDF has no outline. Use the page controls to navigate.'
-                      : 'No chapter list is available for this book.'}
-                  </p>
-                )
-              ) : (
-                <div className="space-y-2">
-                  {isPdf && (
-                    <div className="rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
-                        Page note · {progress.label}
-                      </p>
-                      <textarea
-                        value={pageNote}
-                        onChange={event => setPageNote(event.target.value)}
-                        placeholder="What do you want to remember?"
-                        rows={3}
-                        className="input mt-1.5 min-h-[64px] resize-y py-2 text-xs"
-                      />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="mt-1.5"
-                        disabled={!pageNote.trim()}
-                        onClick={addPageNote}
-                      >
-                        <StickyNote className="size-3.5" />
-                        Save page note
-                      </Button>
-                    </div>
-                  )}
-                  {notes.length === 0 ? (
-                    <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
-                      No highlights or notes yet. Select text in the book to add one.
-                    </p>
-                  ) : (
-                    notes.map(annotation => (
-                      <div
-                        key={annotation.id}
-                        className="group rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => reader.current?.goTo(annotation.locator)}
-                          className="flex w-full items-start gap-2 text-left"
-                        >
-                          <span
-                            className="mt-1 size-2.5 shrink-0 rounded-full border border-black/10"
-                            style={{ background: annotation.color }}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block line-clamp-2 text-[11px] leading-snug text-[var(--fg)]">
-                              {annotation.note || annotation.text || annotation.chapter}
-                            </span>
-                            <span className="mt-0.5 block truncate text-[9px] uppercase tracking-[0.06em] text-[var(--faint)]">
-                              {annotation.chapter || annotation.kind}
-                            </span>
-                          </span>
-                        </button>
-                        <div className="mt-1 flex justify-end">
-                          <IconButton
-                            label="Remove annotation"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removeAnnotation(annotation.id)}
-                          >
-                            <Trash2 className="size-3" />
-                          </IconButton>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="border-t border-[var(--border-soft)] px-2 py-1.5">
-              <button
-                type="button"
+                <PanelLeftOpen className="size-3.5" />
+              </IconButton>
+              <IconButton
+                label="Keyboard shortcuts"
+                title="Keyboard shortcuts"
+                size="sm"
                 onClick={() => setShortcutsOpen(true)}
-                className="flex w-full items-center gap-1.5 rounded-[3px] px-1 py-1 text-left text-[9px] text-[var(--faint)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--muted)]"
               >
-                <Keyboard className="size-3 text-[var(--accent)]" />
-                <span className="min-w-0 truncate">
-                  <span className="font-mono text-[var(--muted)]">↑↓</span> scroll ·{' '}
-                  <span className="font-mono text-[var(--muted)]">PgUp/PgDn</span> pages
-                </span>
-                <span className="ml-auto shrink-0 uppercase tracking-[0.08em]">Keys</span>
-              </button>
+                <Keyboard className="size-3.5" />
+              </IconButton>
+            </div>
+          )}
+          <aside
+            id="reader-contents"
+            inert={!sidebarOpen}
+            aria-hidden={!sidebarOpen}
+            className={cn(
+              'relative z-20 flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border-soft)] bg-[var(--surface)] transition-[width,opacity] duration-200 ease-out max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:shadow-[var(--shadow-lg)]',
+              sidebarOpen ? 'w-[260px] opacity-100' : 'invisible w-0 border-transparent opacity-0',
+            )}
+          >
+            <div className="flex h-full w-[260px] min-w-0 flex-col">
+              <div className="flex items-center gap-1 border-b border-[var(--border-soft)] px-2 py-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('contents')}
+                  className={cn(
+                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    tab === 'contents'
+                      ? 'bg-[var(--surface-2)] text-[var(--fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]',
+                  )}
+                >
+                  <ListTree className="size-3.5" />
+                  Contents
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('notes')}
+                  className={cn(
+                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    tab === 'notes'
+                      ? 'bg-[var(--surface-2)] text-[var(--fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]',
+                  )}
+                >
+                  <Highlighter className="size-3.5" />
+                  Notes
+                  {notes.length > 0 && (
+                    <span className="rounded-full bg-[var(--accent)] px-1.5 text-[9px] text-[var(--accent-fg)]">
+                      {notes.length}
+                    </span>
+                  )}
+                </button>
+                <IconButton
+                  label="Hide contents and notes"
+                  title="Hide contents and notes"
+                  aria-controls="reader-contents"
+                  size="sm"
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <PanelLeftClose className="size-3.5" />
+                </IconButton>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                {tab === 'contents' ? (
+                  toc.length ? (
+                    <div className="space-y-0.5">{tocTree.map(renderTocNode)}</div>
+                  ) : (
+                    <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
+                      {isPdf
+                        ? 'This PDF has no outline. Use the page controls to navigate.'
+                        : 'No chapter list is available for this book.'}
+                    </p>
+                  )
+                ) : (
+                  <div className="space-y-2">
+                    {isPdf && (
+                      <div className="rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                          Page note · {progress.label}
+                        </p>
+                        <textarea
+                          value={pageNote}
+                          onChange={event => setPageNote(event.target.value)}
+                          placeholder="What do you want to remember?"
+                          rows={3}
+                          className="input mt-1.5 min-h-[64px] resize-y py-2 text-xs"
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="mt-1.5"
+                          disabled={!pageNote.trim()}
+                          onClick={addPageNote}
+                        >
+                          <StickyNote className="size-3.5" />
+                          Save page note
+                        </Button>
+                      </div>
+                    )}
+                    {notes.length === 0 ? (
+                      <p className="px-2 py-4 text-xs leading-relaxed text-[var(--muted)]">
+                        No highlights or notes yet. Select text in the book to add one.
+                      </p>
+                    ) : (
+                      notes.map(annotation => (
+                        <div
+                          key={annotation.id}
+                          className="group rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => reader.current?.goTo(annotation.locator)}
+                            className="flex w-full items-start gap-2 text-left"
+                          >
+                            <span
+                              className="mt-1 size-2.5 shrink-0 rounded-full border border-black/10"
+                              style={{ background: annotation.color }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block line-clamp-2 text-[11px] leading-snug text-[var(--fg)]">
+                                {annotation.note || annotation.text || annotation.chapter}
+                              </span>
+                              <span className="mt-0.5 block truncate text-[9px] uppercase tracking-[0.06em] text-[var(--faint)]">
+                                {annotation.chapter || annotation.kind}
+                              </span>
+                            </span>
+                          </button>
+                          <div className="mt-1 flex justify-end">
+                            <IconButton
+                              label="Remove annotation"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeAnnotation(annotation.id)}
+                            >
+                              <Trash2 className="size-3" />
+                            </IconButton>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-[var(--border-soft)] px-2 py-1.5">
+                <button
+                  type="button"
+                  aria-label="Keyboard shortcuts"
+                  onClick={() => setShortcutsOpen(true)}
+                  className="flex w-full items-center gap-1.5 rounded-[3px] px-1 py-1 text-left text-[9px] text-[var(--faint)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--muted)]"
+                >
+                  <Keyboard className="size-3 text-[var(--accent)]" />
+                  <span className="min-w-0 truncate">
+                    <span className="font-mono text-[var(--muted)]">↑↓</span> scroll ·{' '}
+                    <span className="font-mono text-[var(--muted)]">PgUp/PgDn</span> pages
+                  </span>
+                  <span className="ml-auto shrink-0 uppercase tracking-[0.08em]">Keys</span>
+                </button>
+              </div>
             </div>
           </aside>
 
@@ -596,7 +582,7 @@ export function BookPage() {
               setShortcutsOpen(false)
               event.currentTarget.focus({ preventScroll: true })
             }}
-            className="flex min-h-0 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] [&>.panel]:rounded-none [&>.panel]:border-0 [&>.panel]:shadow-none"
           >
             {isEpub && (
               <EpubReader
@@ -654,6 +640,62 @@ export function BookPage() {
               </div>
             )}
           </section>
+
+          {shortcutsOpen && (
+            <div
+              role="dialog"
+              aria-label="Reader keyboard shortcuts"
+              className="absolute right-2 top-2 z-40 w-[min(340px,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                    Reader keyboard
+                  </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--faint)]">
+                    Tab into the book or click the page to put keys in context.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close keyboard shortcuts"
+                  className="text-[var(--faint)] hover:text-[var(--fg)]"
+                  onClick={() => setShortcutsOpen(false)}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              <ul className="mt-3 space-y-1.5 text-[11px] text-[var(--muted)]">
+                <li className="flex items-center justify-between gap-3">
+                  <span>Scroll</span>
+                  <span className="flex items-center gap-1">
+                    <Kbd>↑</Kbd>
+                    <Kbd>↓</Kbd>
+                    <span className="px-0.5 text-[var(--faint)]">or</span>
+                    <Kbd>J</Kbd>
+                    <Kbd>K</Kbd>
+                  </span>
+                </li>
+                <li className="flex items-center justify-between gap-3">
+                  <span>Page / chapter</span>
+                  <span className="flex items-center gap-1">
+                    <Kbd>PgUp</Kbd>
+                    <Kbd>PgDn</Kbd>
+                    <span className="px-0.5 text-[var(--faint)]">or</span>
+                    <Kbd>N</Kbd>
+                    <Kbd>P</Kbd>
+                  </span>
+                </li>
+                <li className="flex items-center justify-between gap-3">
+                  <span>Jump</span>
+                  <span className="flex items-center gap-1">
+                    <Kbd>Home</Kbd>
+                    <Kbd>End</Kbd>
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </div>
