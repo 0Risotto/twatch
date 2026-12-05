@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import {
+  AudioLines,
   Captions,
   CaptionsOff,
   Gauge,
@@ -9,7 +10,6 @@ import {
   Pause,
   PictureInPicture2,
   Play,
-  Settings2,
   SkipBack,
   SkipForward,
   Volume1,
@@ -17,15 +17,14 @@ import {
   VolumeX,
 } from 'lucide-react'
 
-import type { SubtitleTrack } from '@/types/api'
-
 import { cn } from '@/lib/cn'
 import { formatPlaybackTimes, formatTime } from '@/lib/format'
 import { subtitleLabel } from '@/lib/subtitles'
+import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { Seekbar } from './Seekbar'
 import type { BufferedRange, MediaPlayerState } from './useMediaPlayer'
-import type { SubtitleSize } from './useSubtitleTracks'
+import type { SubtitleSize, SubtitleSource } from './useSubtitleTracks'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -34,10 +33,11 @@ interface PlayerControlsProps {
   buffered: BufferedRange[]
   hasPrev: boolean
   hasNext: boolean
-  tracks: SubtitleTrack[]
+  tracks: SubtitleSource[]
   selectedSubtitle: string | null
   subtitleDelay: number
   subtitleSize: SubtitleSize
+  audio: HlsAudioController | null
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
@@ -83,6 +83,7 @@ export function PlayerControls({
   selectedSubtitle,
   subtitleDelay,
   subtitleSize,
+  audio,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
@@ -100,7 +101,7 @@ export function PlayerControls({
   onResetSubtitleDelay,
   onSubtitleSize,
 }: PlayerControlsProps) {
-  const [menu, setMenu] = useState<'captions' | 'settings' | null>(null)
+  const [menu, setMenu] = useState<'captions' | 'settings' | 'audio' | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -117,16 +118,6 @@ export function PlayerControls({
   const volumeIcon =
     state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
   const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
-
-  const cycleSubtitles = () => {
-    if (tracks.length === 0) return
-    if (!selectedSubtitle) {
-      onSelectSubtitle(tracks[0].name)
-      return
-    }
-    const index = tracks.findIndex(track => track.name === selectedSubtitle)
-    onSelectSubtitle(index >= 0 && index + 1 < tracks.length ? tracks[index + 1].name : null)
-  }
 
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pb-3 pt-16 text-white sm:px-5 sm:pb-4">
@@ -216,26 +207,16 @@ export function PlayerControls({
         )}
 
         <div className="ml-auto flex items-center gap-1" ref={menuRef}>
-          <button
-            type="button"
-            className={iconButton(selectedTrack !== null)}
-            onClick={cycleSubtitles}
-            disabled={tracks.length === 0}
-            aria-label="Cycle subtitles"
-            title="Cycle subtitles (C)"
-          >
-            {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
-          </button>
           <div className="relative">
             <button
               type="button"
-              className={iconButton(menu === 'captions')}
+              className={iconButton(menu === 'captions' || selectedTrack !== null)}
               onClick={() => setMenu(menu === 'captions' ? null : 'captions')}
               disabled={tracks.length === 0}
-              aria-label="Subtitle settings"
-              title="Subtitle settings"
+              aria-label="Subtitles"
+              title={tracks.length === 0 ? 'No subtitles' : 'Subtitles'}
             >
-              <Settings2 className="size-4.5" />
+              {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
             </button>
             {menu === 'captions' && (
               <div className="absolute bottom-11 right-0 w-64 rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
@@ -255,7 +236,7 @@ export function PlayerControls({
                 <div className="max-h-48 overflow-y-auto">
                   {tracks.map(track => (
                     <button
-                      key={track.index}
+                      key={`${track.embedded ? 'embedded' : track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`}
                       type="button"
                       onClick={() => onSelectSubtitle(track.name)}
                       className={cn(
@@ -267,61 +248,62 @@ export function PlayerControls({
                     </button>
                   ))}
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-1 border-t border-white/10 px-1 pt-2">
-                  <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
-                    Delay
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
-                      onClick={() => onSubtitleDelay(-0.1)}
-                      aria-label="Subtitle delay -0.1 seconds"
-                    >
-                      −.1
-                    </button>
-                    <button
-                      type="button"
-                      className="min-w-12 rounded-[1px] px-1 py-0.5 font-mono text-[11px] text-white/75 hover:bg-white/10"
-                      onClick={onResetSubtitleDelay}
-                      title="Reset subtitle delay"
-                    >
-                      {subtitleDelay > 0 ? '+' : ''}
-                      {subtitleDelay.toFixed(1)}s
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
-                      onClick={() => onSubtitleDelay(0.1)}
-                      aria-label="Subtitle delay +0.1 seconds"
-                    >
-                      +.1
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-1 px-1 pb-1">
-                  <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">Size</span>
-                  <div className="flex items-center gap-0.5">
-                    {(['sm', 'md', 'lg'] as SubtitleSize[]).map(value => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => onSubtitleSize(value)}
-                        className={cn(
-                          'rounded-[1px] px-1.5 py-0.5 text-[11px] uppercase hover:bg-white/10',
-                          subtitleSize === value
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'text-white/55',
-                        )}
-                      >
-                        {value === 'sm' ? 'S' : value === 'md' ? 'M' : 'L'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <p className="mt-1 border-t border-white/10 px-2 pb-1 pt-2 text-[10px] leading-relaxed text-white/40">
+                  Size and delay are in playback settings.
+                </p>
               </div>
             )}
           </div>
+
+          {audio && audio.tracks.length > 1 && (
+            <>
+              <span className="mx-1 h-5 w-px bg-white/15" aria-hidden="true" />
+              <div className="relative">
+                <button
+                  type="button"
+                  className={iconButton(menu === 'audio')}
+                  onClick={() => setMenu(menu === 'audio' ? null : 'audio')}
+                  aria-label="Audio output"
+                  title="Audio output"
+                >
+                  <AudioLines className="size-5" />
+                </button>
+                {menu === 'audio' && (
+                  <div className="absolute bottom-11 right-0 w-56 rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
+                    <p className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      <AudioLines className="size-3" />
+                      Audio
+                    </p>
+                    <div className="max-h-48 overflow-y-auto">
+                      {audio.tracks.map(track => (
+                        <button
+                          key={track.id}
+                          type="button"
+                          onClick={() => {
+                            audio.select(track.id)
+                            setMenu(null)
+                          }}
+                          aria-label={`Audio track ${track.name}`}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            audio.selected === track.id && 'text-[var(--accent)]',
+                          )}
+                        >
+                          <Volume2 className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{track.name}</span>
+                          {track.lang && (
+                            <span className="shrink-0 text-[9px] uppercase text-white/40">
+                              {track.lang}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
           <div className="relative">
             <button
@@ -334,7 +316,102 @@ export function PlayerControls({
               <Gauge className="size-5" />
             </button>
             {menu === 'settings' && (
-              <div className="absolute bottom-11 right-0 w-52 rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
+              <div className="absolute bottom-11 right-0 w-64 rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
+                {audio && audio.tracks.length > 1 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Audio
+                    </p>
+                    <div className="max-h-36 overflow-y-auto px-1">
+                      {audio.tracks.map(track => (
+                        <button
+                          key={track.id}
+                          type="button"
+                          onClick={() => {
+                            audio.select(track.id)
+                            setMenu(null)
+                          }}
+                          aria-label={`Audio track ${track.name}`}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            audio.selected === track.id && 'text-[var(--accent)]',
+                          )}
+                        >
+                          <Volume2 className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{track.name}</span>
+                          {track.lang && (
+                            <span className="shrink-0 text-[9px] uppercase text-white/40">
+                              {track.lang}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="my-2 border-t border-white/10" />
+                  </>
+                )}
+                {tracks.length > 0 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Subtitles
+                    </p>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-1">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Size
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {(['sm', 'md', 'lg'] as SubtitleSize[]).map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => onSubtitleSize(value)}
+                            className={cn(
+                              'rounded-[1px] px-1.5 py-0.5 text-[11px] uppercase hover:bg-white/10',
+                              subtitleSize === value
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'text-white/55',
+                            )}
+                          >
+                            {value === 'sm' ? 'S' : value === 'md' ? 'M' : 'L'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Delay
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          onClick={() => onSubtitleDelay(-0.1)}
+                          aria-label="Subtitle delay -0.1 seconds"
+                        >
+                          −.1
+                        </button>
+                        <button
+                          type="button"
+                          className="min-w-12 rounded-[1px] px-1 py-0.5 font-mono text-[11px] text-white/75 hover:bg-white/10"
+                          onClick={onResetSubtitleDelay}
+                          title="Reset subtitle delay"
+                        >
+                          {subtitleDelay > 0 ? '+' : ''}
+                          {subtitleDelay.toFixed(1)}s
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          onClick={() => onSubtitleDelay(0.1)}
+                          aria-label="Subtitle delay +0.1 seconds"
+                        >
+                          +.1
+                        </button>
+                      </div>
+                    </div>
+                    <div className="my-1 border-t border-white/10" />
+                  </>
+                )}
                 <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
                   Speed
                 </p>

@@ -32,6 +32,12 @@ export const pageVariants: Variants = {
   },
 }
 
+export const drawerFromRight: Variants = {
+  initial: { x: '100%', opacity: 0.8 },
+  animate: { x: 0, opacity: 1, transition: springs.smooth },
+  exit: { x: '100%', opacity: 0, transition: { duration: durations.fast, ease: easeIn } },
+}
+
 export const modalPanel = {
   initial: { opacity: 0, scale: 0.97, y: 8 },
   animate: { opacity: 1, scale: 1, y: 0, transition: springs.snappy },

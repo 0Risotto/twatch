@@ -23,7 +23,9 @@ use crate::domain::history::ports::HistoryPort;
 use crate::domain::search::ports::SearchPort;
 use crate::domain::search::{SearchConfig, SearchResult};
 use crate::domain::torrent::ports::TorrentPort;
-use crate::domain::torrent::{TorrentFile, TorrentId, TorrentStats};
+use crate::domain::torrent::{
+    TorrentFile, TorrentId, TorrentStats, same_torrent, torrent_identity,
+};
 use crate::theme;
 use library::LibraryFile;
 
@@ -211,6 +213,10 @@ struct DownloadEntry {
     speed_ema: f64,
     kind: TransferKind,
     state: DownloadState,
+    /// The stream the player most recently opened for this torrent.  Only one
+    /// stream per torrent is selected at a time so watching several episodes
+    /// does not silently queue the whole season.
+    active: bool,
     stream_path: Option<String>,
     subtitles: Vec<SubtitleTrack>,
     error: Option<String>,
@@ -377,7 +383,7 @@ pub struct Gateway {
     config: RwLock<Config>,
     search_config: RwLock<SearchConfig>,
     session: RwLock<Option<SessionState>>,
-    downloads: RwLock<Vec<DownloadEntry>>,
+    downloads: Arc<RwLock<Vec<DownloadEntry>>>,
     library: RwLock<Option<Vec<LibraryFile>>>,
     next_download_id: AtomicU64,
     revision: AtomicU64,
@@ -407,7 +413,7 @@ impl Gateway {
             config: RwLock::new(config),
             search_config: RwLock::new(search_config),
             session: RwLock::new(None),
-            downloads: RwLock::new(Vec::new()),
+            downloads: Arc::new(RwLock::new(Vec::new())),
             library: RwLock::new(None),
             next_download_id: AtomicU64::new(1),
             revision: AtomicU64::new(1),
@@ -455,6 +461,7 @@ impl Gateway {
         ConfigView {
             theme: config.web_theme,
             download_dir: config.download_dir.display().to_string(),
+            plugins_dir: config.config_dir.join("plugins").display().to_string(),
         }
     }
 
@@ -496,6 +503,83 @@ fn apply_stats(entry: &mut DownloadEntry, stats: &TorrentStats) {
     let speed = stats.download_speed as f64;
     entry.speed_ema =
         if entry.speed_ema == 0.0 { speed } else { 0.7 * entry.speed_ema + 0.3 * speed };
+}
+
+/// Files that should stay selected in the engine for one shared torrent handle.
+///
+/// Batch downloads all contribute their file sets.  Streams are mutually
+/// exclusive per torrent: only the stream the player most recently opened is
+/// selected.  Paused transfers are excluded so pausing one transfer does not
+/// keep pulling data for it while another transfer shares the handle.
+fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usize> {
+    let mut files = std::collections::BTreeSet::new();
+    for entry in downloads.iter().filter(|entry| {
+        entry.torrent_id == Some(torrent_id)
+            && !entry.kind.is_streaming()
+            && !matches!(entry.state, DownloadState::Failed | DownloadState::Paused)
+    }) {
+        files.extend(entry.file_indices.iter().copied());
+    }
+
+    let stream = downloads
+        .iter()
+        .filter(|entry| {
+            entry.torrent_id == Some(torrent_id)
+                && entry.kind.is_streaming()
+                && entry.state != DownloadState::Failed
+        })
+        .max_by_key(|entry| (entry.active, entry.id.raw()));
+    if let Some(stream) = stream
+        && stream.state != DownloadState::Paused
+    {
+        files.insert(stream.file_index);
+        files.extend(stream.subtitles.iter().map(|track| track.index));
+    }
+
+    files.into_iter().collect()
+}
+
+/// Whether any live transfer still needs a torrent handle.
+fn torrent_has_references(downloads: &[DownloadEntry], torrent_id: TorrentId) -> bool {
+    downloads
+        .iter()
+        .any(|entry| entry.torrent_id == Some(torrent_id) && entry.state != DownloadState::Failed)
+}
+
+/// Whether an existing batch entry is the same retryable selection.
+fn same_batch_selection(entry: &DownloadEntry, selected: &[usize]) -> bool {
+    if entry.kind != TransferKind::Download {
+        return false;
+    }
+    let mut indices = entry.file_indices.clone();
+    indices.sort_unstable();
+    indices.dedup();
+    indices == selected
+}
+
+/// Keep exactly one stream per shared torrent active.  When the active stream
+/// is removed, fall back to the most recently created remaining stream.
+fn activate_fallback_stream(downloads: &mut [DownloadEntry], torrent_id: TorrentId) {
+    let has_active = downloads.iter().any(|entry| {
+        entry.torrent_id == Some(torrent_id)
+            && entry.kind.is_streaming()
+            && entry.state != DownloadState::Failed
+            && entry.active
+    });
+    if has_active {
+        return;
+    }
+    if let Some(fallback) = downloads
+        .iter_mut()
+        .filter(|entry| {
+            entry.torrent_id == Some(torrent_id)
+                && entry.kind.is_streaming()
+                && entry.state != DownloadState::Failed
+        })
+        .max_by_key(|entry| (entry.state != DownloadState::Paused, entry.id.raw()))
+    {
+        fallback.active = true;
+    }
 }
 
 fn is_subtitle_file(name: &str) -> bool {

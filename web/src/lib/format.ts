@@ -47,7 +47,7 @@ export function formatTime(seconds: number): string {
   return `${minutes}:${String(rest).padStart(2, '0')}`
 }
 
-/** Elapsed and remaining labels, matching Shiru's `current / remaining` readout. */
+/** Elapsed and remaining labels for the `current / remaining` readout. */
 export function formatPlaybackTimes(
   current: number,
   duration: number,

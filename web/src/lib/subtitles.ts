@@ -191,7 +191,10 @@ export function subtitleLanguage(name: string): { code: string; label: string } 
   }
 }
 
-export function subtitleLabel(track: SubtitleTrack): string {
+export function subtitleLabel(
+  track: SubtitleTrack & { embedded?: boolean; language?: string | null; title?: string | null },
+): string {
+  if (track.embedded) return track.name
   const language = subtitleLanguage(track.name)
   const lower = track.name.toLowerCase()
   const flags: string[] = []
@@ -322,7 +325,7 @@ function episodeKey(name: string): string | null {
 }
 
 /** Pick subtitles that belong to the currently playing file. */
-export function matchingSubtitles(videoName: string, tracks: SubtitleTrack[]): SubtitleTrack[] {
+export function matchingSubtitles<T extends SubtitleTrack>(videoName: string, tracks: T[]): T[] {
   if (tracks.length === 0) return []
   const videoEpisode = episodeKey(videoName)
   const videoBase = stripExtension(videoName).toLowerCase()

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { Command, Plus, Search } from 'lucide-react'
+import { Command, Plus, Radio, Search } from 'lucide-react'
 
 import { commandKeyLabel } from '@/lib/platform'
 
@@ -12,6 +12,8 @@ import { Button, IconButton } from '@/components/ui/Button'
 
 const titles: Record<string, string> = {
   '/': 'Home',
+  '/catalog': 'Catalog',
+  '/book': 'Book',
   '/search': 'Search',
   '/torrent': 'Torrent',
   '/downloads': 'Downloads',
@@ -27,6 +29,8 @@ export function TopBar() {
   const downloads = useAppStore(state => state.downloads)
   const session = useAppStore(state => state.session)
   const setCommandOpen = useUiStore(state => state.setCommandOpen)
+  const setActivityOpen = useUiStore(state => state.setActivityOpen)
+  const activityOpen = useUiStore(state => state.activityOpen)
 
   const title = titles[location.pathname] ?? 'twatch'
   const totalSpeed = useMemo(
@@ -81,6 +85,13 @@ export function TopBar() {
           </span>
         )}
 
+        <IconButton
+          label={activityOpen ? 'Close activity' : 'Open activity'}
+          aria-pressed={activityOpen}
+          onClick={() => setActivityOpen(!activityOpen)}
+        >
+          <Radio className="size-4" />
+        </IconButton>
         <IconButton
           label="Open command palette"
           onClick={() => setCommandOpen(true)}

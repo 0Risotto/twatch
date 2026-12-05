@@ -5,7 +5,7 @@
 //! ffmpeg process and exposed as an HLS event playlist.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -15,12 +15,15 @@ use tokio::sync::Mutex;
 mod ffmpeg;
 mod validation;
 
-use ffmpeg::{playlist_ready, probe_media};
+use ffmpeg::{AudioStream, playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const SESSION_TTL: Duration = Duration::from_secs(2 * 60 * 60);
+const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
+/// Keep the number of concurrent ffmpeg jobs bounded. The active player and
+/// the mini player only need one or two; older sessions are evicted first.
+const MAX_SESSIONS: usize = 2;
 
 struct Session {
     dir: PathBuf,
@@ -31,6 +34,7 @@ struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let _ = self.child.try_wait();
         let _ = self.child.start_kill();
     }
 }
@@ -69,7 +73,7 @@ impl TranscodeService {
             .collect();
         for stale_key in stale {
             if let Some(mut session) = sessions.remove(&stale_key) {
-                let _ = session.child.start_kill();
+                let _ = session.child.kill().await;
                 let _ = tokio::fs::remove_dir_all(&session.dir).await;
             }
         }
@@ -85,12 +89,28 @@ impl TranscodeService {
             let _ = tokio::fs::remove_dir_all(&dir).await;
         }
 
+        while sessions.len() >= MAX_SESSIONS {
+            let Some(oldest) = sessions
+                .iter()
+                .min_by_key(|(_, session)| session.last_access)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(mut session) = sessions.remove(&oldest) {
+                let _ = session.child.kill().await;
+                let _ = tokio::fs::remove_dir_all(&session.dir).await;
+            }
+        }
+
         tokio::fs::create_dir_all(&dir)
             .await
             .map_err(|error| format!("Could not create transcode directory: {error}"))?;
 
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
         let probe = probe_media(input_url, auth_header.as_deref()).await;
+        let multi_audio = probe.audio.len() > 1;
+        let audio_labels = if multi_audio { hls_audio_labels(&probe.audio) } else { Vec::new() };
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
@@ -99,11 +119,16 @@ impl TranscodeService {
         if let Some(header) = &auth_header {
             command.args(["-headers", header]);
         }
-        command
-            .arg("-i")
-            .arg(input_url)
-            .args(["-map", "0:v:0", "-map", "0:a:0?"])
-            .args(["-sn", "-dn"]);
+        command.arg("-i").arg(input_url);
+        if multi_audio {
+            command.args(["-map", "0:v:0"]);
+            for audio in &probe.audio {
+                command.args(["-map", &format!("0:a:{}", audio.index)]);
+            }
+        } else {
+            command.args(["-map", "0:v:0", "-map", "0:a:0?"]);
+        }
+        command.args(["-sn", "-dn"]);
 
         if probe.video_codec.as_deref() == Some("h264") {
             command.args(["-c:v", "copy"]);
@@ -113,23 +138,44 @@ impl TranscodeService {
             ]);
         }
 
-        command
-            .args(["-c:a", "aac", "-b:a", "192k", "-ac", "2"])
-            .args([
-                "-f",
-                "hls",
-                "-hls_time",
-                "4",
-                "-hls_playlist_type",
-                "event",
-                "-hls_list_size",
-                "0",
-                "-hls_segment_filename",
-            ])
-            .arg(dir.join("seg%05d.ts"))
-            .arg(dir.join("index.m3u8"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(log));
+        command.args(["-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
+        if multi_audio {
+            command
+                .args(["-max_muxing_queue_size", "1024"])
+                .args([
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "4",
+                    "-hls_playlist_type",
+                    "event",
+                    "-hls_list_size",
+                    "0",
+                    "-master_pl_name",
+                    "index.m3u8",
+                    "-var_stream_map",
+                ])
+                .arg(build_var_stream_map(&probe.audio))
+                .arg("-hls_segment_filename")
+                .arg(dir.join("%v-seg%05d.ts"))
+                .arg(dir.join("%v.m3u8"));
+        } else {
+            command
+                .args([
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "4",
+                    "-hls_playlist_type",
+                    "event",
+                    "-hls_list_size",
+                    "0",
+                    "-hls_segment_filename",
+                ])
+                .arg(dir.join("seg%05d.ts"))
+                .arg(dir.join("index.m3u8"));
+        }
+        command.stdout(Stdio::null()).stderr(Stdio::from(log));
 
         let child = command.spawn().map_err(|error| {
             let _ = std::fs::remove_dir_all(&dir);
@@ -149,6 +195,9 @@ impl TranscodeService {
         let started = Instant::now();
         loop {
             if playlist_ready(&dir).await {
+                if multi_audio && let Err(error) = rewrite_master_names(&dir, &audio_labels).await {
+                    tracing::warn!("Could not label HLS audio tracks: {error}");
+                }
                 if let Some(session) = sessions.get_mut(key) {
                     session.last_access = Instant::now();
                 }
@@ -202,6 +251,8 @@ impl TranscodeService {
         }
         let mut sessions = self.sessions.lock().await;
         let session = sessions.get_mut(key)?;
+        // Reap a finished ffmpeg child so completed files do not leave zombies.
+        let _ = session.child.try_wait();
         session.last_access = Instant::now();
         tokio::fs::read(session.dir.join(file)).await.ok()
     }
@@ -217,6 +268,141 @@ impl TranscodeService {
             let _ = tokio::fs::remove_dir_all(&session.dir).await;
         }
     }
+
+    /// Kill transcodes that nobody has read from for a while. This keeps
+    /// abandoned ffmpeg jobs from consuming a core for the whole file.
+    pub async fn reap_idle(&self) {
+        let mut sessions = self.sessions.lock().await;
+        for session in sessions.values_mut() {
+            let _ = session.child.try_wait();
+        }
+        let stale: Vec<String> = sessions
+            .iter()
+            .filter(|(_, session)| session.last_access.elapsed() >= SESSION_TTL)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in stale {
+            if let Some(mut session) = sessions.remove(&key) {
+                let _ = session.child.kill().await;
+                let _ = tokio::fs::remove_dir_all(&session.dir).await;
+            }
+        }
+    }
+}
+
+fn build_var_stream_map(audio: &[AudioStream]) -> String {
+    let default_index = audio.iter().position(|stream| stream.default).unwrap_or(0);
+    let mut parts = vec!["v:0,agroup:aud,name:v0".to_owned()];
+    for (position, stream) in audio.iter().enumerate() {
+        let mut part = format!("a:{},agroup:aud,name:a{}", stream.index, stream.index);
+        if let Some(language) = stream.language.as_deref().and_then(hls_language) {
+            part.push_str(",language:");
+            part.push_str(&language);
+        }
+        if position == default_index {
+            part.push_str(",default:yes");
+        }
+        parts.push(part);
+    }
+    parts.join(" ")
+}
+
+fn hls_language(language: &str) -> Option<String> {
+    let language: String =
+        language.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-').collect();
+    (!language.is_empty()).then_some(language)
+}
+
+fn hls_audio_labels(audio: &[AudioStream]) -> Vec<String> {
+    let mut labels: Vec<String> = audio
+        .iter()
+        .enumerate()
+        .map(|(position, stream)| {
+            let title = stream.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
+            let language = language_label(stream.language.as_deref());
+            let label = match (title, language) {
+                (Some(title), Some(language)) if !title.eq_ignore_ascii_case(&language) => {
+                    format!("{language} ({title})")
+                }
+                (Some(title), _) => title.to_owned(),
+                (None, Some(language)) => language,
+                (None, None) => format!("Audio {}", position + 1),
+            };
+            hls_name(&label)
+        })
+        .collect();
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for label in &mut labels {
+        let count = counts.entry(label.clone()).or_default();
+        *count += 1;
+        if *count > 1 {
+            *label = format!("{label} {count}");
+        }
+    }
+    labels
+}
+
+fn language_label(code: Option<&str>) -> Option<String> {
+    let code = code?.trim().to_ascii_lowercase();
+    if code.is_empty() {
+        return None;
+    }
+    let label = match code.as_str() {
+        "eng" | "en" => "English",
+        "jpn" | "ja" | "jp" => "Japanese",
+        "spa" | "es" => "Spanish",
+        "fra" | "fre" | "fr" => "French",
+        "deu" | "ger" | "de" => "German",
+        "ita" | "it" => "Italian",
+        "por" | "pt" => "Portuguese",
+        "rus" | "ru" => "Russian",
+        "kor" | "ko" => "Korean",
+        "zho" | "chi" | "zh" => "Chinese",
+        "ara" | "ar" => "Arabic",
+        "hin" | "hi" => "Hindi",
+        _ => return Some(code.to_uppercase()),
+    };
+    Some(label.to_owned())
+}
+
+fn hls_name(value: &str) -> String {
+    let mut name = String::new();
+    for ch in value.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '(' | ')') {
+            name.push(ch);
+        } else {
+            name.push(' ');
+        }
+    }
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { "Audio".to_owned() } else { name.chars().take(60).collect() }
+}
+
+async fn rewrite_master_names(dir: &Path, labels: &[String]) -> std::io::Result<()> {
+    let path = dir.join("index.m3u8");
+    let text = tokio::fs::read_to_string(&path).await?;
+    let mut output = String::with_capacity(text.len());
+    let mut audio_index = 0usize;
+    for line in text.lines() {
+        if line.starts_with("#EXT-X-MEDIA:TYPE=AUDIO") {
+            let label = labels
+                .get(audio_index)
+                .cloned()
+                .unwrap_or_else(|| format!("Audio {}", audio_index + 1));
+            let old = format!("NAME=\"audio_{}\"", audio_index + 1);
+            let new = format!("NAME=\"{label}\"");
+            output.push_str(&line.replace(&old, &new));
+            audio_index += 1;
+        } else {
+            output.push_str(line);
+        }
+        output.push('\n');
+    }
+    let temp = dir.join("index.m3u8.tmp");
+    tokio::fs::write(&temp, output).await?;
+    tokio::fs::rename(&temp, &path).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -298,10 +484,106 @@ mod tests {
         assert!(!valid_key(&"x".repeat(161)));
 
         assert!(valid_file("index.m3u8"));
+        assert!(valid_file("v0.m3u8"));
+        assert!(valid_file("a0.m3u8"));
         assert!(valid_file("seg00001.ts"));
+        assert!(valid_file("v0-seg00001.ts"));
+        assert!(valid_file("a12-seg00003.ts"));
         assert!(!valid_file("../index.m3u8"));
         assert!(!valid_file("seg00001.mp4"));
         assert!(!valid_file("nested/seg.ts"));
+    }
+
+    #[tokio::test]
+    async fn playlist_waits_for_a_master_variant_and_segment() {
+        let dir = scratch_dir();
+        std::fs::create_dir_all(&dir).expect("create dir");
+
+        std::fs::write(dir.join("index.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv0.m3u8\n")
+            .expect("write master");
+        assert!(!playlist_ready(&dir).await);
+
+        std::fs::write(dir.join("v0.m3u8"), "#EXTM3U\n#EXTINF:4.0,\nv0-seg00000.ts\n")
+            .expect("write variant");
+        assert!(!playlist_ready(&dir).await);
+
+        std::fs::write(dir.join("v0-seg00000.ts"), b"").expect("write segment");
+        assert!(playlist_ready(&dir).await);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn produces_multi_audio_hls_master() {
+        if !ffmpeg_available().await {
+            return;
+        }
+        let scratch = scratch_dir();
+        std::fs::create_dir_all(&scratch).expect("create scratch");
+        let source = scratch.join("sample-multi.mkv");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=10",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=880:sample_rate=44100",
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map",
+                "2:a",
+                "-t",
+                "2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-metadata:s:a:0",
+                "language=eng",
+                "-metadata:s:a:1",
+                "language=jpn",
+            ])
+            .arg(&source)
+            .status()
+            .await
+            .expect("run ffmpeg fixture");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+
+        let service = TranscodeService::new(scratch.join("hls"));
+        let dir = service
+            .ensure("fixture-multi", source.to_str().expect("utf8 path"), None)
+            .await
+            .expect("multi-audio transcode should produce HLS");
+
+        let master = std::fs::read_to_string(dir.join("index.m3u8")).expect("master playlist");
+        assert!(master.contains("#EXT-X-STREAM-INF"));
+        assert_eq!(master.matches("#EXT-X-MEDIA:TYPE=AUDIO").count(), 2);
+        assert!(master.contains("NAME=\"English\""));
+        assert!(master.contains("NAME=\"Japanese\""));
+        assert!(dir.join("v0.m3u8").is_file());
+        assert!(dir.join("a0.m3u8").is_file());
+        assert!(dir.join("a1.m3u8").is_file());
+        assert!(dir.join("v0-seg00000.ts").is_file());
+
+        service.stop("fixture-multi").await;
+        let _ = std::fs::remove_dir_all(scratch);
     }
 
     #[tokio::test]

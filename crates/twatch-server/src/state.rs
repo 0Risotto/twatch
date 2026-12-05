@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use twatch_core::gateway::Gateway;
 use twatch_engine::covers::CoverService;
+use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 use twatch_engine::stream::StreamService;
 
 use crate::transcode::TranscodeService;
@@ -36,6 +37,8 @@ pub struct AppState {
     pub gateway: Arc<Gateway>,
     pub stream: Option<StreamService>,
     pub covers: Arc<CoverService>,
+    pub plugins: Arc<PluginRegistry>,
+    pub repositories: Arc<RepositoryClient>,
     pub transcode: Arc<TranscodeService>,
     pub web_dir: Option<Arc<PathBuf>>,
     pub token: Arc<str>,
@@ -52,10 +55,14 @@ impl AppState {
     ) -> Self {
         let transcode =
             Arc::new(TranscodeService::new(gateway.config().config_dir.join("transcode")));
+        let plugins = Arc::new(PluginRegistry::load(gateway.config().config_dir.join("plugins")));
+        let repositories = Arc::new(RepositoryClient::new());
         Self {
             gateway,
             stream,
             covers,
+            plugins,
+            repositories,
             transcode,
             web_dir: config.web_dir.clone().map(Arc::new),
             token: Arc::from(config.token.as_str()),

@@ -35,6 +35,11 @@ export interface SubtitleSource extends SubtitleTrack {
   embedded?: boolean
   content?: string
   url?: string
+  language?: string | null
+  title?: string | null
+  codec?: string | null
+  default?: boolean
+  forced?: boolean
 }
 
 export interface NativeSubtitleTrack {
@@ -76,10 +81,16 @@ function writeStore(store: Record<string, SubtitlePreference>): void {
   }
 }
 
-function defaultTrack(fileName: string, tracks: SubtitleTrack[]): string | null {
+function defaultTrack(fileName: string, tracks: SubtitleSource[]): string | null {
   const matching = matchingSubtitles(fileName, tracks)
-  const english = matching.find(track => subtitleLanguage(track.name).code.startsWith('en'))
-  return (english ?? matching[0])?.name ?? tracks[0]?.name ?? null
+  const candidates = matching.length ? matching : tracks
+  const nonForced = candidates.filter(track => !track.forced && !/forced/i.test(track.name))
+  const english = nonForced.filter(track =>
+    subtitleLanguage(track.language ?? track.name).code.startsWith('en'),
+  )
+  const preferred =
+    nonForced.find(track => track.default) ?? english[0] ?? nonForced[0] ?? candidates[0]
+  return preferred?.name ?? null
 }
 
 /**
@@ -101,24 +112,50 @@ export function useSubtitleTracks(
   const streamPath = track?.streamPath ?? null
   const baseTracks = useMemo(() => track?.subtitles ?? [], [track?.subtitles])
   const [embeddedTracks, setEmbeddedTracks] = useState<SubtitleSource[]>([])
+  const [embeddedLoading, setEmbeddedLoading] = useState(false)
   const embeddedSource = track?.source ?? null
   const embeddedId = track?.source === 'download' ? track.download?.id : track?.library?.id
 
   useEffect(() => {
     setEmbeddedTracks([])
-    if (!embeddedSource || embeddedId === undefined || embeddedId === null) return
-    const controller = new AbortController()
-    void api
-      .embeddedSubtitles(embeddedSource, embeddedId)
-      .then(items => {
-        if (controller.signal.aborted) return
-        setEmbeddedTracks(items.map(item => ({ ...item, embedded: true, url: item.url })))
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setEmbeddedTracks([])
-      })
-    return () => controller.abort()
-  }, [embeddedId, embeddedSource])
+    if (!embeddedSource || embeddedId === undefined || embeddedId === null) {
+      setEmbeddedLoading(false)
+      return
+    }
+    // The embedded-subtitle route needs a ready stream. Opening a torrent
+    // creates the download before its stream path exists, so wait for it.
+    if (!streamPath) {
+      setEmbeddedLoading(true)
+      return
+    }
+
+    let cancelled = false
+    let retryTimer = 0
+    setEmbeddedLoading(true)
+    const load = (attempt: number) => {
+      api
+        .embeddedSubtitles(embeddedSource, embeddedId)
+        .then(items => {
+          if (cancelled) return
+          setEmbeddedTracks(items.map(item => ({ ...item, embedded: true, url: item.url })))
+          setEmbeddedLoading(false)
+        })
+        .catch(() => {
+          if (cancelled) return
+          if (attempt >= 3) {
+            setEmbeddedTracks([])
+            setEmbeddedLoading(false)
+            return
+          }
+          retryTimer = window.setTimeout(() => load(attempt + 1), 750 * 2 ** attempt)
+        })
+    }
+    load(0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(retryTimer)
+    }
+  }, [embeddedId, embeddedSource, streamPath])
 
   const tracks = useMemo<SubtitleSource[]>(() => {
     const merged: SubtitleSource[] = [...baseTracks, ...embeddedTracks]
@@ -192,8 +229,25 @@ export function useSubtitleTracks(
     if (saved) {
       setDelay(saved.delay)
       setSize(SIZES.includes(saved.size) ? saved.size : 'md')
-      const exists = saved.name === null || current.some(track => track.name === saved.name)
-      setSelected(exists ? saved.name : defaultTrack(fileName, current))
+      if (saved.name === null) {
+        setSelected(null)
+        return
+      }
+      const savedTrack = current.find(track => track.name === saved.name) ?? null
+      const savedForced = Boolean(savedTrack?.forced) || /forced/i.test(saved.name)
+      if (savedForced) {
+        // Older builds defaulted to the forced track. Migrate that saved
+        // choice to a full track when one is available so dialogue is visible.
+        const preferred = defaultTrack(fileName, current)
+        setSelected(preferred)
+        if (preferred) {
+          const store = readStore()
+          store[torrentName] = { ...saved, name: preferred }
+          writeStore(store)
+        }
+        return
+      }
+      setSelected(savedTrack ? saved.name : defaultTrack(fileName, current))
       return
     }
     setDelay(0)
@@ -408,6 +462,7 @@ export function useSubtitleTracks(
   return {
     tracks,
     nativeTracks,
+    loadingEmbedded: embeddedLoading,
     selected,
     selectTrack,
     delay,

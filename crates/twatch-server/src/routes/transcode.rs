@@ -29,6 +29,21 @@ fn library_key(id: &str) -> String {
     format!("library-{:016x}", hasher.finish())
 }
 
+fn stream_key(stream_path: &str) -> String {
+    if let Some(rest) = stream_path.trim_start_matches('/').strip_prefix("api/stream/") {
+        let mut parts = rest.split('/');
+        if let (Some(torrent), Some(file), None) = (parts.next(), parts.next(), parts.next())
+            && torrent.chars().all(|ch| ch.is_ascii_digit())
+            && file.chars().all(|ch| ch.is_ascii_digit())
+        {
+            return format!("stream-{torrent}-{file}");
+        }
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    stream_path.hash(&mut hasher);
+    format!("stream-{:016x}", hasher.finish())
+}
+
 #[derive(Serialize)]
 pub struct TranscodeMeta {
     duration: Option<f64>,
@@ -39,7 +54,6 @@ async fn download_input(
     id: u64,
     headers: &HeaderMap,
 ) -> Result<(String, String), ApiError> {
-    let key = format!("download-{id}");
     let stream_path = state
         .gateway
         .downloads()
@@ -47,6 +61,7 @@ async fn download_input(
         .find(|download| download.id == id)
         .and_then(|download| download.stream_path)
         .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "Stream is not ready"))?;
+    let key = stream_key(&stream_path);
     Ok((key, source_url(&base_url(headers), &stream_path)))
 }
 
@@ -114,10 +129,14 @@ pub async fn download_file(
     Path((id, file)): Path<(u64, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if file == "index.m3u8" {
-        ensure_download(&state, id, &headers).await?;
-    }
-    let key = format!("download-{id}");
+    let key = if file == "index.m3u8" {
+        ensure_download(&state, id, &headers).await?
+    } else {
+        download_input(&state, id, &headers)
+            .await
+            .map_err(|_| ApiError::not_found("Transcode file not found"))?
+            .0
+    };
     read_file(&state.transcode, &key, &file).await
 }
 
@@ -158,7 +177,31 @@ pub async fn library_meta(
 pub async fn stop(
     State(state): State<AppState>,
     Path(id): Path<u64>,
+    headers: HeaderMap,
 ) -> Json<super::dto::OkResponse> {
-    state.transcode.stop(&format!("download-{id}")).await;
+    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+        state.transcode.stop(&key).await;
+    }
     Json(super::dto::OkResponse { ok: true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stream_key;
+
+    #[test]
+    fn stream_keys_identity_torrent_and_file() {
+        assert_eq!(stream_key("/api/stream/7/0"), "stream-7-0");
+        assert_eq!(stream_key("/api/stream/7/0"), stream_key("/api/stream/7/0"));
+        assert_ne!(stream_key("/api/stream/7/0"), stream_key("/api/stream/7/1"));
+        assert_ne!(stream_key("/api/stream/7/0"), stream_key("/api/stream/8/0"));
+    }
+
+    #[test]
+    fn stream_keys_fall_back_to_a_hash_for_unknown_paths() {
+        let first = stream_key("/api/library/example/stream");
+        let second = stream_key("/api/library/example/stream");
+        assert_eq!(first, second);
+        assert!(first.starts_with("stream-"));
+    }
 }

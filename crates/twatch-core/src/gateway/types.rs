@@ -150,6 +150,7 @@ pub struct DownloadSnapshot {
 pub struct ConfigView {
     pub theme: String,
     pub download_dir: String,
+    pub plugins_dir: String,
 }
 
 /// Everything the SPA needs for its first paint.
@@ -192,6 +193,7 @@ pub enum ToastLevel {
 pub enum MediaKind {
     Video,
     Audio,
+    Book,
     Image,
     Other,
 }

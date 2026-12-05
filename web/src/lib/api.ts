@@ -1,5 +1,10 @@
 import type {
   BootstrapSnapshot,
+  CatalogItem,
+  CatalogItemPage,
+  CatalogReleasePage,
+  CatalogRow,
+  CatalogSearchResponse,
   ConfigView,
   CoverInfo,
   DeleteReport,
@@ -7,6 +12,11 @@ import type {
   EmbeddedSubtitle,
   HistoryEntry,
   LibraryEntry,
+  MediaType,
+  PluginSettingsView,
+  PluginSummary,
+  RepositoryInstallResult,
+  RepositoryPreview,
   SearchConfig,
   SearchResult,
   SessionSnapshot,
@@ -91,6 +101,48 @@ export const api = {
 
   library: () => request<LibraryEntry[]>('/api/library'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
+
+  importBook: (url: string) => post<LibraryEntry>('/api/books/import', { url }),
+
+  plugins: () => request<PluginSummary[]>('/api/plugins'),
+  rescanPlugins: () => post<PluginSummary[]>('/api/plugins/rescan'),
+  setPluginEnabled: (id: string, enabled: boolean) =>
+    patch<PluginSummary>(`/api/plugins/${encodeURIComponent(id)}`, { enabled }),
+  removePlugin: (id: string) => del<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}`),
+  getPluginSettings: (id: string) =>
+    request<PluginSettingsView>(`/api/plugins/${encodeURIComponent(id)}/settings`),
+  putPluginSettings: (id: string, values: Record<string, unknown>) =>
+    put<PluginSettingsView>(`/api/plugins/${encodeURIComponent(id)}/settings`, { values }),
+  previewPluginRepository: (url: string) =>
+    post<RepositoryPreview>('/api/plugins/repository/preview', { url }),
+  installPlugins: (url: string, pluginIds: string[]) =>
+    post<RepositoryInstallResult>('/api/plugins/repository/install', { url, pluginIds }),
+  catalogRows: () => request<CatalogRow[]>('/api/catalog/rows'),
+  catalogLocal: (types: MediaType[] = []) => {
+    const params = new URLSearchParams()
+    if (types.length) params.set('types', types.join(','))
+    return request<CatalogItem[]>(`/api/catalog/local?${params.toString()}`)
+  },
+  catalogRow: (pluginId: string, catalogId: string, page = 0, query?: string) => {
+    const params = new URLSearchParams({ pluginId, catalogId, page: String(page) })
+    if (query) params.set('query', query)
+    return request<CatalogItemPage>(`/api/catalog/row?${params.toString()}`)
+  },
+  catalogSearch: (q: string, types: MediaType[] = [], page = 0) => {
+    const params = new URLSearchParams({ q, page: String(page) })
+    if (types.length) params.set('types', types.join(','))
+    return request<CatalogSearchResponse>(`/api/catalog/search?${params.toString()}`)
+  },
+  catalogItem: (pluginId: string, type: MediaType, id: string) => {
+    const params = new URLSearchParams({ pluginId, type, id })
+    return request<CatalogItem>(`/api/catalog/item?${params.toString()}`)
+  },
+  catalogReleases: (pluginId: string, type: MediaType, id: string, episodeId?: string) => {
+    const params = new URLSearchParams({ pluginId, type, id })
+    if (episodeId) params.set('episodeId', episodeId)
+    return request<CatalogReleasePage>(`/api/catalog/releases?${params.toString()}`)
+  },
+
   embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>
     request<EmbeddedSubtitle[]>(
       `/api/embedded-subtitles/${source}/${encodeURIComponent(String(id))}`,

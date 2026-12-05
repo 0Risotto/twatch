@@ -5,6 +5,40 @@ pub mod ports;
 
 pub use file_tree::FileTree;
 
+/// Stable identity for a torrent URL.
+///
+/// Magnet links are normalized to their BTIH info hash so the same torrent
+/// with different trackers or query parameters dedupes together. Other URLs
+/// are trimmed and kept as-is.
+#[must_use]
+pub fn torrent_identity(url: &str) -> String {
+    magnet_info_hash(url)
+        .map(|hash| format!("btih:{}", hash.to_ascii_lowercase()))
+        .unwrap_or_else(|| url.trim().to_owned())
+}
+
+/// Whether two URLs refer to the same torrent.
+#[must_use]
+pub fn same_torrent(left: &str, right: &str) -> bool {
+    torrent_identity(left) == torrent_identity(right)
+}
+
+fn magnet_info_hash(url: &str) -> Option<&str> {
+    let query = url.trim().strip_prefix("magnet:?")?;
+    for part in query.split('&') {
+        let Some(value) = part.strip_prefix("xt=urn:btih:") else {
+            continue;
+        };
+        let hash = value.trim();
+        let hex = hash.len() == 40 && hash.chars().all(|ch| ch.is_ascii_hexdigit());
+        let base32 = hash.len() == 32 && hash.chars().all(|ch| ch.is_ascii_alphanumeric());
+        if hex || base32 {
+            return Some(hash);
+        }
+    }
+    None
+}
+
 /// Opaque handle to a torrent managed by the engine.
 ///
 /// The raw identifier is owned by the adapter; domain code treats
@@ -78,4 +112,30 @@ pub struct FileStatus {
     pub watched: bool,
     pub downloaded: bool,
     pub downloading: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{same_torrent, torrent_identity};
+
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn magnet_identity_ignores_trackers_and_case() {
+        let first = format!("magnet:?xt=urn:btih:{HASH}&tr=udp%3A%2F%2Fone");
+        let second =
+            format!("magnet:?xt=urn:btih:{}&dn=Example&tr=udp%3A%2F%2Ftwo", HASH.to_uppercase());
+        assert_eq!(torrent_identity(&first), torrent_identity(&second));
+        assert!(same_torrent(&first, &second));
+        assert_eq!(torrent_identity(&first), format!("btih:{HASH}"));
+    }
+
+    #[test]
+    fn non_magnets_are_trimmed() {
+        assert_eq!(
+            torrent_identity(" https://example.com/file.torrent "),
+            "https://example.com/file.torrent"
+        );
+        assert!(!same_torrent("https://example.com/a.torrent", "https://example.com/b.torrent"));
+    }
 }

@@ -6,6 +6,7 @@ import {
   ArrowDownToLine,
   Clock3,
   Command,
+  Compass,
   Home,
   Keyboard,
   LibraryBig,
@@ -52,6 +53,14 @@ export function CommandPalette() {
         icon: Home,
         keywords: 'home add magnet start',
         run: go('/'),
+      },
+      {
+        id: 'catalog',
+        label: 'Open catalog',
+        hint: 'Search installed media plugins',
+        icon: Compass,
+        keywords: 'catalog discover plugins movies anime books music',
+        run: go('/catalog'),
       },
       {
         id: 'search',

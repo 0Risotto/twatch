@@ -1,0 +1,15 @@
+{
+  "apiVersion": 1,
+  "id": "demo.catalog",
+  "name": "Demo catalog",
+  "version": "1.0.0",
+  "description": "Synthetic catalog data for local development. No index and no network requests.",
+  "main": "index.js",
+  "types": ["movie", "series", "anime", "book", "music"],
+  "resources": ["search", "catalog", "meta", "releases"],
+  "releaseSources": ["torrent"],
+  "catalogs": [
+    { "id": "popular", "name": "Popular", "type": "movie" }
+  ],
+  "permissions": []
+}

@@ -1,7 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import Hls from 'hls.js'
 import type { RefObject } from 'react'
+
+export interface HlsAudioTrack {
+  id: number
+  name: string
+  lang: string
+  default: boolean
+  channels?: string
+}
+
+export interface HlsAudioController {
+  tracks: HlsAudioTrack[]
+  selected: number | null
+  select: (id: number) => void
+}
+
+interface HlsPlaybackOptions {
+  onAudioController?: (controller: HlsAudioController | null) => void
+}
 
 /**
  * Attach an HLS source to a media element when the browser cannot play it
@@ -10,10 +28,41 @@ import type { RefObject } from 'react'
 export function useHlsPlayback(
   source: string | null,
   mediaRef: RefObject<HTMLMediaElement | null>,
+  options: HlsPlaybackOptions = {},
 ) {
   const [hlsError, setHlsError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const isHls = Boolean(source?.endsWith('.m3u8'))
+  const hlsRef = useRef<Hls | null>(null)
+  const audioCallbackRef = useRef(options.onAudioController)
+  audioCallbackRef.current = options.onAudioController
+
+  const selectAudio = useCallback((id: number) => {
+    const hls = hlsRef.current
+    if (!hls) return
+    hls.audioTrack = id
+  }, [])
+
+  const publishAudio = useCallback(() => {
+    const hls = hlsRef.current
+    if (!hls) {
+      audioCallbackRef.current?.(null)
+      return
+    }
+    const tracks = (hls.audioTracks ?? []).map(track => ({
+      id: track.id,
+      name: track.name || track.lang || `Audio ${track.id + 1}`,
+      lang: track.lang ?? '',
+      default: Boolean(track.default),
+      channels: track.channels,
+    }))
+    if (tracks.length < 2) {
+      audioCallbackRef.current?.(null)
+      return
+    }
+    const selected = hls.audioTrack >= 0 ? hls.audioTrack : null
+    audioCallbackRef.current?.({ tracks, selected, select: selectAudio })
+  }, [selectAudio])
 
   useEffect(() => {
     setHlsError(false)
@@ -23,6 +72,7 @@ export function useHlsPlayback(
 
     if (!Hls.isSupported()) {
       if (media.canPlayType('application/vnd.apple.mpegurl')) {
+        audioCallbackRef.current?.(null)
         media.src = source
         return () => {
           media.removeAttribute('src')
@@ -39,19 +89,29 @@ export function useHlsPlayback(
       backBufferLength: 30,
       maxBufferLength: 30,
     })
+    hlsRef.current = hls
     hls.loadSource(source)
     hls.attachMedia(media)
     const onError = (_event: string, data: { fatal?: boolean }) => {
       if (data.fatal) setHlsError(true)
     }
+    const onAudio = () => publishAudio()
     hls.on(Hls.Events.ERROR, onError)
+    hls.on(Hls.Events.MANIFEST_PARSED, onAudio)
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
     return () => {
       hls.off(Hls.Events.ERROR, onError)
+      hls.off(Hls.Events.MANIFEST_PARSED, onAudio)
+      hls.off(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
+      hls.off(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
+      hlsRef.current = null
+      audioCallbackRef.current?.(null)
       hls.destroy()
       media.removeAttribute('src')
       media.load()
     }
-  }, [attempt, isHls, mediaRef, source])
+  }, [attempt, isHls, mediaRef, publishAudio, source])
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
 

@@ -32,6 +32,7 @@ const AUDIO = [
   'alac',
   'ape',
 ]
+const BOOK = ['epub', 'pdf', 'mobi', 'azw', 'azw3', 'fb2', 'djvu', 'cbz', 'cbr', 'cb7']
 const IMAGE = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'tiff', 'tif']
 const DIRECT_VIDEO = ['mp4', 'm4v', 'webm', 'ogv']
 
@@ -51,9 +52,11 @@ export function mediaForFiles(
     ? 'video'
     : AUDIO.includes(ext)
       ? 'audio'
-      : IMAGE.includes(ext)
-        ? 'image'
-        : 'other'
+      : BOOK.includes(ext)
+        ? 'book'
+        : IMAGE.includes(ext)
+          ? 'image'
+          : 'other'
   const playback: PlaybackMode = kind === 'video' && !DIRECT_VIDEO.includes(ext) ? 'hls' : 'direct'
   const resolvedStreamPath =
     streamPath && playback === 'hls'

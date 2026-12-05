@@ -9,6 +9,8 @@ const VIDEO_EXTENSIONS: &[&str] = &[
 const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "wav", "aac", "m4a", "mka", "ogg", "oga", "opus", "wma", "aiff", "alac", "ape",
 ];
+const BOOK_EXTENSIONS: &[&str] =
+    &["epub", "pdf", "mobi", "azw", "azw3", "fb2", "djvu", "cbz", "cbr", "cb7"];
 const IMAGE_EXTENSIONS: &[&str] =
     &["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "tiff", "tif"];
 const DIRECT_VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "webm", "ogv"];
@@ -24,6 +26,8 @@ pub(crate) fn media_kind(name: &str) -> MediaKind {
         MediaKind::Video
     } else if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
         MediaKind::Audio
+    } else if BOOK_EXTENSIONS.contains(&ext.as_str()) {
+        MediaKind::Book
     } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
         MediaKind::Image
     } else {
@@ -75,6 +79,8 @@ mod tests {
         assert_eq!(media_kind("movie.MKV"), MediaKind::Video);
         assert_eq!(media_kind("track.flac"), MediaKind::Audio);
         assert_eq!(media_kind("cover.jpg"), MediaKind::Image);
+        assert_eq!(media_kind("book.epub"), MediaKind::Book);
+        assert_eq!(media_kind("manual.pdf"), MediaKind::Book);
         assert_eq!(media_kind("notes.txt"), MediaKind::Other);
         assert_eq!(playback_mode("movie.mkv"), PlaybackMode::Hls);
         assert_eq!(playback_mode("movie.mp4"), PlaybackMode::Direct);

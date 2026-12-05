@@ -8,8 +8,12 @@ application includes the following third-party components.
 | Electron | MIT |
 | Chromium | BSD-style and other licenses, see Electron's `LICENSES.chromium.html` |
 | librqbit | MIT / Apache-2.0 |
+| rquickjs and QuickJS-NG (embedded plugin runtime) | MIT |
 | FFmpeg / ffprobe (bundled static binaries) | GPL-3.0-or-later |
 | JASSUB (libass + Emscripten runtime) | LGPL-2.1-or-later, with libass/fontconfig/FreeType components under their respective licenses |
+| Epub.ts (EPUB rendering) | BSD-2-Clause |
+| JSZip (EPUB archive parsing) | MIT OR GPL-3.0-or-later |
+| PDF.js (PDF rendering) | Apache-2.0 |
 | React, React DOM | MIT |
 | Lucide icons | ISC |
 | Motion | MIT |

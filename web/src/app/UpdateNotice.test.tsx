@@ -9,7 +9,11 @@ import { UpdateNotice } from './UpdateNotice'
 
 const bootstrap: BootstrapSnapshot = {
   version: '0.2.6',
-  config: { theme: 'mono-dark', downloadDir: '/downloads/twatch' },
+  config: {
+    theme: 'mono-dark',
+    downloadDir: '/downloads/twatch',
+    pluginsDir: '/config/twatch/plugins',
+  },
   session: null,
   downloads: [],
   themes: [],

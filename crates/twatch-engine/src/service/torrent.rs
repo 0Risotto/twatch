@@ -133,6 +133,15 @@ impl TorrentPort for TorrentEngineImpl {
         Ok(id)
     }
 
+    async fn update_files(&self, id: &TorrentId, indices: &[usize]) -> Result<()> {
+        let handle = self.managed_handle(id).await?;
+        let only_files: HashSet<usize> = indices.iter().copied().collect();
+        self.session
+            .update_only_files(&handle, &only_files)
+            .await
+            .context("Failed to update selected files")
+    }
+
     fn get_stats(&self, id: &TorrentId) -> Result<TorrentStats> {
         let stats = self
             .session
@@ -173,33 +182,79 @@ impl TorrentPort for TorrentEngineImpl {
         })
     }
 
-    async fn pause(&self, id: &TorrentId) -> Result<()> {
-        let handle = self
+    fn get_stats_for(&self, id: &TorrentId, indices: &[usize]) -> Result<TorrentStats> {
+        if indices.is_empty() {
+            return self.get_stats(id);
+        }
+        let (stats, file_sizes) = self
             .session
             .with_torrents(|torrents| {
                 for (tid, h) in torrents {
                     if tid == id.raw() {
-                        return Some(h.clone());
+                        let stats = h.stats();
+                        let sizes = h
+                            .with_metadata(|metadata| {
+                                metadata.file_infos.iter().map(|file| file.len).collect::<Vec<_>>()
+                            })
+                            .ok();
+                        return Some((stats, sizes));
                     }
                 }
                 None
             })
             .context("Torrent not found")?;
+        let Some(file_sizes) = file_sizes else {
+            return self.get_stats(id);
+        };
+
+        let mut total_size = 0_u64;
+        let mut downloaded = 0_u64;
+        for index in indices {
+            let Some(size) = file_sizes.get(*index) else {
+                continue;
+            };
+            total_size += size;
+            downloaded += stats.file_progress.get(*index).copied().unwrap_or(0).min(*size);
+        }
+        if total_size == 0 {
+            return self.get_stats(id);
+        }
+
+        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+        let mib_to_bytes = |mbps: f64| (mbps * 1024.0 * 1024.0).max(0.0) as u64;
+        #[allow(clippy::cast_precision_loss)]
+        let progress = downloaded as f64 / total_size as f64;
+        Ok(TorrentStats {
+            progress,
+            download_speed: stats
+                .live
+                .as_ref()
+                .map(|l| mib_to_bytes(l.download_speed.mbps))
+                .unwrap_or(0),
+            upload_speed: stats
+                .live
+                .as_ref()
+                .map(|l| mib_to_bytes(l.upload_speed.mbps))
+                .unwrap_or(0),
+            peers: stats.live.as_ref().map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
+            total_size,
+            downloaded,
+        })
+    }
+
+    async fn pause(&self, id: &TorrentId) -> Result<()> {
+        let handle = self.managed_handle(id).await?;
+        if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+            return Ok(());
+        }
         self.session.pause(&handle).await.context("Failed to pause torrent")
     }
 
     async fn resume(&self, id: &TorrentId) -> Result<()> {
-        let handle = self
-            .session
-            .with_torrents(|torrents| {
-                for (tid, h) in torrents {
-                    if tid == id.raw() {
-                        return Some(h.clone());
-                    }
-                }
-                None
-            })
-            .context("Torrent not found")?;
+        let handle = self.managed_handle(id).await?;
+        if matches!(handle.stats().state, librqbit::TorrentStatsState::Live) {
+            return Ok(());
+        }
         self.session.unpause(&handle).await.context("Failed to resume torrent")
     }
 
@@ -245,6 +300,24 @@ impl StreamPort for StreamUrlProvider {
 }
 
 impl TorrentEngineImpl {
+    async fn managed_handle(&self, id: &TorrentId) -> Result<Arc<librqbit::ManagedTorrent>> {
+        let handle = self
+            .session
+            .with_torrents(|torrents| {
+                for (tid, h) in torrents {
+                    if tid == id.raw() {
+                        return Some(h.clone());
+                    }
+                }
+                None
+            })
+            .context("Torrent not found")?;
+        tokio::time::timeout(std::time::Duration::from_secs(60), handle.wait_until_initialized())
+            .await
+            .context("Timed out waiting for torrent initialization")??;
+        Ok(handle)
+    }
+
     async fn add_torrent_with_opts(
         &self,
         url: &str,

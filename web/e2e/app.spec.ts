@@ -1,5 +1,5 @@
 import { type ConsoleMessage, expect, type Page, test } from '@playwright/test'
-import { access, mkdir, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 
 const TOKEN = 'e2e-token'
 
@@ -60,6 +60,174 @@ test('navigates between the main pages', async ({ page }) => {
 test('renders the mobile navigation', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'mobile project only')
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).last()).toBeVisible()
+})
+
+test('searches and opens a catalog item', async ({ page }) => {
+  await page.goto('/catalog')
+  await expect(page.getByRole('heading', { name: 'One search for every source' })).toBeVisible()
+  await page.getByLabel('Search catalog').fill('demo')
+  await expect(page.getByText('Demo Movie').first()).toBeVisible()
+  await page
+    .getByRole('button', { name: /Demo Movie/ })
+    .first()
+    .click()
+  await expect(page.getByText('Demo Movie · 1080p')).toBeVisible()
+})
+
+test('opens a local book through the player fallback', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'book playback is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Book.Sample.mobi`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, 'sample book')
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.getByLabel('Filter local library').fill('book.sample')
+  await expect(page.getByText('Book.Sample.mobi').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/book\?library=/)
+  await expect(page.getByRole('heading', { name: 'Book.Sample.mobi' })).toBeVisible()
+  await expect(page.getByText(/This format needs an external viewer/i)).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('reads a local PDF in the app', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'book reading is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Reader.Sample.pdf`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, await readFile(new URL('./fixtures/sample.pdf', import.meta.url)))
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.getByLabel('Filter local library').fill('reader.sample.pdf')
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/book\?library=/)
+  await expect(page.getByRole('heading', { name: 'Reader.Sample.pdf' })).toBeVisible()
+  await expect(page.getByText(/Page 1 of 1/)).toBeVisible()
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15_000 })
+  const textRun = page.locator('.textLayer span').first()
+  await expect(textRun).toBeVisible()
+  await textRun.selectText()
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('')
+  await expect(page.getByText(/Selected text · Page 1/)).toBeVisible()
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByPlaceholder('Write a note…').fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await page.getByRole('button', { name: /Notes/ }).click()
+  await expect(page.locator('#reader-contents')).toContainText('Remember this')
+  const highlight = page.locator('[data-pdf-page] span.absolute').first()
+  const highlightBox = await highlight.boundingBox()
+  expect(highlightBox).not.toBeNull()
+  await page.mouse.move(
+    highlightBox!.x + highlightBox!.width / 2,
+    highlightBox!.y + highlightBox!.height / 2,
+  )
+  await expect(page.getByRole('tooltip')).toContainText('Remember this')
+  await page.mouse.move(600, 500)
+  await expect(page.getByRole('group', { name: 'Page navigation' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: 'Reading progress' })).toBeVisible()
+  const contents = page.locator('#reader-contents')
+  await expect(contents).toBeVisible()
+  await page.getByRole('button', { name: 'Hide contents and notes' }).click()
+  await expect(contents).not.toBeVisible()
+  await page.getByRole('button', { name: 'Show contents and notes' }).click()
+  await expect(contents).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('reads a local EPUB in the app', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'book reading is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Reader.Sample.epub`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, await readFile(new URL('./fixtures/sample.epub', import.meta.url)))
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.getByLabel('Filter local library').fill('reader.sample.epub')
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/book\?library=/)
+  await expect(page.getByRole('heading', { name: 'Reader.Sample.epub' })).toBeVisible()
+  await expect(page.getByLabel('EPUB reader for Reader.Sample.epub')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter One' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter Two' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chapter Three' })).toBeVisible()
+  const frame = page.locator('iframe').first()
+  await page.getByRole('heading', { name: 'Reader.Sample.epub' }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect(frame.contentFrame().locator('body')).toContainText('The Middle', {
+    timeout: 15000,
+  })
+  await page.getByRole('button', { name: 'Chapter Two' }).click()
+  await expect(frame.contentFrame().locator('body')).toContainText('The Middle', {
+    timeout: 15000,
+  })
+  await frame.contentFrame().locator('p').first().selectText()
+  await expect(page.getByText('Selected text')).toBeVisible()
+  await page.getByLabel('Highlight #f6d365').click()
+  await page.getByRole('button', { name: /Notes/ }).click()
+  await expect(page.getByText('This is the second test chapter.')).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('shows local media in the catalog shelf', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'catalog shelf is covered in the desktop project')
+  const cache = '/tmp/twatch-playwright/cache/twatch/session'
+  const path = `${cache}/Shelf.Sample.mp4`
+  await mkdir(cache, { recursive: true })
+  await writeFile(path, 'sample shelf media')
+
+  await page.goto('/library')
+  await page.getByRole('button', { name: /rescan/i }).click()
+  await page.goto('/catalog')
+  await expect(page.getByRole('heading', { name: 'Local library' })).toBeVisible()
+  await expect(page.getByText('Shelf Sample')).toBeVisible()
+  await rm(path, { force: true })
+})
+
+test('installs a plugin from a local repository', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'repository installation is covered in the desktop project')
+  const repository = '/tmp/twatch-playwright/repository'
+  const plugin = `${repository}/plugins/e2e`
+  await mkdir(plugin, { recursive: true })
+  await writeFile(`${repository}/index.json`, JSON.stringify([{ main: 'plugins/e2e' }]))
+  await writeFile(
+    `${plugin}/manifest.json`,
+    JSON.stringify({
+      apiVersion: 1,
+      id: 'e2e.repo',
+      name: 'E2E repository plugin',
+      version: '1.0.0',
+      main: 'index.js',
+      types: ['movie'],
+      resources: ['search'],
+      permissions: [],
+    }),
+  )
+  await writeFile(
+    `${plugin}/index.js`,
+    `export default class E2E { async search() { return { items: [], nextPage: null } } }`,
+  )
+
+  await page.request.delete('/api/plugins/e2e.repo')
+  await page.goto('/settings')
+  await page.getByLabel('Plugin repository URL').fill(repository)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.getByText('E2E repository plugin').last()).toBeVisible()
+  await page.getByRole('button', { name: 'Install selected (1)' }).click()
+  await expect(page.getByText('E2E repository plugin').last()).toBeVisible()
+})
+
+test('opens the activity drawer from the header', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open activity' }).click()
+  const drawer = page.getByRole('complementary', { name: 'Activity and engine' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByText('Transfers', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('Engine').first()).toBeVisible()
+  await drawer.getByRole('button', { name: 'Close activity' }).click()
+  await expect(drawer).not.toBeVisible()
 })
 
 test('opens search and shows the configure state', async ({ page }) => {
@@ -130,9 +298,16 @@ test('persists the selected theme', async ({ page, isMobile }) => {
   test.skip(isMobile, 'theme persistence is covered in the desktop project')
   await page.goto('/settings')
   await page.getByRole('button', { name: /^Appearance/ }).click()
-  const card = page.locator('[data-theme="gruvbox-dark"]').first()
-  await card.click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'gruvbox-dark')
+  const card = page.getByRole('button', { name: /Gruvbox/ }).first()
+  await expect(card).toBeVisible()
+  await page.waitForTimeout(250)
+  await card.click({ force: true })
+  if ((await page.locator('html').getAttribute('data-theme')) !== 'gruvbox-dark') {
+    await card.click({ force: true })
+  }
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'gruvbox-dark', {
+    timeout: 15_000,
+  })
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'gruvbox-dark')

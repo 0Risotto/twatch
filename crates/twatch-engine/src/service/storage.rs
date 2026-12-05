@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use twatch_core::domain::history::HistoryEntry;
 use twatch_core::domain::history::ports::HistoryPort;
+use twatch_core::domain::torrent::same_torrent;
 
 /// Maximum number of history entries before older ones are evicted.
 const MAX_HISTORY: usize = 1000;
@@ -120,7 +121,7 @@ impl HistoryPort for RealStorage {
             .unwrap_or_default()
             .as_secs();
 
-        let old = state.data.history.iter().find(|e| e.url == url);
+        let old = state.data.history.iter().find(|e| same_torrent(&e.url, url));
 
         let custom_name = old.and_then(|e| e.custom_name.clone());
         let watched = old.map(|e| e.watched).unwrap_or(false);
@@ -129,7 +130,7 @@ impl HistoryPort for RealStorage {
         let downloaded_files = old.map(|e| e.downloaded_files.clone()).unwrap_or_default();
         let progress = old.map(|e| e.progress.clone()).unwrap_or_default();
 
-        state.data.history.retain(|e| e.url != url);
+        state.data.history.retain(|e| !same_torrent(&e.url, url));
 
         state.data.history.push(HistoryEntry {
             url: url.to_string(),
@@ -156,7 +157,7 @@ impl HistoryPort for RealStorage {
     fn mark_watched(&self, url: &str, file_name: &str) {
         let mut state = super::lock_state(&self.state);
         for e in &mut state.data.history {
-            if e.url == url {
+            if same_torrent(&e.url, url) {
                 e.watched = true;
                 if !e.watched_files.iter().any(|f| f == file_name) {
                     e.watched_files.push(file_name.to_string());
@@ -170,7 +171,7 @@ impl HistoryPort for RealStorage {
     fn mark_downloaded(&self, url: &str, file_name: &str) {
         let mut state = super::lock_state(&self.state);
         for e in &mut state.data.history {
-            if e.url == url {
+            if same_torrent(&e.url, url) {
                 e.downloaded = true;
                 if !e.downloaded_files.iter().any(|f| f == file_name) {
                     e.downloaded_files.push(file_name.to_string());
@@ -191,7 +192,7 @@ impl HistoryPort for RealStorage {
             .as_secs();
         let mut state = super::lock_state(&self.state);
         for entry in &mut state.data.history {
-            if entry.url == url {
+            if same_torrent(&entry.url, url) {
                 entry.progress.insert(
                     file_name.to_string(),
                     twatch_core::domain::history::PlaybackProgress {
@@ -209,7 +210,7 @@ impl HistoryPort for RealStorage {
     fn mark_deleted(&self, url: &str, file_name: &str) {
         let mut state = super::lock_state(&self.state);
         for e in &mut state.data.history {
-            if e.url == url {
+            if same_torrent(&e.url, url) {
                 e.watched_files.retain(|f| f != file_name);
                 e.downloaded_files.retain(|f| f != file_name);
                 e.progress.remove(file_name);
@@ -228,7 +229,7 @@ impl HistoryPort for RealStorage {
     fn rename_file(&self, url: &str, old_name: &str, new_name: &str) {
         let mut state = super::lock_state(&self.state);
         for e in &mut state.data.history {
-            if e.url == url {
+            if same_torrent(&e.url, url) {
                 for list in [&mut e.watched_files, &mut e.downloaded_files] {
                     for name in list.iter_mut() {
                         if name == old_name {

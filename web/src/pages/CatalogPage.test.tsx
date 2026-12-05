@@ -1,0 +1,304 @@
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
+
+import { api } from '@/lib/api'
+
+import { useAppStore } from '@/store/app'
+
+import { CatalogPage } from './CatalogPage'
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    plugins: vi.fn(),
+    catalogRows: vi.fn(),
+    catalogRow: vi.fn(),
+    catalogLocal: vi.fn(),
+    catalogSearch: vi.fn(),
+    catalogItem: vi.fn(),
+    catalogReleases: vi.fn(),
+    importBook: vi.fn(),
+  },
+}))
+
+const plugin: PluginSummary = {
+  id: 'demo.catalog',
+  name: 'Demo catalog',
+  version: '1.0.0',
+  description: 'Synthetic catalog',
+  types: ['movie', 'book'],
+  resources: ['search', 'meta', 'releases'],
+  catalogs: [],
+  releaseSources: ['torrent'],
+  permissions: [],
+  settings: [],
+  enabled: true,
+  error: null,
+}
+
+const item: CatalogItem = {
+  id: 'demo-movie',
+  pluginId: 'demo.catalog',
+  type: 'movie',
+  title: 'Demo Movie',
+  originalTitle: null,
+  year: 2026,
+  description: 'A synthetic movie.',
+  genres: ['Demo'],
+  externalIds: {},
+  artwork: { poster: null, background: null, logo: null },
+  episodes: [],
+  tracks: [],
+  authors: [],
+  artists: [],
+  album: null,
+  isbn: null,
+  metadata: {},
+}
+
+const release: CatalogRelease = {
+  id: 'demo-release',
+  pluginId: 'demo.catalog',
+  itemId: 'demo-movie',
+  episodeId: null,
+  title: 'Demo Movie · 1080p',
+  source: 'torrent',
+  quality: '1080p',
+  size: 123456789,
+  seeders: 12,
+  leechers: 2,
+  magnet: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+  url: null,
+}
+
+function renderPage(initialEntry = '/catalog?q=demo') {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Routes>
+          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/book" element={<div>Book route</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(api.catalogRows).mockResolvedValue([])
+  vi.mocked(api.catalogRow).mockResolvedValue({ items: [], nextPage: null })
+  vi.mocked(api.catalogLocal).mockResolvedValue([])
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  useAppStore.setState({ config: null })
+})
+
+describe('CatalogPage', () => {
+  it('shows merged catalog results and opens an item with its releases', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(item)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [release] })
+
+    renderPage()
+
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+    expect(screen.getByText('Demo catalog')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
+
+    expect(await screen.findByText('Demo Movie · 1080p')).toBeInTheDocument()
+    expect(screen.getByText('1080p')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
+  })
+
+  it('shows the plugin setup hint when no plugins are installed', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([])
+    useAppStore.setState({
+      config: {
+        theme: 'mono-dark',
+        downloadDir: '/downloads/twatch',
+        pluginsDir: '/config/twatch/plugins',
+      },
+    })
+
+    renderPage('/catalog')
+
+    expect(await screen.findByText(/No plugins installed/)).toBeInTheDocument()
+    expect(screen.getByText(/\/config\/twatch\/plugins/)).toBeInTheDocument()
+  })
+
+  it('shows local library items as catalog results with a local release', async () => {
+    const localItem: CatalogItem = {
+      ...item,
+      id: 'cache-local',
+      pluginId: 'local',
+      title: 'Local Movie',
+    }
+    const localRelease: CatalogRelease = {
+      ...release,
+      id: 'local:cache-local',
+      pluginId: 'local',
+      itemId: 'cache-local',
+      title: 'Local Movie.mp4',
+      source: 'local',
+      magnet: null,
+      size: 1234,
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [localItem], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(localItem)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [localRelease] })
+
+    renderPage('/catalog?q=local')
+
+    expect(await screen.findByText('Local Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Local Movie/ }))
+
+    expect(await screen.findByText('Local library')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('shows a local library shelf when idle', async () => {
+    const localItem: CatalogItem = {
+      ...item,
+      id: 'cache-shelf',
+      pluginId: 'local',
+      title: 'Shelf Movie',
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogLocal).mockResolvedValue([localItem])
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Local library' })).toBeInTheDocument()
+    expect(await screen.findByText('Shelf Movie')).toBeInTheDocument()
+  })
+
+  it('renders manifest catalog rows when the search is empty', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([
+      {
+        ...plugin,
+        catalogs: [{ id: 'popular', name: 'Popular', type: 'movie' }],
+      },
+    ])
+    vi.mocked(api.catalogRows).mockResolvedValue([
+      { pluginId: 'demo.catalog', id: 'popular', name: 'Popular', type: 'movie' },
+    ])
+    vi.mocked(api.catalogRow).mockResolvedValue({ items: [item], nextPage: null })
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Popular' })).toBeInTheDocument()
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+  })
+
+  it('filters idle catalog rows by the selected media type', async () => {
+    const bookItem: CatalogItem = {
+      ...item,
+      id: 'demo-book',
+      type: 'book',
+      title: 'Demo Book',
+    }
+    vi.mocked(api.plugins).mockResolvedValue([
+      {
+        ...plugin,
+        catalogs: [
+          { id: 'movies', name: 'Movies', type: 'movie' },
+          { id: 'books', name: 'Books', type: 'book' },
+        ],
+      },
+    ])
+    vi.mocked(api.catalogRows).mockResolvedValue([
+      { pluginId: 'demo.catalog', id: 'movies', name: 'Movies', type: 'movie' },
+      { pluginId: 'demo.catalog', id: 'books', name: 'Books', type: 'book' },
+    ])
+    vi.mocked(api.catalogRow).mockImplementation(async (_pluginId, catalogId) => ({
+      items: catalogId === 'books' ? [bookItem] : [item],
+      nextPage: null,
+    }))
+
+    renderPage('/catalog')
+
+    expect(await screen.findByRole('heading', { name: 'Movies' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Books' }))
+
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Movies' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Demo Book')).toBeInTheDocument()
+  })
+
+  it('imports a PDF book release and opens the reader', async () => {
+    const bookItem: CatalogItem = {
+      ...item,
+      id: 'book-item',
+      type: 'book',
+      title: 'Real Book',
+    }
+    const pdfRelease: CatalogRelease = {
+      ...release,
+      id: 'pdf-release',
+      itemId: bookItem.id,
+      title: 'Real Book · PDF',
+      source: 'http',
+      quality: 'PDF',
+      magnet: null,
+      url: 'https://example.test/book.pdf',
+    }
+    const imported = {
+      id: 'downloads-book',
+      name: 'book.pdf',
+      relativePath: 'books/book.pdf',
+      root: 'downloads' as const,
+      size: 1024,
+      modifiedMs: null,
+      streamPath: '/api/library/downloads-book/stream',
+      media: {
+        id: { kind: 'library' as const, value: 'downloads-book' },
+        title: 'book.pdf',
+        filename: 'book.pdf',
+        kind: 'book' as const,
+        playback: 'direct' as const,
+        streamPath: '/api/library/downloads-book/stream',
+        size: 1024,
+      },
+    }
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [bookItem], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(bookItem)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [pdfRelease] })
+    vi.mocked(api.importBook).mockResolvedValue(imported)
+
+    renderPage('/catalog?q=book')
+    await screen.findByText('Real Book')
+    fireEvent.click(screen.getByRole('button', { name: /Real Book/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Read PDF' }))
+
+    await waitFor(() =>
+      expect(api.importBook).toHaveBeenCalledWith('https://example.test/book.pdf'),
+    )
+    expect(await screen.findByText('Book route')).toBeInTheDocument()
+  })
+
+  it('passes the selected type to the search request', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+
+    renderPage()
+    await screen.findByText('Demo Movie')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Anime' }))
+    expect(api.catalogSearch).toHaveBeenLastCalledWith('demo', ['anime'], 0)
+  })
+})

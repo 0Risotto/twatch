@@ -170,7 +170,10 @@ fn walk(directory: &Path, depth: usize, state: &mut ScanState<'_>) {
         if !file_type.is_file() {
             continue;
         }
-        if !matches!(media::media_kind(&name), MediaKind::Video | MediaKind::Audio) {
+        if !matches!(
+            media::media_kind(&name),
+            MediaKind::Video | MediaKind::Audio | MediaKind::Book
+        ) {
             continue;
         }
         let Ok(metadata) = entry.metadata() else {

@@ -5,6 +5,7 @@ import type { RefObject } from 'react'
 
 import { cn } from '@/lib/cn'
 import { formatPlaybackTimes } from '@/lib/format'
+import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { VideoSurface } from '@/components/media/VideoSurface'
 
@@ -63,8 +64,13 @@ export function PlayerStage({
 }: PlayerStageProps) {
   const { state } = player
   const [controlsVisible, setControlsVisible] = useState(true)
+  const [audioController, setAudioController] = useState<HlsAudioController | null>(null)
   const hideTimer = useRef(0)
   const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
+
+  useEffect(() => {
+    setAudioController(null)
+  }, [streamUrl])
 
   const showControls = () => {
     setControlsVisible(true)
@@ -112,6 +118,7 @@ export function PlayerStage({
           className="h-full w-full bg-black object-contain"
           onClick={() => player.toggle()}
           onDoubleClick={toggleFullscreen}
+          onHlsAudioController={setAudioController}
           errorCopy={{
             title: 'Could not prepare browser playback',
             description:
@@ -337,6 +344,7 @@ export function PlayerStage({
                 selectedSubtitle={subtitles.selected}
                 subtitleDelay={subtitles.delay}
                 subtitleSize={subtitles.size}
+                audio={audioController}
                 getThumbnail={getThumbnail}
                 getCachedThumbnail={getCachedThumbnail}
                 prefetchThumbnail={prefetchThumbnail}

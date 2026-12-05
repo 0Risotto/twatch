@@ -149,8 +149,10 @@ export function PlayerSidebar({
               <Captions className="size-3.5 text-[var(--accent)]" />
               Subtitles
             </h2>
-            <span className="text-[10px] text-[var(--muted)]">
-              {subtitles.tracks.length} track{subtitles.tracks.length === 1 ? '' : 's'}
+            <span className="text-[10px] text-[var(--muted)]" aria-live="polite">
+              {subtitles.loadingEmbedded && subtitles.tracks.length === 0
+                ? 'Loading subtitles…'
+                : `${subtitles.tracks.length} track${subtitles.tracks.length === 1 ? '' : 's'}`}
             </span>
           </div>
           <select
@@ -161,11 +163,16 @@ export function PlayerSidebar({
             }}
             className="input mt-3 h-9 text-xs"
             aria-label="Subtitle track"
+            disabled={subtitles.loadingEmbedded && subtitles.tracks.length === 0}
           >
-            <option value="off">Off</option>
+            <option value="off">
+              {subtitles.loadingEmbedded && subtitles.tracks.length === 0
+                ? 'Loading subtitles…'
+                : 'Off'}
+            </option>
             {subtitles.tracks.map(subtitle => (
               <option
-                key={`${subtitle.external ? 'external' : 'torrent'}:${subtitle.index}`}
+                key={`${subtitle.embedded ? 'embedded' : subtitle.external ? 'external' : 'torrent'}:${subtitle.index}:${subtitle.name}`}
                 value={subtitle.name}
               >
                 {subtitleLabel(subtitle)}

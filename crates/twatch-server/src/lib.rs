@@ -14,6 +14,7 @@ pub mod transcode;
 pub mod ws;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
@@ -46,6 +47,21 @@ pub fn router(state: AppState) -> Router {
         .route("/api/library", get(routes::library))
         .route("/api/library/rescan", post(routes::rescan_library))
         .route("/api/library/{id}", delete(routes::delete_library))
+        .route("/api/books/import", post(routes::import_book))
+        .route("/api/plugins", get(routes::list_plugins))
+        .route("/api/plugins/rescan", post(routes::rescan_plugins))
+        .route("/api/plugins/{id}", patch(routes::set_plugin_enabled))
+        .route("/api/plugins/{id}", delete(routes::remove_plugin))
+        .route("/api/plugins/{id}/settings", get(routes::get_plugin_settings))
+        .route("/api/plugins/{id}/settings", put(routes::put_plugin_settings))
+        .route("/api/plugins/repository/preview", post(routes::preview_repository))
+        .route("/api/plugins/repository/install", post(routes::install_plugins))
+        .route("/api/catalog/rows", get(routes::catalog_rows))
+        .route("/api/catalog/row", get(routes::catalog_row))
+        .route("/api/catalog/local", get(routes::catalog_local))
+        .route("/api/catalog/search", get(routes::catalog_search))
+        .route("/api/catalog/item", get(routes::catalog_item))
+        .route("/api/catalog/releases", get(routes::catalog_releases))
         .route("/api/search", get(routes::search))
         .route("/api/search/config", get(routes::get_search_config))
         .route("/api/search/config", put(routes::put_search_config))
@@ -93,6 +109,15 @@ pub async fn serve(
     config: ServerConfig,
 ) -> anyhow::Result<()> {
     let state = AppState::new(gateway, Some(stream), covers, &config);
+    let reaper = Arc::clone(&state.transcode);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            reaper.reap_idle().await;
+        }
+    });
     let app = router(state);
     axum::serve(listener, app).await?;
     Ok(())

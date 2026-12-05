@@ -2,30 +2,62 @@ use super::*;
 
 impl Gateway {
     pub async fn pause_download(&self, id: DownloadId) -> GatewayResult<()> {
-        let torrent_id = {
-            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
-            downloads
-                .iter()
-                .find(|entry| entry.id == id)
-                .ok_or(GatewayError::DownloadNotFound)?
-                .torrent_id
-        };
-        if let Some(torrent_id) = torrent_id {
-            self.torrent.pause(&torrent_id).await?;
-        }
-        {
+        let (torrent_id, files, pause_engine) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
-                entry.mark_paused();
+            let entry = downloads
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or(GatewayError::DownloadNotFound)?;
+            entry.mark_paused();
+            let url = entry.url.clone();
+            match entry.torrent_id {
+                Some(torrent_id) => {
+                    let files = desired_files(&downloads, torrent_id);
+                    let has_pending = downloads.iter().any(|other| {
+                        other.id != id
+                            && ((other.torrent_id == Some(torrent_id)
+                                && matches!(
+                                    other.state,
+                                    DownloadState::Downloading | DownloadState::Streaming
+                                ))
+                                || (other.torrent_id.is_none()
+                                    && other.state == DownloadState::Starting
+                                    && same_torrent(&other.url, &url)))
+                    });
+                    (Some(torrent_id), files, !has_pending)
+                }
+                None => (None, Vec::new(), false),
+            }
+        };
+
+        if let Some(torrent_id) = torrent_id {
+            if pause_engine {
+                self.torrent.pause(&torrent_id).await?;
+            } else if let Err(error) = self.torrent.update_files(&torrent_id, &files).await {
+                tracing::warn!(
+                    torrent = torrent_id.raw(),
+                    "Could not update selected files after pause: {error:#}"
+                );
             }
         }
+
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
         Ok(())
     }
 
     pub async fn resume_download(&self, id: DownloadId) -> GatewayResult<()> {
-        let (torrent_id, kind, url, file_index, file_indices, subtitles, output_subfolder) = {
+        let (
+            torrent_id,
+            kind,
+            url,
+            file_index,
+            file_indices,
+            file_names,
+            subtitles,
+            output_subfolder,
+            was_paused,
+        ) = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let entry = downloads
                 .iter()
@@ -37,23 +69,62 @@ impl Gateway {
                 entry.url.clone(),
                 entry.file_index,
                 entry.file_indices.clone(),
+                entry.file_names.clone(),
                 entry.subtitles.clone(),
                 entry.output_subfolder.clone(),
+                entry.state == DownloadState::Paused,
             )
         };
 
         if let Some(torrent_id) = torrent_id {
-            self.torrent.resume(&torrent_id).await?;
-            {
+            let (files, needs_resume) = {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                let mut stream_id = None;
                 if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                     entry.state = if kind.is_streaming() {
                         DownloadState::Streaming
                     } else {
                         DownloadState::Downloading
                     };
+                    if kind.is_streaming() {
+                        entry.active = true;
+                        stream_id = Some(entry.id);
+                    }
                 }
+                if let Some(stream_id) = stream_id {
+                    for other in downloads.iter_mut() {
+                        if other.id != stream_id
+                            && other.kind.is_streaming()
+                            && other.torrent_id == Some(torrent_id)
+                        {
+                            other.active = false;
+                        }
+                    }
+                }
+                let has_other = downloads.iter().any(|other| {
+                    other.id != id
+                        && ((other.torrent_id == Some(torrent_id)
+                            && matches!(
+                                other.state,
+                                DownloadState::Downloading | DownloadState::Streaming
+                            ))
+                            || (other.torrent_id.is_none()
+                                && other.state == DownloadState::Starting
+                                && same_torrent(&other.url, &url)))
+                });
+                (desired_files(&downloads, torrent_id), was_paused && !has_other)
+            };
+
+            if let Err(error) = self.torrent.update_files(&torrent_id, &files).await {
+                tracing::warn!(
+                    torrent = torrent_id.raw(),
+                    "Could not update selected files after resume: {error:#}"
+                );
             }
+            if needs_resume {
+                self.torrent.resume(&torrent_id).await?;
+            }
+
             self.emit(GatewayEvent::DownloadsChanged);
             self.persist_downloads();
             return Ok(());
@@ -71,9 +142,21 @@ impl Gateway {
         self.persist_downloads();
 
         let config = self.config();
-        let output_dir = match output_subfolder {
+        let download_root = match &output_subfolder {
             Some(folder) => config.download_dir.join(folder),
-            None => config.download_dir,
+            None => config.download_dir.clone(),
+        };
+        let cache_root = match &output_subfolder {
+            Some(folder) => config.session_path.join(folder),
+            None => config.session_path.clone(),
+        };
+        let output_dir = if !kind.is_streaming()
+            && !file_names.iter().all(|name| download_root.join(name).exists())
+            && file_names.iter().all(|name| cache_root.join(name).exists())
+        {
+            cache_root
+        } else {
+            download_root
         };
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
@@ -126,14 +209,47 @@ impl Gateway {
         let Some((torrent_id, url, file_names)) = entry else {
             return Ok(());
         };
-        if let Some(torrent_id) = torrent_id {
-            self.torrent.remove(&torrent_id, false).await?;
+
+        let selection_update = if let Some(torrent_id) = torrent_id {
+            let (has_references, files) = {
+                let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                downloads.retain(|entry| entry.id != id);
+                activate_fallback_stream(&mut downloads, torrent_id);
+                (
+                    torrent_has_references(&downloads, torrent_id),
+                    desired_files(&downloads, torrent_id),
+                )
+            };
+            if has_references {
+                Some((torrent_id, files))
+            } else {
+                if let Err(error) = self.torrent.remove(&torrent_id, false).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not remove torrent: {error:#}"
+                    );
+                }
+                None
+            }
         } else {
             // The add task may still be running. Remember the id so the
             // eventual Ready event can remove the engine torrent.
             self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            self.downloads
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|entry| entry.id != id);
+            None
+        };
+
+        if let Some((torrent_id, files)) = selection_update
+            && let Err(error) = self.torrent.update_files(&torrent_id, &files).await
+        {
+            tracing::warn!(
+                torrent = torrent_id.raw(),
+                "Could not update selected files after removal: {error:#}"
+            );
         }
-        self.downloads.write().unwrap_or_else(|e| e.into_inner()).retain(|entry| entry.id != id);
 
         let session_changed = {
             let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());

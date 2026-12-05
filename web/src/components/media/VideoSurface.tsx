@@ -4,7 +4,7 @@ import { TriangleAlert } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 
 import { cn } from '@/lib/cn'
-import { useHlsPlayback } from '@/lib/useHlsPlayback'
+import { type HlsAudioController, useHlsPlayback } from '@/lib/useHlsPlayback'
 
 export interface VideoSurfaceError {
   title: string
@@ -24,6 +24,7 @@ interface VideoSurfaceProps {
   onDoubleClick?: () => void
   reloadOnRetry?: boolean
   errorCopy?: VideoSurfaceError | null
+  onHlsAudioController?: (controller: HlsAudioController | null) => void
   children?: ReactNode
 }
 
@@ -43,11 +44,14 @@ export function VideoSurface({
   onDoubleClick,
   reloadOnRetry = false,
   errorCopy,
+  onHlsAudioController,
   children,
 }: VideoSurfaceProps) {
   const localRef = useRef<HTMLVideoElement | null>(null)
   const resolvedRef = mediaRef ?? localRef
-  const { attempt, hlsError, isHls, retry } = useHlsPlayback(source, resolvedRef)
+  const { attempt, hlsError, isHls, retry } = useHlsPlayback(source, resolvedRef, {
+    onAudioController: onHlsAudioController,
+  })
 
   return (
     <div className={cn('relative', containerClassName)}>

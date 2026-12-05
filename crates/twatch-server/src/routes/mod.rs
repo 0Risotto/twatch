@@ -1,22 +1,27 @@
 //! REST API routes.
 
+mod books;
 mod covers;
 mod downloads;
 mod dto;
 mod embedded_subtitles;
 mod history;
 mod library;
+mod local_catalog;
+mod plugins;
 mod search;
 mod session;
 mod settings;
 mod transcode;
 
+pub use books::*;
 pub use covers::covers;
 pub use downloads::*;
 pub use dto::*;
 pub use embedded_subtitles::*;
 pub use history::*;
 pub use library::*;
+pub use plugins::*;
 pub use search::*;
 pub use session::*;
 pub use settings::*;
