@@ -14,6 +14,11 @@ import { PlayerPage } from './PlayerPage'
 
 import { withMedia } from '@/test/fixtures'
 
+vi.mock('@/features/player/useDirectAudioProbe', () => ({
+  hlsUrlFor: () => null,
+  useDirectAudioProbe: () => ({ pending: false, key: '', tracks: [], useHls: false }),
+}))
+
 const paused = withMedia({
   id: 9,
   torrentId: 7,

@@ -16,6 +16,7 @@ import type { PlaybackContextValue } from './playbackContext'
 import { PlaybackContext } from './playbackContext'
 import { downloadTrack, libraryTrack } from './playbackTrack'
 import { PlayerDock } from './PlayerDock'
+import { hlsUrlFor, useDirectAudioProbe } from './useDirectAudioProbe'
 import { useExternalSubtitle } from './useExternalSubtitle'
 import { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerShortcuts } from './usePlayerShortcuts'
@@ -85,6 +86,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     () => (activeLibrary ? libraryTrack(activeLibrary) : download ? downloadTrack(download) : null),
     [activeLibrary, download],
   )
+  const directAudio = useDirectAudioProbe(track)
 
   // Renew the server-side stream lease while this browser has the stream open.
   // The lease keeps the file selected even when other tabs stream other files
@@ -113,9 +115,31 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   )
   const video = track?.media.kind === 'video'
   const audio = track?.media.kind === 'audio'
-  const streamUrl = track?.streamPath ?? null
-  const inlineVideo = track?.media.playback === 'direct' && video
-  const transcodePath = track?.media.playback === 'hls' && video ? track.streamPath : null
+  const hlsActive = track?.media.playback === 'hls' || directAudio.useHls
+  const effectiveStreamPath =
+    directAudio.pending
+      ? null
+      : directAudio.useHls && track
+        ? hlsUrlFor(track)
+        : (track?.streamPath ?? null)
+  const playbackTrack = useMemo(() => {
+    if (!track) return null
+    if (track.streamPath === effectiveStreamPath && hlsActive === (track.media.playback === 'hls')) {
+      return track
+    }
+    return {
+      ...track,
+      streamPath: effectiveStreamPath,
+      media: {
+        ...track.media,
+        playback: hlsActive ? 'hls' : track.media.playback,
+        streamPath: effectiveStreamPath,
+      },
+    }
+  }, [effectiveStreamPath, hlsActive, track])
+  const streamUrl = effectiveStreamPath
+  const inlineVideo = !hlsActive && track?.media.playback === 'direct' && video
+  const transcodePath = hlsActive && video ? streamUrl : null
   const mode: 'full' | 'mini' = location.pathname === '/player' ? 'full' : 'mini'
 
   useEffect(() => {
@@ -251,14 +275,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (hasNext) playNext()
   }, [hasNext, playNext])
 
-  const hlsDuration = useHlsDuration(track?.media.playback === 'hls' ? streamUrl : null)
-  const player = useMediaPlayer(track, mediaRef, {
+  const hlsDuration = useHlsDuration(hlsActive ? streamUrl : null)
+  const player = useMediaPlayer(playbackTrack, mediaRef, {
     artworkUrl: cover?.url,
     duration: hlsDuration,
     onEnded: handleEnded,
   })
   const subtitles = useSubtitleTracks(
-    track,
+    playbackTrack,
     mediaRef,
     containerRef,
     subtitleCanvasRef,
@@ -323,7 +347,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
-      track,
+      track: playbackTrack,
       cover,
       player,
       subtitles,
@@ -373,7 +397,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setExternalSubtitle,
       subtitles,
       switchTo,
-      track,
+      playbackTrack,
     ],
   )
 

@@ -11,6 +11,7 @@ import { useAppStore } from '@/store/app'
 
 import { usePlayback } from '@/features/player/playbackContext'
 import { downloadTrack } from '@/features/player/playbackTrack'
+import { hlsUrlFor, useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
 
 import { PlayerEmptyState } from './player/PlayerEmptyState'
 import { PlayerHeader } from './player/PlayerHeader'
@@ -83,7 +84,12 @@ export function PlayerPage() {
       : (activeTrack ?? (autoDownload ? downloadTrack(autoDownload) : null))
 
   const download = track?.download ?? null
-  const streamUrl = track?.streamPath ?? null
+  const directAudio = useDirectAudioProbe(track)
+  const streamUrl = directAudio.pending
+    ? null
+    : directAudio.useHls && track
+      ? hlsUrlFor(track)
+      : (track?.streamPath ?? null)
   const kind = fileKind(track?.media.filename ?? '')
   const video = track?.media.kind === 'video'
   const audio = track?.media.kind === 'audio'
@@ -93,6 +99,7 @@ export function PlayerPage() {
   const queue = track?.queue ?? []
   const queueIndex = queue.findIndex(item => item.index === (track?.fileIndex ?? 0))
   const preparing = Boolean(download) && !streamUrl && download?.state !== 'failed'
+  const probingAudio = directAudio.pending
   const waitingForPeers = Boolean(download) && download?.peers === 0 && download?.speed === 0
   const bufferedAhead = Math.max(
     0,
@@ -155,6 +162,7 @@ export function PlayerPage() {
           previewable={previewable}
           dockActive={dockActive}
           preparing={preparing}
+          probingAudio={probingAudio}
           waitingForPeers={waitingForPeers}
           error={error}
           player={player}

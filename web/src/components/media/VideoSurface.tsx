@@ -5,6 +5,7 @@ import type { ReactNode, RefObject } from 'react'
 
 import { cn } from '@/lib/cn'
 import { type HlsAudioController, useHlsPlayback } from '@/lib/useHlsPlayback'
+import { useNativeAudioTracks } from '@/lib/useNativeAudioTracks'
 
 export interface VideoSurfaceError {
   title: string
@@ -52,6 +53,7 @@ export function VideoSurface({
   const { attempt, hlsError, isHls, retry } = useHlsPlayback(source, resolvedRef, {
     onAudioController: onHlsAudioController,
   })
+  useNativeAudioTracks(resolvedRef, !isHls, onHlsAudioController, source)
 
   return (
     <div className={cn('relative', containerClassName)}>

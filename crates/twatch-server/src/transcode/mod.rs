@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -25,6 +26,24 @@ const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
 /// can legitimately need several sessions from one torrent or across tabs;
 /// older idle sessions are still evicted first.
 const MAX_SESSIONS: usize = 4;
+
+/// One selectable audio stream in a source file.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTrackInfo {
+    /// Audio-relative index used by ffmpeg's `0:a:{index}` mapping.
+    pub index: usize,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub default: bool,
+}
+
+/// Source metadata collected before direct playback or transcoding.
+#[derive(Debug, Clone, Default)]
+pub struct MediaProbeInfo {
+    pub duration: Option<f64>,
+    pub audio: Vec<AudioTrackInfo>,
+}
 
 struct Session {
     dir: PathBuf,
@@ -239,10 +258,23 @@ impl TranscodeService {
         sessions.get(key)?.duration
     }
 
-    /// Probe source duration without starting an ffmpeg session.
-    pub async fn probe_duration(&self, input_url: &str, token: Option<&str>) -> Option<f64> {
+    /// Probe source metadata without starting an ffmpeg session.
+    pub async fn probe(&self, input_url: &str, token: Option<&str>) -> MediaProbeInfo {
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        probe_media(input_url, auth_header.as_deref()).await.duration
+        let probe = probe_media(input_url, auth_header.as_deref()).await;
+        MediaProbeInfo {
+            duration: probe.duration,
+            audio: probe
+                .audio
+                .into_iter()
+                .map(|stream| AudioTrackInfo {
+                    index: stream.index,
+                    language: stream.language,
+                    title: stream.title,
+                    default: stream.default,
+                })
+                .collect(),
+        }
     }
 
     /// Read one HLS file.  The key must already have an active session.
@@ -582,6 +614,11 @@ mod tests {
         assert!(dir.join("a0.m3u8").is_file());
         assert!(dir.join("a1.m3u8").is_file());
         assert!(dir.join("v0-seg00000.ts").is_file());
+
+        let probe = service.probe(source.to_str().expect("utf8 path"), None).await;
+        assert_eq!(probe.audio.len(), 2);
+        assert_eq!(probe.audio[0].language.as_deref(), Some("eng"));
+        assert_eq!(probe.audio[1].language.as_deref(), Some("jpn"));
 
         service.stop("fixture-multi").await;
         let _ = std::fs::remove_dir_all(scratch);

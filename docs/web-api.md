@@ -192,6 +192,15 @@ The SPA uses the direct byte-range player for MP4, M4V, WebM, and audio.
 Other video containers (MKV/HEVC, and files with unsupported audio) request an
 H.264/AAC HLS event playlist from `/api/transcode/...`.
 
+Direct MP4/M4V files are first checked through the matching
+`/api/transcode/{download|library}/{id}/meta` endpoint. Its response includes
+`audioTracks` (index, language, title, default). If there is more than one audio
+track and the browser does not expose native `HTMLMediaElement.audioTracks`
+selection (Chrome/Chromium), the player switches that file to the HLS path so
+the existing audio selector can switch tracks. Safari uses native direct
+playback and switches tracks without transcoding. The metadata-only probe does
+not start ffmpeg.
+
 The daemon probes the source with `ffprobe`. H.264 video is stream-copied;
 other video codecs are transcoded with libx264. Audio is transcoded to AAC.
 The first playlist and segment are produced before the playlist request

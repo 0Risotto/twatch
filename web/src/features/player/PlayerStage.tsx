@@ -66,9 +66,12 @@ export function PlayerStage({
   const [controlsVisible, setControlsVisible] = useState(true)
   const [audioController, setAudioController] = useState<HlsAudioController | null>(null)
   const hideTimer = useRef(0)
+  const streamUrlRef = useRef(streamUrl)
   const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
 
   useEffect(() => {
+    if (streamUrlRef.current === streamUrl) return
+    streamUrlRef.current = streamUrl
     setAudioController(null)
   }, [streamUrl])
 

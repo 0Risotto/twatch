@@ -2,7 +2,7 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
 
@@ -13,6 +13,11 @@ import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 import { PlayerPage } from './PlayerPage'
 
 import { withMedia } from '@/test/fixtures'
+
+vi.mock('@/features/player/useDirectAudioProbe', () => ({
+  hlsUrlFor: () => null,
+  useDirectAudioProbe: () => ({ pending: false, key: '', tracks: [], useHls: false }),
+}))
 
 const base: Omit<DownloadSnapshot, 'media'> = {
   id: 1,

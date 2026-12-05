@@ -22,6 +22,7 @@ interface PlayerSlotProps {
   previewable: boolean
   dockActive: boolean
   preparing: boolean
+  probingAudio: boolean
   waitingForPeers: boolean
   error: boolean
   player: Player
@@ -39,6 +40,7 @@ export function PlayerSlot({
   previewable,
   dockActive,
   preparing,
+  probingAudio,
   waitingForPeers,
   error,
   player,
@@ -118,9 +120,11 @@ export function PlayerSlot({
                 Preparing {previewable ? kindLabel(kind).toLowerCase() : 'file'}…
               </p>
               <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--muted)]">
-                {waitingForPeers
-                  ? 'Waiting for peers. The preview starts automatically once data starts moving.'
-                  : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'}
+                {probingAudio
+                  ? 'Checking the file for multiple audio tracks before playback starts.'
+                  : waitingForPeers
+                    ? 'Waiting for peers. The preview starts automatically once data starts moving.'
+                    : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'}
               </p>
             </div>
             <div className="w-56">
