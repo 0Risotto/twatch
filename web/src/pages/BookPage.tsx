@@ -254,6 +254,11 @@ export function BookPage() {
               )}
             />
             <span className="line-clamp-2">{node.label}</span>
+            {hasChildren ? (
+              <span className="ml-auto shrink-0 rounded-full bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--faint)]">
+                {node.children.length}
+              </span>
+            ) : null}
           </button>
         </div>
         {hasChildren && isExpanded ? <div>{node.children.map(renderTocNode)}</div> : null}
@@ -446,7 +451,7 @@ export function BookPage() {
 
       {entry && (
         <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[260px_minmax(0,1fr)]">
-          <aside className="panel min-h-0 overflow-hidden">
+          <aside className="panel flex min-h-0 flex-col overflow-hidden">
             <div className="flex items-center gap-1 border-b border-[var(--border-soft)] px-2 py-2">
               <button
                 type="button"
@@ -480,7 +485,7 @@ export function BookPage() {
                 )}
               </button>
             </div>
-            <div className="h-[calc(100%-46px)] overflow-y-auto p-2">
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {tab === 'contents' ? (
                 toc.length ? (
                   <div className="space-y-0.5">{tocTree.map(renderTocNode)}</div>
@@ -560,6 +565,20 @@ export function BookPage() {
                   )}
                 </div>
               )}
+            </div>
+            <div className="border-t border-[var(--border-soft)] px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                className="flex w-full items-center gap-1.5 rounded-[3px] px-1 py-1 text-left text-[9px] text-[var(--faint)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--muted)]"
+              >
+                <Keyboard className="size-3 text-[var(--accent)]" />
+                <span className="min-w-0 truncate">
+                  <span className="font-mono text-[var(--muted)]">↑↓</span> scroll ·{' '}
+                  <span className="font-mono text-[var(--muted)]">PgUp/PgDn</span> pages
+                </span>
+                <span className="ml-auto shrink-0 uppercase tracking-[0.08em]">Keys</span>
+              </button>
             </div>
           </aside>
 
