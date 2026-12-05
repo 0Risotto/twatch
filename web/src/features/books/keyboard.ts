@@ -1,4 +1,4 @@
-export type ReaderKeyAction = 'next' | 'prev' | 'up' | 'down'
+export type ReaderKeyAction = 'next' | 'prev' | 'up' | 'down' | 'first' | 'last'
 
 function isInteractive(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -28,16 +28,28 @@ export function readerKeyAction(
 
   switch (event.key) {
     case 'ArrowDown':
+    case 'j':
+    case 'J':
       return 'down'
     case 'ArrowUp':
+    case 'k':
+    case 'K':
       return 'up'
     case 'ArrowRight':
     case 'PageDown':
+    case 'n':
+    case 'N':
     case ' ':
       return 'next'
     case 'ArrowLeft':
     case 'PageUp':
+    case 'p':
+    case 'P':
       return 'prev'
+    case 'Home':
+      return 'first'
+    case 'End':
+      return 'last'
     default:
       return null
   }

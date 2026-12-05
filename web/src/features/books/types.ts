@@ -38,5 +38,7 @@ export interface ReaderHandle {
   goTo: (locator: string) => void
   next: () => void
   prev: () => void
+  first: () => void
+  last: () => void
   scrollBy: (delta: number) => void
 }

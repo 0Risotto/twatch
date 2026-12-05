@@ -459,8 +459,9 @@ repository code is fetched only when the user previews and installs it.
 - PDF page notes
 - scrollable reading stages
 - nested chapter navigation that opens the current branch
-- accelerated ArrowUp/ArrowDown scrolling with smooth movement
-- PageUp/PageDown and space page turns
+- focusable content with accelerated ArrowUp/ArrowDown or J/K scrolling
+- PageUp/PageDown, Space, or N/P page turns; Home/End jump to book boundaries
+- an in-reader keyboard shortcut panel
 - EPUB two-page mode and PDF text selection
 - future: PDF two-page mode, PDF text highlights, multi-book tabs, bookmarks
 

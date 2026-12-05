@@ -10,11 +10,13 @@ import {
   Columns2,
   ExternalLink,
   Highlighter,
+  Keyboard,
   ListTree,
   Minus,
   Plus,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-react'
 
 import { api } from '@/lib/api'
@@ -33,6 +35,14 @@ import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/ty
 import { useReaderState } from '@/features/books/useReaderState'
 
 type SidebarTab = 'contents' | 'notes'
+
+function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[var(--fg)]">
+      {children}
+    </kbd>
+  )
+}
 
 function formatOf(name: string): string {
   const extension = name.split('.').pop()?.toUpperCase()
@@ -93,6 +103,7 @@ export function BookPage() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [tab, setTab] = useState<SidebarTab>('contents')
   const [pageNote, setPageNote] = useState('')
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const heldScroll = useRef<ScrollGesture | null>(null)
 
   const progress: ReaderProgress = state.progress
@@ -174,12 +185,14 @@ export function BookPage() {
         reader.current?.scrollBy(delta)
         return
       }
-      if (action === 'next') reader.current?.next()
+      if (action === 'first') reader.current?.first()
+      else if (action === 'last') reader.current?.last()
+      else if (action === 'next') reader.current?.next()
       else reader.current?.prev()
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (!heldScroll.current) return
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      if (!['ArrowDown', 'ArrowUp', 'j', 'J', 'k', 'K'].includes(event.key)) return
       heldScroll.current = null
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -279,7 +292,7 @@ export function BookPage() {
 
   return (
     <div className="flex h-[calc(100dvh-112px)] min-h-0 flex-col gap-3 overflow-hidden max-md:h-[calc(100dvh-176px)]">
-      <div className="panel flex flex-wrap items-center gap-2 px-3 py-2">
+      <div className="panel relative flex flex-wrap items-center gap-2 px-3 py-2">
         <Button variant="ghost" size="sm" onClick={back} aria-label="Back">
           <ArrowLeft className="size-4" />
           <span className="hidden sm:inline">Back</span>
@@ -303,8 +316,8 @@ export function BookPage() {
         <div className="flex items-center gap-1">
           <IconButton
             label="Previous page"
-            title="Previous page · Left arrow / Page Up"
-            aria-keyshortcuts="ArrowLeft PageUp"
+            title="Previous page · Left arrow / Page Up / P"
+            aria-keyshortcuts="ArrowLeft PageUp P"
             variant="ghost"
             size="sm"
             onClick={() => reader.current?.prev()}
@@ -313,8 +326,8 @@ export function BookPage() {
           </IconButton>
           <IconButton
             label="Next page"
-            title="Next page · Right arrow / Page Down / Space"
-            aria-keyshortcuts="ArrowRight PageDown Space"
+            title="Next page · Right arrow / Page Down / Space / N"
+            aria-keyshortcuts="ArrowRight PageDown Space N"
             variant="ghost"
             size="sm"
             onClick={() => reader.current?.next()}
@@ -359,6 +372,72 @@ export function BookPage() {
             >
               <Plus className="size-3.5" />
             </IconButton>
+          </div>
+        )}
+        <IconButton
+          label="Keyboard shortcuts"
+          title="Keyboard shortcuts"
+          aria-expanded={shortcutsOpen}
+          variant={shortcutsOpen ? 'secondary' : 'ghost'}
+          size="sm"
+          onClick={() => setShortcutsOpen(open => !open)}
+        >
+          <Keyboard className="size-4" />
+        </IconButton>
+
+        {shortcutsOpen && (
+          <div
+            role="dialog"
+            aria-label="Reader keyboard shortcuts"
+            className="absolute right-2 top-[calc(100%+4px)] z-30 w-[min(340px,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                  Reader keyboard
+                </p>
+                <p className="mt-1 text-[10px] leading-relaxed text-[var(--faint)]">
+                  Tab into the book or click the page to put keys in context.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close keyboard shortcuts"
+                className="text-[var(--faint)] hover:text-[var(--fg)]"
+                onClick={() => setShortcutsOpen(false)}
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+            <ul className="mt-3 space-y-1.5 text-[11px] text-[var(--muted)]">
+              <li className="flex items-center justify-between gap-3">
+                <span>Scroll</span>
+                <span className="flex items-center gap-1">
+                  <Kbd>↑</Kbd>
+                  <Kbd>↓</Kbd>
+                  <span className="px-0.5 text-[var(--faint)]">or</span>
+                  <Kbd>J</Kbd>
+                  <Kbd>K</Kbd>
+                </span>
+              </li>
+              <li className="flex items-center justify-between gap-3">
+                <span>Page / chapter</span>
+                <span className="flex items-center gap-1">
+                  <Kbd>PgUp</Kbd>
+                  <Kbd>PgDn</Kbd>
+                  <span className="px-0.5 text-[var(--faint)]">or</span>
+                  <Kbd>N</Kbd>
+                  <Kbd>P</Kbd>
+                </span>
+              </li>
+              <li className="flex items-center justify-between gap-3">
+                <span>Jump</span>
+                <span className="flex items-center gap-1">
+                  <Kbd>Home</Kbd>
+                  <Kbd>End</Kbd>
+                </span>
+              </li>
+            </ul>
           </div>
         )}
       </div>
@@ -484,7 +563,22 @@ export function BookPage() {
             </div>
           </aside>
 
-          <section className="flex min-h-0 flex-col gap-3">
+          <section
+            tabIndex={0}
+            aria-label="Book content"
+            aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End"
+            onPointerDown={event => {
+              if (
+                event.target instanceof HTMLElement &&
+                event.target.closest('button, a, input, textarea, select')
+              ) {
+                return
+              }
+              setShortcutsOpen(false)
+              event.currentTarget.focus({ preventScroll: true })
+            }}
+            className="flex min-h-0 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
+          >
             {isEpub && (
               <EpubReader
                 ref={reader}

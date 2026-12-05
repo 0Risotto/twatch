@@ -72,6 +72,14 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
   const [copied, setCopied] = useState(false)
 
   const scrollBy = (delta: number) => scrollElementBy(viewerRef.current, delta)
+  const first = () => {
+    const locator = tocRef.current[0]?.locator
+    void renditionRef.current?.display(locator || undefined)
+  }
+  const last = () => {
+    const locator = tocRef.current[tocRef.current.length - 1]?.locator
+    if (locator) void renditionRef.current?.display(locator)
+  }
 
   useImperativeHandle(ref, () => ({
     goTo(locator) {
@@ -83,6 +91,8 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     prev() {
       void renditionRef.current?.prev()
     },
+    first,
+    last,
     scrollBy,
   }))
 
@@ -147,11 +157,22 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
             scrollElementBy(viewerRef.current, delta)
             return
           }
+          if (action === 'first') {
+            const locator = tocRef.current[0]?.locator
+            void rendition.display(locator || undefined)
+            return
+          }
+          if (action === 'last') {
+            const locator = tocRef.current[tocRef.current.length - 1]?.locator
+            if (locator) void rendition.display(locator)
+            return
+          }
           if (action === 'next') void rendition.next()
           else void rendition.prev()
         })
         document.addEventListener('keyup', (event: KeyboardEvent) => {
-          if (!heldScroll || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+          const scrollKey = ['ArrowDown', 'ArrowUp', 'j', 'J', 'k', 'K'].includes(event.key)
+          if (!heldScroll || !scrollKey) return
           heldScroll = null
         })
       })

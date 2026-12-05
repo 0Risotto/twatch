@@ -199,6 +199,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   const contentRef = useRef<HTMLDivElement>(null)
   const pageRefs = useRef(new Map<number, HTMLDivElement>())
   const pdfRef = useRef<PDFDocumentProxy | null>(null)
+  const initialAppliedRef = useRef(false)
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
   const [numPages, setNumPages] = useState(0)
   const [width, setWidth] = useState(0)
@@ -212,11 +213,11 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   }, [])
 
   const scrollToPage = useCallback(
-    (page: number) => {
+    (page: number, smooth = true) => {
       const target = Math.max(1, Math.min(numPages || page, page))
       setCurrentPage(target)
       const node = pageRefs.current.get(target)
-      node?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      node?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
     },
     [numPages],
   )
@@ -236,6 +237,12 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
     },
     prev() {
       scrollToPage(currentPage - 1)
+    },
+    first() {
+      scrollToPage(1, false)
+    },
+    last() {
+      scrollToPage(numPages, false)
     },
     scrollBy,
   }))
@@ -302,7 +309,12 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   }, [currentPage, numPages, onProgress])
 
   useEffect(() => {
-    if (!numPages) return
+    initialAppliedRef.current = false
+  }, [entry.streamPath])
+
+  useEffect(() => {
+    if (!numPages || initialAppliedRef.current) return
+    initialAppliedRef.current = true
     const initial = pageFromLocator(initialLocator)
     if (initial > 1) {
       requestAnimationFrame(() => scrollToPage(initial))
