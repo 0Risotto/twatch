@@ -14,13 +14,16 @@ use std::path::PathBuf;
 /// with these defaults.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
-    /// Directory for the librqbit session state (default: `$XDG_CACHE_HOME/twatch/session`).
+    /// Directory for librqbit/DHT state and legacy stream-cache files
+    /// (default: `$XDG_CACHE_HOME/twatch/session`).  New streamed and
+    /// downloaded media is stored under [`Self::download_dir`].
     #[serde(default)]
     pub session_path: PathBuf,
     /// Directory for persistent config/history data (default: `$XDG_CONFIG_HOME/twatch`).
     #[serde(default)]
     pub config_dir: PathBuf,
-    /// Directory for completed downloads (default: `$XDG_DOWNLOAD_DIR/twatch`).
+    /// Directory for all downloaded and streamed media
+    /// (default: `$XDG_DOWNLOAD_DIR/twatch`).
     #[serde(default)]
     pub download_dir: PathBuf,
     /// Base filename for the history JSON file inside `config_dir` (default: `"history.json"`).

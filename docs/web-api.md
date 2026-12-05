@@ -36,7 +36,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/downloads/{id}/resume` | Resume (or re-add a restored transfer) |
 | POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
 | DELETE | `/api/downloads/{id}` | Remove torrent from the engine |
-| GET | `/api/library` | Indexed local media from the cache and downloads roots |
+| GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
 | GET | `/api/search?q=&page=` | Search the configured JSON API |
@@ -174,8 +174,10 @@ player can provide next/previous/autoplay without re-fetching the session.
 
 The library scans two roots:
 
-- `Config.session_path` (default `$XDG_CACHE_HOME/twatch/session`)
-- `Config.download_dir` (default `$XDG_DOWNLOAD_DIR/twatch`)
+- `Config.download_dir` (default `$XDG_DOWNLOAD_DIR/twatch`) — all new streamed
+  and batch-downloaded media
+- `Config.session_path` (default `$XDG_CACHE_HOME/twatch/session`) — librqbit
+  state plus legacy files from older twatch versions
 
 Only non-empty video and audio files are indexed. Hidden directories, symlinks,
 and temporary/partial files without a media extension are skipped. The scan is

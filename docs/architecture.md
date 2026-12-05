@@ -57,8 +57,8 @@ implementations.
 | Data | Path |
 | --- | --- |
 | History | `$XDG_CONFIG_HOME/twatch/history.json` |
-| Session cache | `$XDG_CACHE_HOME/twatch/session/` |
-| Downloads | `$XDG_DOWNLOAD_DIR/twatch/` |
+| Session state | `$XDG_CACHE_HOME/twatch/session/` |
+| Downloads and streamed media | `$XDG_DOWNLOAD_DIR/twatch/` |
 | Web token | `$XDG_CONFIG_HOME/twatch/server-token` |
 | Web theme | `web_theme` in `$XDG_CONFIG_HOME/twatch/config.json` |
 | Covers | `$XDG_CONFIG_HOME/twatch/covers.json` |

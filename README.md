@@ -1,10 +1,10 @@
 # twatch
 
 Desktop and web torrent streaming client. Browse, preview, stream, and download
-torrents from the Electron app or a local browser console. Completed downloads
-and movies already in the twatch cache are indexed in a local library. Browser
-formats stream directly; MKV/HEVC files are prepared locally with ffmpeg and
-played in the same web player.
+torrents from the Electron app or a local browser console. Downloaded and
+streamed media is indexed in a local library. Browser formats stream directly;
+MKV/HEVC files are prepared locally with ffmpeg and played in the same web
+player.
 
 The backend is Rust: `librqbit` for the engine, `tokio` for async work, and
 `axum` for the local web API. No Node server runs at runtime.

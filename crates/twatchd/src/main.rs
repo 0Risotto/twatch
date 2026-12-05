@@ -217,8 +217,12 @@ async fn run() -> Result<()> {
     let url = format!("http://{local_addr}");
     write_running_url(&config.config_dir, &url)?;
 
+    // Streams and batch downloads share one durable output root.  librqbit
+    // keeps a single handle (and one output folder) per info hash, so using
+    // the downloads directory for both avoids surprise cache/downloads splits
+    // when a stream and a download share the same torrent.
     let session = librqbit::Session::new_with_opts(
-        config.session_path.clone(),
+        config.download_dir.clone(),
         librqbit::SessionOptions {
             dht_config: Some(librqbit::dht::PersistentDhtConfig {
                 config_filename: Some(config.session_path.join("dht.json")),
