@@ -23,7 +23,9 @@ use crate::domain::history::ports::HistoryPort;
 use crate::domain::search::ports::SearchPort;
 use crate::domain::search::{SearchConfig, SearchResult};
 use crate::domain::torrent::ports::TorrentPort;
-use crate::domain::torrent::{TorrentFile, TorrentId, TorrentStats};
+use crate::domain::torrent::{
+    TorrentFile, TorrentId, TorrentStats, same_torrent, torrent_identity,
+};
 use crate::theme;
 use library::LibraryFile;
 

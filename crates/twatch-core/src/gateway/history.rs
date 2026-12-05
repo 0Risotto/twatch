@@ -11,7 +11,7 @@ impl Gateway {
             .history
             .history()
             .iter()
-            .position(|entry| entry.url == url)
+            .position(|entry| same_torrent(&entry.url, url))
             .ok_or(GatewayError::HistoryNotFound)?;
         Ok(self.history.rename_entry(index, name)?)
     }
@@ -21,7 +21,7 @@ impl Gateway {
             .history
             .history()
             .iter()
-            .position(|entry| entry.url == url)
+            .position(|entry| same_torrent(&entry.url, url))
             .ok_or(GatewayError::HistoryNotFound)?;
         Ok(self.history.remove_entry(index)?)
     }
@@ -40,7 +40,7 @@ impl Gateway {
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             for entry in downloads.iter_mut() {
-                if entry.url == url
+                if same_torrent(&entry.url, url)
                     && entry.label == file_name
                     && entry.resume_position != Some(position)
                 {

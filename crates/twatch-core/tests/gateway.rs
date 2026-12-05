@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-
+use serde_json::json;
 use tokio::sync::Notify;
 use twatch_core::config::Config;
 use twatch_core::domain::common::spawner::TaskSpawner;
@@ -380,6 +380,86 @@ async fn watch_file_reuses_an_active_stream() {
     let downloads = gateway.downloads();
     assert_eq!(downloads.len(), 1);
     assert_eq!(downloads[0].state, DownloadState::Streaming);
+}
+
+#[tokio::test]
+async fn watch_file_reuses_stream_across_magnet_variants() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+
+    gateway.preview(&format!("magnet:?xt=urn:btih:{HASH}&tr=one")).await.unwrap();
+    let first = gateway.watch_file(0).unwrap();
+    gateway.preview(&format!("magnet:?xt=urn:btih:{}&tr=two", HASH.to_uppercase())).await.unwrap();
+    let second = gateway.watch_file(0).unwrap();
+
+    assert_eq!(first.id, second.id);
+    assert_eq!(gateway.downloads().len(), 1);
+}
+
+#[tokio::test]
+async fn batch_download_reuses_the_active_transfer() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    let first = gateway.download_files(&[0, 1]).unwrap();
+    let second = gateway.download_files(&[1, 0]).unwrap();
+    assert_eq!(first.id, second.id);
+    assert_eq!(gateway.downloads().len(), 1);
+}
+
+#[test]
+fn restore_deduplicates_persisted_downloads() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    let older = format!("magnet:?xt=urn:btih:{HASH}&tr=one");
+    let newer = format!("magnet:?xt=urn:btih:{}&tr=two", HASH.to_uppercase());
+    let entries = json!([
+        {
+            "id": 1,
+            "url": older,
+            "torrent_name": "Test Torrent",
+            "label": "older",
+            "file_names": ["one.bin"],
+            "total_size": 1,
+            "downloaded": 0,
+            "progress": 0.0,
+            "is_streaming": true,
+            "state": "paused",
+            "file_index": 0,
+            "file_indices": [],
+            "output_subfolder": null,
+            "queue": [],
+            "subtitles": []
+        },
+        {
+            "id": 2,
+            "url": newer,
+            "torrent_name": "Test Torrent",
+            "label": "newer",
+            "file_names": ["one.bin"],
+            "total_size": 1,
+            "downloaded": 0,
+            "progress": 0.0,
+            "is_streaming": true,
+            "state": "paused",
+            "file_index": 0,
+            "file_indices": [],
+            "output_subfolder": null,
+            "queue": [],
+            "subtitles": []
+        }
+    ]);
+    std::fs::write(dir.join("config").join("downloads.json"), entries.to_string()).unwrap();
+
+    gateway.restore_downloads();
+
+    let downloads = gateway.downloads();
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].label, "newer");
+    assert_eq!(downloads[0].id, 2);
 }
 
 #[tokio::test]

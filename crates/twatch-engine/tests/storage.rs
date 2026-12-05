@@ -42,6 +42,26 @@ fn duplicate_url_moves_to_front() {
 }
 
 #[test]
+fn magnet_variants_share_a_history_entry() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let tmp = std::env::temp_dir().join("twatch_test_storage_magnet");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let s = test_storage(&tmp, "magnet.json");
+
+    s.add_entry(&format!("magnet:?xt=urn:btih:{HASH}&tr=one"), "First");
+    s.add_entry(&format!("magnet:?xt=urn:btih:{}&tr=two", HASH.to_uppercase()), "Second");
+    let history = s.history();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].torrent_name, "Second");
+    assert!(history[0].url.contains("tr=two"));
+
+    s.set_progress(&format!("magnet:?xt=urn:btih:{HASH}&tr=one"), "file.mkv", 12.0, 100.0);
+    assert_eq!(s.history()[0].progress["file.mkv"].position, 12.0);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
 fn rename_persists() {
     let tmp = std::env::temp_dir().join("twatch_test_storage_rename");
     let _ = std::fs::remove_dir_all(&tmp);

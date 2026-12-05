@@ -6,8 +6,12 @@ impl Gateway {
         let info = self.torrent.preview(url).await?;
         self.history.add_entry(url, &info.name);
 
-        let entry = self.history.history().into_iter().find(|entry| entry.url == url).unwrap_or(
-            HistoryEntry {
+        let entry = self
+            .history
+            .history()
+            .into_iter()
+            .find(|entry| same_torrent(&entry.url, url))
+            .unwrap_or(HistoryEntry {
                 url: url.to_owned(),
                 custom_name: None,
                 torrent_name: info.name.clone(),
@@ -17,8 +21,7 @@ impl Gateway {
                 downloaded: false,
                 downloaded_files: Vec::new(),
                 progress: std::collections::BTreeMap::new(),
-            },
-        );
+            });
 
         let mut session = SessionState::new(
             url.to_owned(),

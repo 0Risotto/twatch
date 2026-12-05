@@ -1,4 +1,17 @@
+use std::collections::HashMap;
+
 use super::*;
+
+fn persisted_key(entry: &PersistedDownload) -> String {
+    if entry.is_streaming {
+        format!("stream:{}:{}", torrent_identity(&entry.url), entry.file_index)
+    } else {
+        let mut indices = entry.file_indices.clone();
+        indices.sort_unstable();
+        indices.dedup();
+        format!("download:{}:{indices:?}", torrent_identity(&entry.url))
+    }
+}
 
 impl Gateway {
     /// Write the durable download list next to the history file.
@@ -29,15 +42,29 @@ impl Gateway {
             return;
         }
 
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut deduped: Vec<PersistedDownload> = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let key = persisted_key(&entry);
+            if let Some(&index) = seen.get(&key) {
+                if entry.id > deduped[index].id {
+                    deduped[index] = entry;
+                }
+            } else {
+                seen.insert(key, deduped.len());
+                deduped.push(entry);
+            }
+        }
+
         let history = self.history.history();
         let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-        for entry in entries {
+        for entry in deduped {
             if downloads.iter().any(|download| download.id == DownloadId::new(entry.id)) {
                 continue;
             }
             let resume_position = history
                 .iter()
-                .find(|history| history.url == entry.url)
+                .find(|history| same_torrent(&history.url, &entry.url))
                 .and_then(|history| history.progress.get(&entry.label))
                 .map(|progress| progress.position);
             let completed = entry.state == DownloadState::Completed;

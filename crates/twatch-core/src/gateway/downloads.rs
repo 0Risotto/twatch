@@ -19,7 +19,7 @@ impl Gateway {
         if let Some(existing) =
             self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().find(|entry| {
                 entry.kind == TransferKind::Stream
-                    && entry.url == url
+                    && same_torrent(&entry.url, &url)
                     && entry.file_index == file.index
                     && !matches!(entry.state, DownloadState::Failed)
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
@@ -32,7 +32,7 @@ impl Gateway {
             .history
             .history()
             .iter()
-            .find(|entry| entry.url == url)
+            .find(|entry| same_torrent(&entry.url, &url))
             .and_then(|entry| entry.progress.get(&file.name))
             .map(|progress| progress.position);
 
@@ -92,7 +92,10 @@ impl Gateway {
 
     /// Start a batch download of the selected files.
     pub fn download_files(&self, indices: &[usize]) -> GatewayResult<DownloadSnapshot> {
-        if indices.is_empty() {
+        let mut selected = indices.to_vec();
+        selected.sort_unstable();
+        selected.dedup();
+        if selected.is_empty() {
             return Err(GatewayError::NoFilesSelected);
         }
 
@@ -101,7 +104,7 @@ impl Gateway {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let files: Vec<TorrentFile> =
-                indices.iter().filter_map(|index| session.files.get(*index).cloned()).collect();
+                selected.iter().filter_map(|index| session.files.get(*index).cloned()).collect();
             if files.is_empty() {
                 return Err(GatewayError::NoMatchingFiles);
             }
@@ -123,6 +126,37 @@ impl Gateway {
         } else {
             format!("{} files", file_names.len())
         };
+
+        // Starting the same batch again should return the existing transfer.
+        if let Some(existing) =
+            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().find(|entry| {
+                if entry.kind != TransferKind::Download
+                    || !same_torrent(&entry.url, &url)
+                    || matches!(entry.state, DownloadState::Failed)
+                {
+                    return false;
+                }
+                let mut existing_indices = entry.file_indices.clone();
+                existing_indices.sort_unstable();
+                existing_indices.dedup();
+                if existing_indices != selected {
+                    return false;
+                }
+                // A missing output file means the user is retrying, so let the
+                // caller re-add the torrent and recheck it.
+                if entry.state == DownloadState::Starting {
+                    return true;
+                }
+                let output_root = match &entry.output_subfolder {
+                    Some(folder) => download_dir.join(folder),
+                    None => download_dir.clone(),
+                };
+                entry.file_names.iter().all(|name| output_root.join(name).exists())
+            })
+        {
+            return Ok(existing.snapshot());
+        }
+
         let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
         let entry = DownloadEntry {
             id,
@@ -144,7 +178,7 @@ impl Gateway {
             subtitles,
             error: None,
             file_index: 0,
-            file_indices: indices.to_vec(),
+            file_indices: selected.clone(),
             output_subfolder,
             queue: Vec::new(),
             resume_position: None,
@@ -164,7 +198,7 @@ impl Gateway {
 
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
-        let indices = indices.to_vec();
+        let indices = selected;
         let recheck = file_names.iter().any(|name| !output_dir.join(name).exists());
         self.spawner.spawn(Box::pin(async move {
             match torrent.download_to_folder_rechecked(&url, &indices, &output_dir, recheck).await {
