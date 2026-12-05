@@ -13,6 +13,21 @@ impl Gateway {
             let queue = playable_queue(&session.files);
             (session.url.clone(), session.name.clone(), file, subtitles, queue)
         };
+        // Opening the same file again should reuse the live stream instead of
+        // creating a second download, a second torrent handle, and a second
+        // ffmpeg transcode for the same media.
+        if let Some(existing) =
+            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().find(|entry| {
+                entry.kind == TransferKind::Stream
+                    && entry.url == url
+                    && entry.file_index == file.index
+                    && !matches!(entry.state, DownloadState::Failed)
+                    && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
+            })
+        {
+            return Ok(existing.snapshot());
+        }
+
         let resume_position = self
             .history
             .history()

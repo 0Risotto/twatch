@@ -365,6 +365,24 @@ async fn watch_starts_and_reports_stream_path() {
 }
 
 #[tokio::test]
+async fn watch_file_reuses_an_active_stream() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    let first = gateway.watch_file(0).unwrap();
+    let second = gateway.watch_file(0).unwrap();
+    assert_eq!(first.id, second.id);
+    assert_eq!(gateway.downloads().len(), 1);
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gateway.tick();
+    let downloads = gateway.downloads();
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].state, DownloadState::Streaming);
+}
+
+#[tokio::test]
 async fn batch_download_starts_and_tracks_progress() {
     let dir = temp_dir();
     let gateway = gateway(&dir);
