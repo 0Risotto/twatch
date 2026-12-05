@@ -34,6 +34,7 @@ struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let _ = self.child.try_wait();
         let _ = self.child.start_kill();
     }
 }
@@ -72,7 +73,7 @@ impl TranscodeService {
             .collect();
         for stale_key in stale {
             if let Some(mut session) = sessions.remove(&stale_key) {
-                let _ = session.child.start_kill();
+                let _ = session.child.kill().await;
                 let _ = tokio::fs::remove_dir_all(&session.dir).await;
             }
         }
@@ -97,7 +98,7 @@ impl TranscodeService {
                 break;
             };
             if let Some(mut session) = sessions.remove(&oldest) {
-                let _ = session.child.start_kill();
+                let _ = session.child.kill().await;
                 let _ = tokio::fs::remove_dir_all(&session.dir).await;
             }
         }
@@ -250,6 +251,8 @@ impl TranscodeService {
         }
         let mut sessions = self.sessions.lock().await;
         let session = sessions.get_mut(key)?;
+        // Reap a finished ffmpeg child so completed files do not leave zombies.
+        let _ = session.child.try_wait();
         session.last_access = Instant::now();
         tokio::fs::read(session.dir.join(file)).await.ok()
     }
@@ -270,6 +273,9 @@ impl TranscodeService {
     /// abandoned ffmpeg jobs from consuming a core for the whole file.
     pub async fn reap_idle(&self) {
         let mut sessions = self.sessions.lock().await;
+        for session in sessions.values_mut() {
+            let _ = session.child.try_wait();
+        }
         let stale: Vec<String> = sessions
             .iter()
             .filter(|(_, session)| session.last_access.elapsed() >= SESSION_TTL)
@@ -277,7 +283,7 @@ impl TranscodeService {
             .collect();
         for key in stale {
             if let Some(mut session) = sessions.remove(&key) {
-                let _ = session.child.start_kill();
+                let _ = session.child.kill().await;
                 let _ = tokio::fs::remove_dir_all(&session.dir).await;
             }
         }
