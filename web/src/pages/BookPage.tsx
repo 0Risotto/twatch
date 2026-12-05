@@ -197,7 +197,6 @@ export function BookPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       const action = readerKeyAction(event)
       if (!action) return
-      revealPageControls()
       event.preventDefault()
       event.stopPropagation()
       if (action === 'up' || action === 'down') {
