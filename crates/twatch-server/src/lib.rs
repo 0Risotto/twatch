@@ -23,7 +23,6 @@ use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
 use twatch_core::gateway::Gateway;
-use twatch_engine::covers::CoverService;
 use twatch_engine::stream::StreamService;
 
 use crate::state::{AppState, ServerConfig};
@@ -106,10 +105,9 @@ pub async fn serve(
     listener: TcpListener,
     gateway: Arc<Gateway>,
     stream: StreamService,
-    covers: Arc<CoverService>,
     config: ServerConfig,
 ) -> anyhow::Result<()> {
-    let state = AppState::new(gateway, Some(stream), covers, &config);
+    let state = AppState::new(gateway, Some(stream), &config);
     let reaper = Arc::clone(&state.transcode);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));

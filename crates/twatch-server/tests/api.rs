@@ -22,7 +22,6 @@ use twatch_core::domain::search::{SearchConfig, SearchResult};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
 use twatch_core::gateway::Gateway;
-use twatch_engine::covers::CoverService;
 use twatch_server::state::{AppState, ServerConfig};
 
 struct MockTorrent;
@@ -131,7 +130,7 @@ fn test_state_at(dir: &Path) -> AppState {
         token: "test-token".into(),
         allow_remote: false,
     };
-    AppState::new(gateway, None, Arc::new(CoverService::ephemeral()), &server)
+    AppState::new(gateway, None, &server)
 }
 
 fn app() -> axum::Router {
@@ -222,6 +221,71 @@ async fn covers_batch_is_available() {
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json, serde_json::json!([]));
+}
+
+fn write_cover_plugin(dir: &Path) {
+    let plugin = dir.join("config").join("plugins").join("covers");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "demo.covers",
+          "name": "Demo covers",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["covers"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("index.js"),
+        r#"
+        export default class DemoCovers {
+          async cover(ctx, request) {
+            if (request.title !== "Demo Movie") return { cover: null };
+            return {
+              cover: {
+                title: "Demo Movie",
+                url: "https://example.test/demo.jpg",
+                year: 2026
+              }
+            };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn covers_are_resolved_through_installed_plugins() {
+    let dir = temp_dir();
+    write_cover_plugin(&dir);
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let request = Request::builder()
+        .uri("/api/covers")
+        .method("POST")
+        .header("authorization", "Bearer test-token")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"items":[{"title":"Demo Movie","kind":"movie"},{"title":"Missing","kind":"movie"}]}"#,
+        ))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let covers: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+    let found = covers.iter().find(|cover| cover["query"] == "Demo Movie").unwrap();
+    assert_eq!(found["url"], "https://example.test/demo.jpg");
+    assert_eq!(found["provider"], "demo.covers");
+    assert_eq!(found["kind"], "movie");
+    let missing = covers.iter().find(|cover| cover["query"] == "Missing").unwrap();
+    assert_eq!(missing["url"], serde_json::Value::Null);
+    assert_eq!(missing["provider"], "none");
 }
 
 #[tokio::test]
@@ -528,7 +592,9 @@ fn write_demo_plugin(dir: &Path) {
               itemId: request.id,
               title: "Demo release",
               source: "torrent",
-              magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"
+              magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+              fileIndex: 1,
+              filename: "Demo.Movie.2026.mkv"
             }] };
           }
         }
@@ -601,6 +667,8 @@ async fn plugins_are_discovered_and_searchable() {
     let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(releases["releases"][0]["title"], "Demo release");
     assert_eq!(releases["releases"][0]["pluginId"], "demo.catalog");
+    assert_eq!(releases["releases"][0]["fileIndex"], 1);
+    assert_eq!(releases["releases"][0]["filename"], "Demo.Movie.2026.mkv");
 
     let response = app
         .oneshot(request("/api/catalog/search?q=demo&types=unknown", Some("test-token")))

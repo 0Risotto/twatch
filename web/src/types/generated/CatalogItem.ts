@@ -11,7 +11,12 @@ export type CatalogItem = {
 /**
  * Plugin-local item ID. The host attaches [`Self::plugin_id`].
  */
-id: string, pluginId: string, type: MediaType, title: string, originalTitle: string | null, year: number | null, description: string | null, genres: Array<string>, externalIds: { [key in string]: string }, artwork: Artwork, episodes: Array<CatalogEpisode>, tracks: Array<CatalogTrack>, authors: Array<string>, artists: Array<string>, album: string | null, isbn: string | null, 
+id: string, pluginId: string, type: MediaType, title: string, originalTitle: string | null, year: number | null, description: string | null, genres: Array<string>, 
+/**
+ * Opaque identifier schemes defined by plugins. The host never interprets
+ * scheme names; they are passed through for other plugins to consume.
+ */
+externalIds: { [key in string]: string }, artwork: Artwork, episodes: Array<CatalogEpisode>, tracks: Array<CatalogTrack>, authors: Array<string>, artists: Array<string>, album: string | null, isbn: string | null, 
 /**
  * Free-form plugin metadata. Values are strings so the model stays simple.
  */

@@ -53,6 +53,10 @@ pub struct Artwork {
 }
 
 /// A season/episode entry for series and anime.
+///
+/// `id` is an opaque plugin-local reference. `season`, `episode`, and
+/// `absolute_number` are normalized identities so release providers can match
+/// an episode without knowing how the metadata plugin labels it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -64,7 +68,55 @@ pub struct CatalogEpisode {
     #[serde(default)]
     pub episode: Option<u16>,
     #[serde(default)]
+    pub absolute_number: Option<u16>,
+    #[serde(default)]
     pub released: Option<String>,
+}
+
+/// A request for artwork matching an optional title and media kind.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverQuery {
+    pub title: String,
+    #[serde(default)]
+    pub kind: String,
+}
+
+/// Artwork resolved by a cover provider plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Cover {
+    /// The original request title, so a batch client can map responses back.
+    pub query: String,
+    /// The matched title supplied by the plugin.
+    pub title: String,
+    pub url: Option<String>,
+    /// The plugin ID that supplied this cover.
+    pub provider: String,
+    pub year: Option<u32>,
+    pub kind: String,
+}
+
+/// Artwork returned by a cover provider plugin.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverCandidate {
+    #[serde(default)]
+    pub title: Option<String>,
+    pub url: String,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+/// Response returned by a cover provider plugin.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverResponse {
+    #[serde(default)]
+    pub cover: Option<CoverCandidate>,
 }
 
 /// A track entry for music releases.
@@ -101,6 +153,8 @@ pub struct CatalogItem {
     pub description: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
+    /// Opaque identifier schemes defined by plugins. The host never interprets
+    /// scheme names; they are passed through for other plugins to consume.
     #[serde(default)]
     pub external_ids: BTreeMap<String, String>,
     #[serde(default)]
@@ -171,6 +225,12 @@ pub struct CatalogRelease {
     pub magnet: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
+    /// Optional hint for a multi-file release: the file index to open.
+    #[serde(default)]
+    pub file_index: Option<u32>,
+    /// Optional hint for a multi-file release: the file name to open.
+    #[serde(default)]
+    pub filename: Option<String>,
 }
 
 /// Search request sent to a plugin.

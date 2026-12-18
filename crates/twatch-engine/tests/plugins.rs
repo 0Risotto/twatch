@@ -101,7 +101,9 @@ fn write_demo(root: &Path) {
                 size: 123456,
                 seeders: 1,
                 leechers: 0,
-                magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"
+                magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+                fileIndex: 2,
+                filename: "Demo.Movie.2026.1080p.mkv"
               }]
             };
           }
@@ -138,6 +140,8 @@ async fn loads_and_searches_a_local_plugin() {
     assert_eq!(releases.releases.len(), 1);
     assert_eq!(releases.releases[0].plugin_id, "demo.catalog");
     assert_eq!(releases.releases[0].item_id, "demo-movie");
+    assert_eq!(releases.releases[0].file_index, Some(2));
+    assert_eq!(releases.releases[0].filename.as_deref(), Some("Demo.Movie.2026.1080p.mkv"));
 
     let row = registry.catalog_row("demo.catalog", "popular", 0, None).await.unwrap();
     assert_eq!(row.items.len(), 3);
@@ -213,6 +217,94 @@ async fn validates_declared_release_sources() {
     assert!(registry.releases("unspecified", "movie", MediaType::Movie, None).await.is_ok());
     assert!(registry.releases("wrong-source", "movie", MediaType::Movie, None).await.is_err());
     assert!(registry.releases("missing-link", "movie", MediaType::Movie, None).await.is_err());
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn rejects_invalid_release_filename_hints() {
+    let root = scratch_dir("release-hints");
+    write_release_plugin(
+        &root,
+        "empty-hint",
+        Some(r#"["torrent"]"#),
+        r#"{
+          "id": "release-one",
+          "itemId": "movie",
+          "title": "Release one",
+          "source": "torrent",
+          "magnet": "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+          "fileIndex": 0,
+          "filename": "   "
+        }"#,
+    );
+    let registry = PluginRegistry::load(root.clone());
+    assert!(registry.releases("empty-hint", "movie", MediaType::Movie, None).await.is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn write_cover_plugin(root: &Path) {
+    let dir = root.join("cover");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "demo.covers",
+          "name": "Demo covers",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["covers"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("index.js"),
+        r#"
+        export default class DemoCovers {
+          async cover(ctx, request) {
+            if (!request.title.toLowerCase().includes("demo")) return { cover: null };
+            return {
+              cover: {
+                title: "Demo Movie",
+                url: "https://example.test/demo.jpg",
+                year: 2026,
+                kind: "movie"
+              }
+            };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn resolves_covers_through_cover_plugins() {
+    use std::sync::Arc;
+    use twatch_core::domain::catalog::CoverQuery;
+    use twatch_engine::covers::CoverService;
+
+    let root = scratch_dir("covers");
+    write_cover_plugin(&root);
+    let registry = Arc::new(PluginRegistry::load(root.clone()));
+    let service = CoverService::ephemeral(Arc::clone(&registry));
+
+    let covers = service
+        .resolve_many(&[
+            CoverQuery { title: "Demo Movie".into(), kind: "movie".into() },
+            CoverQuery { title: "No Match".into(), kind: "movie".into() },
+        ])
+        .await;
+    let found = covers.iter().find(|cover| cover.query == "Demo Movie").unwrap();
+    assert_eq!(found.url.as_deref(), Some("https://example.test/demo.jpg"));
+    assert_eq!(found.provider, "demo.covers");
+    assert_eq!(found.title, "Demo Movie");
+    let missing = covers.iter().find(|cover| cover.query == "No Match").unwrap();
+    assert_eq!(missing.url, None);
+    assert_eq!(missing.provider, "none");
 
     fs::remove_dir_all(root).unwrap();
 }

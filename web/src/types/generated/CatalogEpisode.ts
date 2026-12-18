@@ -2,5 +2,9 @@
 
 /**
  * A season/episode entry for series and anime.
+ *
+ * `id` is an opaque plugin-local reference. `season`, `episode`, and
+ * `absolute_number` are normalized identities so release providers can match
+ * an episode without knowing how the metadata plugin labels it.
  */
-export type CatalogEpisode = { id: string, title: string, season: number | null, episode: number | null, released: string | null, };
+export type CatalogEpisode = { id: string, title: string, season: number | null, episode: number | null, absoluteNumber: number | null, released: string | null, };

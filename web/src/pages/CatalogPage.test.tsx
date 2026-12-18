@@ -22,6 +22,8 @@ vi.mock('@/lib/api', () => ({
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
     importBook: vi.fn(),
+    preview: vi.fn(),
+    covers: vi.fn(),
   },
 }))
 
@@ -73,6 +75,8 @@ const release: CatalogRelease = {
   leechers: 2,
   magnet: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
   url: null,
+  fileIndex: null,
+  filename: null,
 }
 
 function renderPage(initialEntry = '/catalog?q=demo') {
@@ -119,6 +123,58 @@ describe('CatalogPage', () => {
     expect(await screen.findByText('Demo Movie · 1080p')).toBeInTheDocument()
     expect(screen.getByText('1080p')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
+  })
+
+  it('passes release file hints to the torrent preview', async () => {
+    const hinted: CatalogRelease = {
+      ...release,
+      fileIndex: 1,
+      filename: 'Episode.02.mkv',
+    }
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(item)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [hinted] })
+    vi.mocked(api.preview).mockResolvedValue({
+      url: hinted.magnet!,
+      name: 'Demo Torrent',
+      files: [
+        {
+          index: 0,
+          name: 'Extras.mkv',
+          size: 10,
+          selected: false,
+          watched: false,
+          downloaded: false,
+          downloading: false,
+        },
+        {
+          index: 1,
+          name: 'Episode.02.mkv',
+          size: 10,
+          selected: false,
+          watched: false,
+          downloaded: false,
+          downloading: false,
+        },
+      ],
+      selectedCount: 0,
+      selectedSize: 0,
+      totalSize: 20,
+      downloadRoot: null,
+    })
+    vi.mocked(api.covers).mockResolvedValue([])
+
+    renderPage()
+
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+
+    const list = await screen.findByRole('list')
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
+    expect(list).toHaveTextContent('Episode.02.mkv')
+    expect(screen.getByText('Suggested')).toBeInTheDocument()
   })
 
   it('shows the plugin setup hint when no plugins are installed', async () => {

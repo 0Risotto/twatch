@@ -21,6 +21,9 @@ export interface PreviewTarget {
   url: string
   title?: string
   meta?: string
+  /** Provider-supplied hint for which file in a multi-file release to open. */
+  fileIndex?: number
+  filename?: string
 }
 
 interface PreviewDialogProps {
@@ -37,6 +40,25 @@ function actionFor(name: string) {
   if (isImage(kind)) return { label: 'View', icon: Eye }
   if (isAudio(kind)) return { label: 'Play', icon: Play }
   return { label: 'Watch', icon: Play }
+}
+
+function findSuggestedFile(files: FileSnapshot[], fileIndex?: number, filename?: string) {
+  if (fileIndex != null) {
+    const byIndex = files.find(file => file.index === fileIndex)
+    if (byIndex) return byIndex
+  }
+  const wanted = filename?.trim().toLowerCase()
+  if (!wanted) return null
+  const exact = files.find(file => file.name.toLowerCase() === wanted)
+  if (exact) return exact
+  const base = wanted.split(/[\\/]/).pop()
+  if (!base) return null
+  return (
+    files.find(file => {
+      const name = file.name.toLowerCase()
+      return name === base || name.endsWith(`/${base}`) || name.endsWith(`\\${base}`)
+    }) ?? null
+  )
 }
 
 export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
@@ -99,7 +121,15 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
     ? `${meta}${pluralize(current.files.length, 'file')} · ${formatBytes(current.totalSize)}`
     : (target?.meta ?? 'Fetching torrent metadata and file list…')
   const files = current?.files ?? []
-  const visibleFiles = files.slice(0, MAX_VISIBLE_FILES)
+  const suggested = current
+    ? findSuggestedFile(current.files, target?.fileIndex, target?.filename)
+    : null
+  const orderedFiles = suggested
+    ? [suggested, ...files.filter(file => file.index !== suggested.index)]
+    : files
+  const visibleFiles = orderedFiles.slice(0, MAX_VISIBLE_FILES)
+  const hasFileHint = target?.fileIndex != null || Boolean(target?.filename?.trim())
+  const hintMissed = Boolean(current && hasFileHint && !suggested)
 
   return (
     <Modal
@@ -201,12 +231,26 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
 
         {!loading && !error && visibleFiles.length > 0 && (
           <>
+            {hintMissed && (
+              <p className="mb-2 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2 text-[10px] text-[var(--muted)]">
+                The suggested file was not found in this torrent.
+              </p>
+            )}
             <ul className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-lg border border-[var(--border-soft)] bg-[var(--surface-2)]">
               {visibleFiles.map(file => {
                 const action = actionFor(file.name)
                 const ActionIcon = action?.icon
+                const isSuggested = suggested?.index === file.index
                 return (
-                  <li key={file.index} className="flex items-center gap-2.5 px-3 py-2.5">
+                  <li
+                    key={file.index}
+                    data-suggested={isSuggested ? 'true' : undefined}
+                    className={
+                      isSuggested
+                        ? 'flex items-center gap-2.5 bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-3 py-2.5'
+                        : 'flex items-center gap-2.5 px-3 py-2.5'
+                    }
+                  >
                     <FileTypeIcon name={file.name} className="size-4" />
                     <span
                       title={file.name}
@@ -214,6 +258,11 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
                     >
                       {file.name}
                     </span>
+                    {isSuggested && (
+                      <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                        Suggested
+                      </span>
+                    )}
                     <span className="shrink-0 text-[10px] tabular-nums text-[var(--muted)]">
                       {formatBytes(file.size)}
                     </span>

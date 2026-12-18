@@ -276,6 +276,8 @@ export function CatalogPage() {
       meta: [release.quality, release.size ? formatBytes(release.size) : null]
         .filter(Boolean)
         .join(' · '),
+      fileIndex: release.fileIndex ?? undefined,
+      filename: release.filename ?? undefined,
     })
   }
 

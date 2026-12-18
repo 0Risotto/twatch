@@ -47,7 +47,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/history/open` | `{url}` — re-preview a history entry |
 | PUT | `/api/history/progress` | `{url, file, position, duration}` — persist a resume point |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
-| POST | `/api/covers` | `{items:[{title,kind?}]}` — batched movie/anime/book cover lookup |
+| POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
 | GET/PATCH | `/api/config` | Web theme preference |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
 | GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
@@ -76,22 +76,23 @@ All response bodies are camelCase JSON. Errors use:
 ```json
 [
   {
-    "query": "Jujutsu Kaisen S03E01 1080p",
-    "title": "Jujutsu Kaisen",
-    "url": "https://m.media-amazon.com/images/M/....jpg",
-    "provider": "imdb",
-    "year": 2020,
+    "query": "Example Show S01E01 1080p",
+    "title": "Example Show",
+    "url": "https://example.test/poster.jpg",
+    "provider": "example.covers",
+    "year": 2026,
     "kind": "tv"
   }
 ]
 ```
 
-Providers are keyless and best-effort: IMDb suggestions, AniList (anime),
-TVmaze (TV fallback), and Open Library (books). Results are cached for 30 days
-in `covers.json`; misses are cached for one hour. A provider failure returns
-`url: null`, and the SPA falls back to the file-type icon. External poster URLs
-are allowed by the page CSP via `img-src https:` and loaded with
-`referrerPolicy="no-referrer"`.
+Cover lookups are delegated to installed plugins that declare the `covers`
+resource. The host validates the returned HTTP(S) URL, sets `provider` to the
+plugin ID, and caches results for 30 days in `covers.json`; misses are cached for
+one hour. twatch does not bundle or contact any cover service. A missing plugin
+or failure returns `url: null`, and the SPA falls back to the file-type icon.
+External poster URLs are allowed by the page CSP via `img-src https:` and
+loaded with `referrerPolicy="no-referrer"`.
 
 ## Subtitles
 

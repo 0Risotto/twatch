@@ -4,4 +4,12 @@ import type { ReleaseSource } from "./ReleaseSource";
 /**
  * One downloadable or playable source for a catalog item.
  */
-export type CatalogRelease = { id: string, pluginId: string, itemId: string, episodeId: string | null, title: string, source: ReleaseSource, quality: string | null, size: number | null, seeders: number | null, leechers: number | null, magnet: string | null, url: string | null, };
+export type CatalogRelease = { id: string, pluginId: string, itemId: string, episodeId: string | null, title: string, source: ReleaseSource, quality: string | null, size: number | null, seeders: number | null, leechers: number | null, magnet: string | null, url: string | null, 
+/**
+ * Optional hint for a multi-file release: the file index to open.
+ */
+fileIndex: number | null, 
+/**
+ * Optional hint for a multi-file release: the file name to open.
+ */
+filename: string | null, };

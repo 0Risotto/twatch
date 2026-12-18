@@ -20,7 +20,6 @@ use twatch_core::domain::search::SearchConfig;
 use twatch_core::domain::search::ports::SearchPort;
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::gateway::Gateway;
-use twatch_engine::covers::CoverService;
 use twatch_engine::module::AppModule;
 use twatch_engine::service::storage::{RealStorage, RealStorageParameters, StorageState};
 use twatch_engine::service::task::{TokioTaskSpawner, TokioTaskSpawnerParameters};
@@ -260,8 +259,6 @@ async fn run() -> Result<()> {
     let spawner: std::sync::Arc<dyn twatch_core::domain::common::spawner::TaskSpawner> =
         module.resolve();
 
-    let covers = std::sync::Arc::new(CoverService::new(config.config_dir.join("covers.json")));
-
     let gateway = Gateway::new(config.clone(), search_config, torrent, history, search, spawner);
     gateway.restore_downloads();
 
@@ -297,7 +294,7 @@ async fn run() -> Result<()> {
     let server_config =
         ServerConfig { bind: local_addr, web_dir: web_dir(args.web_dir), token, allow_remote };
 
-    let result = twatch_server::serve(listener, gateway, stream, covers, server_config).await;
+    let result = twatch_server::serve(listener, gateway, stream, server_config).await;
     let _ = std::fs::remove_file(config.config_dir.join("twatchd.url"));
     result
 }

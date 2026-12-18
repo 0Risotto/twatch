@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::State;
-use twatch_engine::covers::{Cover, CoverQuery};
+use twatch_core::domain::catalog::{Cover, CoverQuery};
 
 use super::dto::CoverBatchRequest;
 use crate::state::AppState;

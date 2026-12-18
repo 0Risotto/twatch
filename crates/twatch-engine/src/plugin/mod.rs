@@ -17,7 +17,8 @@ use serde_json::Value;
 use twatch_core::domain::catalog::{
     CATALOG_PAGE_LIMIT, CatalogFailure, CatalogItem, CatalogItemPage, CatalogItemRequest,
     CatalogItemResponse, CatalogRelease, CatalogReleasePage, CatalogReleaseRequest, CatalogRow,
-    CatalogRowRequest, CatalogSearchRequest, CatalogSearchResponse, MediaType, ReleaseSource,
+    CatalogRowRequest, CatalogSearchRequest, CatalogSearchResponse, Cover, CoverQuery, MediaType,
+    ReleaseSource,
 };
 use twatch_core::domain::plugin::{
     PluginManifest, PluginResource, PluginSettingsView, PluginSummary,
@@ -317,6 +318,72 @@ impl PluginRegistry {
         Ok(CatalogReleasePage { releases })
     }
 
+    /// Resolve artwork through the first enabled plugin that returns a usable
+    /// cover. Plugins own all external lookups; the host only validates and
+    /// normalizes the result.
+    pub async fn resolve_cover(&self, query: &CoverQuery) -> Option<Cover> {
+        let title = query.title.trim();
+        if title.is_empty() {
+            return None;
+        }
+        let request = CoverQuery { title: title.to_owned(), kind: query.kind.clone() };
+        let Ok(request_json) = request_json(&request) else {
+            return None;
+        };
+
+        for plugin in self.plugins_for(PluginResource::Covers, &[]) {
+            let plugin_id = plugin.manifest.id.clone();
+            let dir = plugin.dir.clone();
+            let manifest = plugin.manifest.clone();
+            let settings = plugin.settings.clone();
+            let request_json = request_json.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let value =
+                    runtime::call(&dir, &manifest, PluginMethod::Cover, &request_json, &settings)?;
+                runtime::parse_cover(&value)
+            })
+            .await
+            .context("plugin task cancelled")
+            .and_then(std::convert::identity);
+
+            match result {
+                Ok(response) => {
+                    if let Some(candidate) = response.cover {
+                        let url = candidate.url.trim();
+                        let valid_url = reqwest::Url::parse(url)
+                            .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+                        if valid_url {
+                            let candidate_title = candidate
+                                .title
+                                .map(|value| value.trim().to_owned())
+                                .filter(|value| !value.is_empty());
+                            let candidate_kind = candidate
+                                .kind
+                                .map(|value| value.trim().to_owned())
+                                .filter(|value| !value.is_empty());
+                            return Some(Cover {
+                                query: query.title.clone(),
+                                title: candidate_title.unwrap_or_else(|| query.title.clone()),
+                                url: Some(url.to_owned()),
+                                provider: plugin_id,
+                                year: candidate.year,
+                                kind: candidate_kind.unwrap_or_else(|| query.kind.clone()),
+                            });
+                        }
+                        tracing::debug!(
+                            plugin = %plugin_id,
+                            "ignoring cover with a non-HTTP(S) URL"
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(plugin = %plugin_id, "plugin cover lookup failed: {error:#}");
+                }
+            }
+        }
+        None
+    }
+
     #[must_use]
     pub fn settings_for(&self, plugin_id: &str) -> Option<PluginSettingsView> {
         let plugin = self.find_any(plugin_id)?;
@@ -408,6 +475,13 @@ impl PluginRegistry {
 }
 
 fn validate_release(manifest: &PluginManifest, release: &CatalogRelease) -> Result<()> {
+    if let Some(filename) = &release.filename
+        && (filename.trim().is_empty()
+            || filename.len() > 1024
+            || filename.contains(['\0', '\n', '\r']))
+    {
+        anyhow::bail!("release `{}` has an invalid filename hint", release.id);
+    }
     if !manifest.release_sources.is_empty() && !manifest.release_sources.contains(&release.source) {
         anyhow::bail!(
             "plugin returned a {} release but did not declare that release source",

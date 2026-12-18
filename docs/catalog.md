@@ -34,6 +34,19 @@ PlaybackTrack   how the selected file is played
 `MediaDescriptor` remains the playback contract. It is not extended with catalog
 metadata.
 
+## Provider roles
+
+Plugins are composed through generic resources:
+
+- **metadata**: `search`, `catalog`, and/or `meta`
+- **release**: `releases`
+- **cover**: `covers`
+
+A plugin may implement one role or combine several. The host knows these
+resource contracts and nothing about the services a plugin talks to. Identifier
+schemes in `externalIds` are opaque plugin-defined strings; the host never
+interprets their names.
+
 ## Catalog types
 
 `MediaType`:
@@ -52,15 +65,20 @@ album, isbn, metadata
 
 Type-specific data stays in the same normalized shape:
 
-- series/anime: `episodes`
+- series/anime: `episodes` (with normalized `season`, `episode`, and
+  `absoluteNumber`; `id` remains an opaque plugin-local reference)
 - music: `tracks`, `artists`, `album`
 - books: `authors`, `isbn`
+
+`CatalogItem.externalIds` is a map of opaque identifier schemes to values. A
+metadata plugin can publish schemes that release plugins understand; the host
+treats both keys and values as strings and does not interpret them.
 
 `CatalogRelease` carries availability:
 
 ```text
 id, pluginId, itemId, episodeId, title, source, quality,
-size, seeders, leechers, magnet, url
+size, seeders, leechers, magnet, url, fileIndex, filename
 ```
 
 `source` is `torrent`, `http`, or `local`. The UI decides what can be previewed
@@ -114,7 +132,7 @@ overwritten. Remote update/version pinning is future work.
   "description": "Optional description",
   "main": "index.js",
   "types": ["movie", "series", "anime", "book", "music"],
-  "resources": ["search", "catalog", "meta", "releases"],
+  "resources": ["search", "catalog", "meta", "releases", "covers"],
   "releaseSources": ["torrent"],
   "catalogs": [{ "id": "popular", "name": "Popular", "type": "movie" }],
   "permissions": ["network"],
@@ -164,11 +182,15 @@ export default class Plugin {
   async releases(ctx, request) {
     return { releases: [] };
   }
+
+  async cover(ctx, request) {
+    return { cover: null };
+  }
 }
 ```
 
 Every method is optional. The host returns an empty response for a missing
-method.
+method. A plugin must declare the matching resource for a method to be called.
 
 ### Requests
 
@@ -206,6 +228,12 @@ Releases:
 { "id": "item-id", "type": "series", "episodeId": "item-id:1:2" }
 ```
 
+Cover:
+
+```json
+{ "title": "Release title or title to match", "kind": "movie" }
+```
+
 ### Responses
 
 Search and catalog rows return:
@@ -220,7 +248,7 @@ Search and catalog rows return:
       "year": 2025,
       "description": "Optional",
       "artwork": { "poster": "https://..." },
-      "externalIds": { "isbn": "..." }
+      "externalIds": { "demo": "item-1" }
     }
   ],
   "nextPage": null
@@ -246,14 +274,37 @@ Releases return:
       "quality": "1080p",
       "size": 123456789,
       "seeders": 10,
-      "magnet": "magnet:?xt=urn:btih:..."
+      "magnet": "magnet:?xt=urn:btih:...",
+      "fileIndex": 2,
+      "filename": "Show.S01E02.1080p.mkv"
     }
   ]
 }
 ```
 
+Cover:
+
+```json
+{
+  "cover": {
+    "title": "Matched title",
+    "url": "https://example.test/poster.jpg",
+    "year": 2026,
+    "kind": "movie"
+  }
+}
+```
+
 The host attaches `pluginId` to items and releases. Plugin item IDs are local to
 that plugin.
+
+### Cover providers
+
+A cover plugin declares the `covers` resource and implements `cover(ctx,
+request)`. It returns either `{ "cover": null }` or a cover candidate with an
+HTTP(S) image URL. The host validates the URL, sets `provider` to the plugin ID,
+and caches the result. No cover provider is bundled with twatch; without one,
+the UI falls back to its file-type artwork.
 
 ### Torrent releases
 
@@ -275,6 +326,13 @@ behavior.
 
 Twatch does not bundle, proxy, or scrape an index. A plugin chooses its own
 source, and the user installs and enables that plugin explicitly.
+
+### Release file hints
+
+Torrent releases can include optional `fileIndex` and `filename` fields to
+identify the intended file inside a multi-file torrent. The preview dialog
+highlights and pins the matching file; the index is tried first, then an exact
+filename or basename match. Hints are advisory and do not start playback.
 
 ### Context
 
@@ -376,6 +434,7 @@ twatch-engine
 
 twatch-server
   plugin and catalog routes
+  provider-neutral cover route
 
 web
   catalog search

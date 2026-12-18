@@ -26,6 +26,7 @@ pub enum PluginResource {
     Catalog,
     Meta,
     Releases,
+    Covers,
 }
 
 /// Access a plugin may request from the host.

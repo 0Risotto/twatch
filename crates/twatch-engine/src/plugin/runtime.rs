@@ -14,7 +14,9 @@ use rquickjs::{Constructor, Context as JsContext, Function, Module, Object, Prom
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use twatch_core::domain::catalog::{CatalogItemPage, CatalogItemResponse, CatalogReleasePage};
+use twatch_core::domain::catalog::{
+    CatalogItemPage, CatalogItemResponse, CatalogReleasePage, CoverResponse,
+};
 use twatch_core::domain::plugin::{PluginManifest, PluginPermission};
 
 const MAX_SOURCE_BYTES: usize = 1024 * 1024;
@@ -58,6 +60,7 @@ const __twatch_defaults = {
   catalog: { items: [], nextPage: null },
   meta: { item: null },
   releases: { releases: [] },
+  cover: { cover: null },
 };
 
 globalThis.__twatch_call = async (instance, method, requestJson) => {
@@ -102,6 +105,7 @@ pub(crate) enum PluginMethod {
     Catalog,
     Meta,
     Releases,
+    Cover,
 }
 
 impl PluginMethod {
@@ -111,6 +115,7 @@ impl PluginMethod {
             Self::Catalog => "catalog",
             Self::Meta => "meta",
             Self::Releases => "releases",
+            Self::Cover => "cover",
         }
     }
 }
@@ -300,5 +305,9 @@ pub(crate) fn parse_item(value: &str) -> Result<CatalogItemResponse> {
 }
 
 pub(crate) fn parse_releases(value: &str) -> Result<CatalogReleasePage> {
+    parse_result(value)
+}
+
+pub(crate) fn parse_cover(value: &str) -> Result<CoverResponse> {
     parse_result(value)
 }

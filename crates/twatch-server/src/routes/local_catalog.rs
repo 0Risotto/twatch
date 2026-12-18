@@ -68,6 +68,8 @@ pub fn releases(state: &AppState, id: &str) -> Option<CatalogReleasePage> {
             leechers: None,
             magnet: None,
             url: None,
+            file_index: None,
+            filename: None,
         }],
     })
 }

@@ -57,10 +57,11 @@ daemon and is kept only for old config compatibility.
 
 ## Cover art
 
-Movie, TV, anime and book posters come from `POST /api/covers` (IMDb
-suggestions, AniList, TVmaze, Open Library with a local 30-day cache). Posters
-load lazily as rows approach the viewport via `CoverArt` and are purely
-decorative: a provider miss falls back to the file-type icon.
+Posters are resolved through `POST /api/covers` using installed plugins that
+declare the `covers` resource, with a local 30-day cache. Clients load posters
+lazily as rows approach the viewport via `CoverArt`; catalog metadata plugins can
+also supply artwork directly on a `CatalogItem`. Cover art is purely decorative:
+when no plugin resolves a title, the UI falls back to the file-type icon.
 
 ## Subtitles
 

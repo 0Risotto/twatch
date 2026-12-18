@@ -14,4 +14,4 @@ Then open **Settings → Plugins** and press **Rescan**, or use **Catalog**.
 
 Plugin folders contain a `manifest.json` and a JavaScript entry module. The
 entry module exports a default class with optional `search`, `catalog`, `meta`,
-and `releases` methods. See `docs/catalog.md` for the contract.
+`releases`, and `cover` methods. See `docs/catalog.md` for the contract.

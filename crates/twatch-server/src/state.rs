@@ -50,12 +50,15 @@ impl AppState {
     pub fn new(
         gateway: Arc<Gateway>,
         stream: Option<StreamService>,
-        covers: Arc<CoverService>,
         config: &ServerConfig,
     ) -> Self {
         let transcode =
             Arc::new(TranscodeService::new(gateway.config().config_dir.join("transcode")));
         let plugins = Arc::new(PluginRegistry::load(gateway.config().config_dir.join("plugins")));
+        let covers = Arc::new(CoverService::new(
+            gateway.config().config_dir.join("covers.json"),
+            Arc::clone(&plugins),
+        ));
         let repositories = Arc::new(RepositoryClient::new());
         Self {
             gateway,

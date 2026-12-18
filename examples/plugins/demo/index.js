@@ -122,7 +122,9 @@ export default class DemoCatalog {
             seeders: 12,
             leechers: 2,
             magnet:
-              "magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=Demo%20Movie"
+              "magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=Demo%20Movie",
+            fileIndex: 0,
+            filename: "Demo.Movie.2026.1080p.mkv"
           }
         ]
       };
@@ -141,7 +143,9 @@ export default class DemoCatalog {
             seeders: 8,
             leechers: 1,
             magnet:
-              "magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=Demo%20Episode"
+              "magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=Demo%20Episode",
+            fileIndex: 0,
+            filename: "Demo.S01E01.1080p.mkv"
           }
         ]
       };
