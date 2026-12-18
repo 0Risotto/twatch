@@ -1,16 +1,15 @@
 import { useNavigate } from 'react-router-dom'
 
-import { Command, Plus, Radio } from 'lucide-react'
+import { Command, Radio } from 'lucide-react'
 
 import { useUiStore } from '@/store/ui'
 
-import { Button, IconButton } from '@/components/ui/Button'
+import { IconButton } from '@/components/ui/Button'
 
 export function MobileTopBar() {
   const navigate = useNavigate()
   const setCommandOpen = useUiStore(state => state.setCommandOpen)
   const setActivityOpen = useUiStore(state => state.setActivityOpen)
-  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
   const activityOpen = useUiStore(state => state.activityOpen)
 
   return (
@@ -37,15 +36,6 @@ export function MobileTopBar() {
         <IconButton label="Open command palette" size="sm" onClick={() => setCommandOpen(true)}>
           <Command className="size-4" />
         </IconButton>
-        <Button
-          variant="primary"
-          size="sm"
-          aria-label="Add torrent"
-          onClick={() => setAddTorrentOpen(true)}
-          className="h-9 px-3"
-        >
-          <Plus className="size-4" />
-        </Button>
       </div>
     </header>
   )

@@ -6,8 +6,6 @@ import {
   Command,
   Home,
   LibraryBig,
-  Play,
-  Plus,
   Radio,
   Search,
   Settings,
@@ -44,12 +42,6 @@ export const NAV_ITEMS = [
     match: (path: string) => path.startsWith('/library'),
   },
   {
-    to: '/player',
-    label: 'Player',
-    icon: Play,
-    match: (path: string) => path.startsWith('/player'),
-  },
-  {
     to: '/history',
     label: 'History',
     icon: Clock3,
@@ -76,28 +68,15 @@ export function NavRail() {
         download => download.state !== 'completed' && download.state !== 'failed',
       ).length,
   )
-  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
   const setCommandOpen = useUiStore(state => state.setCommandOpen)
   const setActivityOpen = useUiStore(state => state.setActivityOpen)
   const activityOpen = useUiStore(state => state.activityOpen)
 
   return (
     <aside className="sticky top-0 z-20 hidden h-screen w-[96px] shrink-0 self-start flex-col items-center border-r border-[var(--border-soft)] bg-[var(--bg)] py-5 md:flex">
-      <NavLink to="/" aria-label="twatch home" className="mb-5">
+      <NavLink to="/" aria-label="twatch home" className="mb-7">
         <Brand />
       </NavLink>
-
-      <Tooltip content="Add torrent" side="right">
-        <button
-          type="button"
-          aria-label="Add torrent"
-          onClick={() => setAddTorrentOpen(true)}
-          className="mb-4 flex h-[62px] w-[72px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--accent)] text-[11px] font-semibold text-[var(--accent-fg)] shadow-[var(--shadow-sm)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
-        >
-          <Plus className="size-5" strokeWidth={2.2} />
-          <span>Add</span>
-        </button>
-      </Tooltip>
 
       <nav
         className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1"

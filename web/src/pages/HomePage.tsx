@@ -9,6 +9,7 @@ import {
   Film,
   Gamepad2,
   Loader2,
+  Plus,
   Search,
   Settings2,
   Sparkles,
@@ -25,6 +26,7 @@ import { riseItem, stagger } from '@/lib/motion'
 import { useDebounced } from '@/lib/useDebounced'
 
 import { useAppStore } from '@/store/app'
+import { useUiStore } from '@/store/ui'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -189,6 +191,7 @@ export function HomePage() {
   const config = useAppStore(state => state.config)
   const session = useAppStore(state => state.session)
   const addToast = useAppStore(state => state.addToast)
+  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
 
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [type, setType] = useState<MediaType | 'all'>('all')
@@ -308,10 +311,21 @@ export function HomePage() {
       <PageHeader
         title="Home"
         actions={
-          <Button variant="secondary" size="sm" onClick={() => navigate('/settings#plugins')}>
-            <Settings2 className="size-4" />
-            Plugins
-          </Button>
+          <>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/settings#plugins')}>
+              <Settings2 className="size-4" />
+              Plugins
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setAddTorrentOpen(true)}
+              className="gap-1.5"
+            >
+              <Plus className="size-4" />
+              Add torrent
+            </Button>
+          </>
         }
       />
 
