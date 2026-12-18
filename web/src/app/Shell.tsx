@@ -6,6 +6,8 @@ import { pageVariants } from '@/lib/motion'
 
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 
+import { AddTorrentDialog } from '@/features/torrent/AddTorrentDialog'
+
 import { ActivityPanel } from './ActivityPanel'
 import { CommandPalette } from './CommandPalette'
 import { MobileNav, NavRail } from './NavRail'
@@ -45,6 +47,7 @@ export function Shell() {
         <MobileNav />
       </div>
       <ActivityPanel />
+      <AddTorrentDialog />
       <CommandPalette />
       <ShortcutsHelp />
     </div>

@@ -10,7 +10,7 @@ import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
 
-import { CatalogPage } from './CatalogPage'
+import { HomePage } from './HomePage'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -79,7 +79,7 @@ const release: CatalogRelease = {
   filename: null,
 }
 
-function renderPage(initialEntry = '/catalog?q=demo') {
+function renderPage(initialEntry = '/?q=demo') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -87,7 +87,7 @@ function renderPage(initialEntry = '/catalog?q=demo') {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
-          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/book" element={<div>Book route</div>} />
         </Routes>
       </MemoryRouter>
@@ -104,10 +104,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
-  useAppStore.setState({ config: null })
+  useAppStore.setState({ config: null, session: null })
 })
 
-describe('CatalogPage', () => {
+describe('HomePage', () => {
   it('shows merged catalog results and opens an item with its releases', async () => {
     vi.mocked(api.plugins).mockResolvedValue([plugin])
     vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
@@ -177,6 +177,38 @@ describe('CatalogPage', () => {
     expect(screen.getByText('Suggested')).toBeInTheDocument()
   })
 
+  it('shows an active torrent session resume card', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.covers).mockResolvedValue([])
+    useAppStore.setState({
+      session: {
+        url: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+        name: 'Demo Torrent',
+        files: [
+          {
+            index: 0,
+            name: 'Demo.Movie.mkv',
+            size: 1024,
+            selected: true,
+            watched: false,
+            downloaded: false,
+            downloading: false,
+          },
+        ],
+        selectedCount: 1,
+        selectedSize: 1024,
+        totalSize: 1024,
+        downloadRoot: '/downloads/twatch',
+      },
+    })
+
+    renderPage('/')
+
+    expect(await screen.findByText('Active session')).toBeInTheDocument()
+    expect(screen.getByText('Demo Torrent')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Resume/ })).toBeInTheDocument()
+  })
+
   it('shows the plugin setup hint when no plugins are installed', async () => {
     vi.mocked(api.plugins).mockResolvedValue([])
     useAppStore.setState({
@@ -187,7 +219,7 @@ describe('CatalogPage', () => {
       },
     })
 
-    renderPage('/catalog')
+    renderPage('/')
 
     expect(await screen.findByText(/No plugins installed/)).toBeInTheDocument()
     expect(screen.getByText(/\/config\/twatch\/plugins/)).toBeInTheDocument()
@@ -215,7 +247,7 @@ describe('CatalogPage', () => {
     vi.mocked(api.catalogItem).mockResolvedValue(localItem)
     vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [localRelease] })
 
-    renderPage('/catalog?q=local')
+    renderPage('/?q=local')
 
     expect(await screen.findByText('Local Movie')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Local Movie/ }))
@@ -234,7 +266,7 @@ describe('CatalogPage', () => {
     vi.mocked(api.plugins).mockResolvedValue([])
     vi.mocked(api.catalogLocal).mockResolvedValue([localItem])
 
-    renderPage('/catalog')
+    renderPage('/')
 
     expect(await screen.findByRole('heading', { name: 'Local library' })).toBeInTheDocument()
     expect(await screen.findByText('Shelf Movie')).toBeInTheDocument()
@@ -252,7 +284,7 @@ describe('CatalogPage', () => {
     ])
     vi.mocked(api.catalogRow).mockResolvedValue({ items: [item], nextPage: null })
 
-    renderPage('/catalog')
+    renderPage('/')
 
     expect(await screen.findByRole('heading', { name: 'Popular' })).toBeInTheDocument()
     expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
@@ -283,7 +315,7 @@ describe('CatalogPage', () => {
       nextPage: null,
     }))
 
-    renderPage('/catalog')
+    renderPage('/')
 
     expect(await screen.findByRole('heading', { name: 'Movies' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
@@ -336,7 +368,7 @@ describe('CatalogPage', () => {
     vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [pdfRelease] })
     vi.mocked(api.importBook).mockResolvedValue(imported)
 
-    renderPage('/catalog?q=book')
+    renderPage('/?q=book')
     await screen.findByText('Real Book')
     fireEvent.click(screen.getByRole('button', { name: /Real Book/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Read PDF' }))

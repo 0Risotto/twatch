@@ -189,7 +189,6 @@ export function TorrentPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Torrent session"
         media={
           <CoverArt
             title={session.name}

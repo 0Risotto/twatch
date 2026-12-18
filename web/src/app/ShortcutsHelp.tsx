@@ -24,7 +24,7 @@ export function ShortcutsHelp() {
       open={open}
       onOpenChange={setOpen}
       title="Keyboard shortcuts"
-      description="twatch is keyboard-first. These work anywhere that is not an input."
+      description="These work outside input fields."
       maxWidth={520}
     >
       <dl className="divide-y divide-[var(--border-soft)]">

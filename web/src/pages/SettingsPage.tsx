@@ -355,11 +355,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        eyebrow="Preferences"
-        title="Shape your console"
-        description="Themes, motion, plugins, search, and local engine settings. Everything is stored locally."
-      />
+      <PageHeader title="Settings" />
 
       <div
         className="panel flex flex-wrap items-center gap-1.5 p-1.5"
@@ -396,7 +392,7 @@ export function SettingsPage() {
             id="appearance"
             icon={<Palette className="size-4" />}
             title="Appearance"
-            description="Built-in palettes, each with matching dark and light tokens."
+            description="Light and dark palettes."
             action={
               <div className="flex items-center gap-2">
                 <div
@@ -461,7 +457,7 @@ export function SettingsPage() {
             <SettingsSection
               icon={<Sparkles className="size-4" />}
               title="Motion"
-              description="System respects prefers-reduced-motion. Reduced disables ambient and page motion."
+              description="Page and ambient animation."
             >
               <SegmentedControl
                 options={[
@@ -472,10 +468,6 @@ export function SettingsPage() {
                 value={motion}
                 onChange={value => setMotion(value as MotionPreference)}
               />
-              <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">
-                Motion is intentionally short: 120–320 ms, springs for panels and selection, fades
-                for pages. Active transfers pulse ambiently only while the tab is visible.
-              </p>
             </SettingsSection>
           </div>
         </div>
@@ -486,7 +478,7 @@ export function SettingsPage() {
           id="plugins"
           icon={<Sparkles className="size-4" />}
           title="Plugins"
-          description="Local JavaScript sources for the catalog. Install from a repository or place a plugin folder in the config directory. Nothing is bundled with twatch."
+          description="Local JavaScript catalog plugins."
           action={
             <Button
               variant="ghost"
@@ -647,7 +639,7 @@ export function SettingsPage() {
           id="search-api"
           icon={<Search className="size-4" />}
           title="Search API"
-          description="Any JSON endpoint returning an array works. Use {query} and {page} placeholders in the URL."
+          description="JSON endpoint returning an array. Use {query} and {page} placeholders."
           action={
             <div className="flex items-center gap-2">
               <Button
@@ -736,7 +728,7 @@ export function SettingsPage() {
           <SettingsSection
             icon={<Server className="size-4" />}
             title="Engine"
-            description="The daemon is a local Rust process. No Node server runs at runtime."
+            description="Local Rust daemon."
           >
             <dl className="space-y-3 text-[13px]">
               <div className="flex items-center justify-between gap-3">
@@ -761,7 +753,7 @@ export function SettingsPage() {
           <SettingsSection
             icon={<Database className="size-4" />}
             title="Local data"
-            description="History, config, and the torrent session never leave this machine unless you open a remote bind."
+            description="History, config, and session files stored on this machine."
           >
             <div className="flex flex-wrap gap-2">
               {[

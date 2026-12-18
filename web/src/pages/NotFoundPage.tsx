@@ -9,8 +9,8 @@ export function NotFoundPage() {
     <div className="grid min-h-[60vh] place-items-center">
       <EmptyState
         icon={<Compass className="size-6" />}
-        title="That route is not on the map"
-        description="The page may have moved, or the link is from an older build."
+        title="Page not found"
+        description="The page may have moved or the link is outdated."
         action={
           <Link to="/" className="btn btn-primary">
             <Home className="size-4" />

@@ -17,6 +17,7 @@ export function TopBar() {
   const session = useAppStore(state => state.session)
   const setCommandOpen = useUiStore(state => state.setCommandOpen)
   const setActivityOpen = useUiStore(state => state.setActivityOpen)
+  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
   const activityOpen = useUiStore(state => state.activityOpen)
 
   const totalSpeed = useMemo(
@@ -79,7 +80,7 @@ export function TopBar() {
           variant="primary"
           size="sm"
           aria-label="Add torrent"
-          onClick={() => navigate('/')}
+          onClick={() => setAddTorrentOpen(true)}
           className="gap-1.5"
         >
           <Plus className="size-4" />

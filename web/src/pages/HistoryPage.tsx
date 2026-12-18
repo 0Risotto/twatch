@@ -12,6 +12,7 @@ import { displayName, formatDate, formatRelative, formatTime } from '@/lib/forma
 import { riseItem, stagger } from '@/lib/motion'
 
 import { useAppStore } from '@/store/app'
+import { useUiStore } from '@/store/ui'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -39,6 +40,7 @@ export function HistoryPage() {
   const navigate = useNavigate()
   const addToast = useAppStore(state => state.addToast)
   const setSession = useAppStore(state => state.setSession)
+  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
 
   const history = useQuery({ queryKey: ['history'], queryFn: api.history })
   const [query, setQuery] = useState('')
@@ -124,11 +126,9 @@ export function HistoryPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Local memory"
-        title="Everything you have opened"
-        description="History is a local JSON file under your config directory. Reopen a torrent without saving the magnet again."
+        title="History"
         actions={
-          <Button variant="primary" size="sm" onClick={() => navigate('/')}>
+          <Button variant="primary" size="sm" onClick={() => setAddTorrentOpen(true)}>
             <Download className="size-4" />
             Add torrent
           </Button>
@@ -153,15 +153,11 @@ export function HistoryPage() {
       {!history.isLoading && entries.length === 0 && (
         <EmptyState
           icon={<Clock3 className="size-6" />}
-          title={query ? 'No matching entries' : 'No history yet'}
-          description={
-            query
-              ? 'Try a shorter filter. History matches both the display name and the source URL.'
-              : 'Preview a torrent and it is recorded here automatically, including watched and downloaded files.'
-          }
+          title={query ? 'No matching history' : 'No history'}
+          description={query ? 'Try a different filter.' : 'Opened torrents appear here.'}
           action={
-            <Button variant="secondary" onClick={() => navigate('/')}>
-              Add your first torrent
+            <Button variant="secondary" onClick={() => setAddTorrentOpen(true)}>
+              Add torrent
             </Button>
           }
         />

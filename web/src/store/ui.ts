@@ -7,10 +7,12 @@ interface UiState {
   shortcutsOpen: boolean
   motion: MotionPreference
   activityOpen: boolean
+  addTorrentOpen: boolean
   setCommandOpen: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
   setMotion: (motion: MotionPreference) => void
   setActivityOpen: (open: boolean) => void
+  setAddTorrentOpen: (open: boolean) => void
 }
 
 function readMotion(): MotionPreference {
@@ -24,6 +26,7 @@ export const useUiStore = create<UiState>(set => ({
   shortcutsOpen: false,
   motion: readMotion(),
   activityOpen: false,
+  addTorrentOpen: false,
   setCommandOpen: commandOpen => set({ commandOpen }),
   setShortcutsOpen: shortcutsOpen => set({ shortcutsOpen }),
   setMotion: motion => {
@@ -31,4 +34,5 @@ export const useUiStore = create<UiState>(set => ({
     set({ motion })
   },
   setActivityOpen: activityOpen => set({ activityOpen }),
+  setAddTorrentOpen: addTorrentOpen => set({ addTorrentOpen }),
 }))

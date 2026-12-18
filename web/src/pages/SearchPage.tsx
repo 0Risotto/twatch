@@ -2,16 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import {
-  ArrowDown,
-  HardDrive,
-  Loader2,
-  Search,
-  Settings2,
-  Sparkles,
-  Upload,
-  Users,
-} from 'lucide-react'
+import { ArrowDown, HardDrive, Loader2, Search, Settings2, Upload, Users } from 'lucide-react'
 import { motion } from 'motion/react'
 
 import type { SearchResult } from '@/types/api'
@@ -98,9 +89,7 @@ export function SearchPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Discovery"
-        title="Find something worth watching"
-        description="Search the JSON API you configured. Query text and poster titles go to the search and cover providers; your files stay local."
+        title="Search"
         actions={
           <Button variant="secondary" size="sm" onClick={() => navigate('/settings#search-api')}>
             <Settings2 className="size-4" />
@@ -148,11 +137,11 @@ export function SearchPage() {
       {!searchConfigured && (
         <EmptyState
           icon={<Settings2 className="size-6" />}
-          title="Connect a search API"
-          description="twatch does not bundle a torrent index. Point it at any JSON endpoint that returns an array; map the fields once in Settings."
+          title="Search API not configured"
+          description="Set a JSON endpoint in Settings to search torrents."
           action={
             <Button variant="primary" onClick={() => navigate('/settings#search-api')}>
-              Configure search
+              Configure search API
             </Button>
           }
         />
@@ -160,9 +149,9 @@ export function SearchPage() {
 
       {searchConfigured && !searchReady && (
         <EmptyState
-          icon={<Sparkles className="size-6" />}
-          title="Search the index"
-          description="Type at least two characters. Results are ranked by seeders by default and can be previewed before anything downloads."
+          icon={<Search className="size-6" />}
+          title="Search"
+          description="Enter at least two characters."
         />
       )}
 
@@ -184,10 +173,7 @@ export function SearchPage() {
       )}
 
       {searchReady && !search.isLoading && !search.isError && results.length === 0 && (
-        <EmptyState
-          title="No results"
-          description="Nothing matched that query. Try a shorter title or a different uploader."
-        />
+        <EmptyState title="No results" description="Try a different search." />
       )}
 
       {results.length > 0 && (
@@ -256,12 +242,6 @@ export function SearchPage() {
             </motion.div>
           ))}
         </motion.div>
-      )}
-
-      {results.length > 0 && (
-        <p className="pb-2 text-center text-[11px] text-[var(--faint)]">
-          Results come from your configured API. twatch never proxies or stores the index.
-        </p>
       )}
 
       <PreviewDialog

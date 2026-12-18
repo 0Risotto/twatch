@@ -465,7 +465,8 @@ Existing torrent search, library, downloads, and player routes are unchanged.
 
 ## UI
 
-- **Catalog** page: query, media-type filters, merged plugin/local results, source labels, a local library shelf, and browse shelves from manifest-declared catalog rows.
+- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a local library shelf, browse shelves from manifest-declared catalog rows, and an active-session resume card. `/catalog` redirects here for compatibility.
+- **Add torrent** dialog: opened from the top bar or command palette on any page; previews magnet/`.torrent` links and routes plain titles to torrent search.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
 - **Book reader**: custom shell with compact title bar, contents/notes/bookmarks and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB/PDF modes, multi-book tabs, bookmarks, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
@@ -535,7 +536,7 @@ repository code is fetched only when the user previews and installs it.
 - JavaScript runtime and host HTTP bridge
 - search/meta/releases API
 - declared release sources with torrent/HTTP validation
-- Catalog page and plugin settings
+- Home catalog page and plugin settings
 - demo plugin and integration tests
 
 ### Phase 2: Repository installation

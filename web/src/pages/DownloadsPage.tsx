@@ -3,13 +3,13 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   Captions,
   Copy,
   Eye,
   Pause,
   Play,
   RotateCcw,
+  Search,
   Trash2,
   XCircle,
 } from 'lucide-react'
@@ -305,13 +305,11 @@ export function DownloadsPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Transfers"
-        title="Downloads in flight"
-        description="Every torrent is streamed from the engine as pieces arrive. Progress updates four times a second and animates between ticks."
+        title="Downloads"
         actions={
           <Link to="/search" className="btn btn-primary">
-            <ArrowDownToLine className="size-4" />
-            Find torrents
+            <Search className="size-4" />
+            Search
           </Link>
         }
       />
@@ -358,10 +356,10 @@ export function DownloadsPage() {
         title={tab === 'active' ? 'Active transfers' : tab === 'completed' ? 'Completed' : 'Failed'}
         hint={
           tab === 'active'
-            ? 'Pause, resume, or stream inline while pieces arrive.'
+            ? 'Pause, resume, or open files while downloading.'
             : tab === 'completed'
-              ? 'Files stay on disk. Remove the card to tidy the activity list.'
-              : 'These tasks stopped before completing. Remove them or start the torrent again.'
+              ? 'Completed files stay on disk.'
+              : 'Failed downloads can be removed.'
         }
       />
 
@@ -370,20 +368,22 @@ export function DownloadsPage() {
           icon={<ArrowDownToLine className="size-6" />}
           title={
             tab === 'active'
-              ? 'No active transfers'
+              ? 'No active downloads'
               : tab === 'completed'
-                ? 'Nothing completed yet'
-                : 'No failures'
+                ? 'No completed downloads'
+                : 'No failed downloads'
           }
           description={
             tab === 'active'
-              ? 'Start a download from a torrent page, or stream a single file while it downloads.'
-              : 'When transfers finish they move here so you can find them later.'
+              ? 'Downloading and streaming files appear here.'
+              : tab === 'completed'
+                ? 'Completed downloads appear here.'
+                : 'Failed downloads appear here.'
           }
           action={
             <Link to="/search" className="btn btn-secondary">
-              Browse torrents
-              <ArrowUpRight className="size-4" />
+              <Search className="size-4" />
+              Search
             </Link>
           }
         />

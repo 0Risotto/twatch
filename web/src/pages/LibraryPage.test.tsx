@@ -153,7 +153,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.rescanLibrary).mockResolvedValue([entries[0]])
     renderPage()
 
-    expect(await screen.findByText('No local media yet')).toBeInTheDocument()
+    expect(await screen.findByText('No local media')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /rescan/i }))
     expect(await screen.findByText('Movie.mkv')).toBeInTheDocument()
     expect(api.rescanLibrary).toHaveBeenCalled()

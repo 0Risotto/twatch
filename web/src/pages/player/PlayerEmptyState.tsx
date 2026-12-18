@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 
-import { MonitorPlay, Play } from 'lucide-react'
+import { MonitorPlay, Search } from 'lucide-react'
 
 import { EmptyState } from '@/components/ui/EmptyState'
 
@@ -10,11 +10,9 @@ export function PlayerEmptyState() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Playback"
-        title="Now playing"
-        description="Inline playback appears here while the engine streams pieces from the swarm."
+        title="Player"
         actions={
-          <Link to="/downloads" className="btn btn-secondary h-8 px-3 text-xs">
+          <Link to="/downloads" className="btn btn-secondary h-9 px-3.5 text-xs">
             Downloads
           </Link>
         }
@@ -22,11 +20,11 @@ export function PlayerEmptyState() {
       <EmptyState
         icon={<MonitorPlay className="size-6" />}
         title="Nothing playing"
-        description="Pick a file in a torrent and press Watch. twatch starts a one-file stream and keeps downloading in the background."
+        description="Select a file from a torrent or the library to start playback."
         action={
           <Link to="/search" className="btn btn-secondary">
-            Find a torrent
-            <Play className="size-4" />
+            <Search className="size-4" />
+            Search
           </Link>
         }
       />

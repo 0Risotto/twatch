@@ -83,11 +83,11 @@ export function ActivityPanel() {
                       <ArrowDownToLine className="mx-auto mb-2 size-5 text-[var(--faint)]" />
                       <p className="text-xs text-[var(--muted)]">Nothing downloading</p>
                       <Link
-                        to="/search"
+                        to="/"
                         onClick={() => setOpen(false)}
                         className="mt-1 inline-block text-[11px] font-semibold text-[var(--accent)] hover:underline"
                       >
-                        Find something to watch
+                        Open home
                       </Link>
                     </div>
                   )}

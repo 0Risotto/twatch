@@ -183,9 +183,7 @@ export function LibraryPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="On this machine"
-        title="Local library"
-        description="Media already in the twatch cache and completed downloads folder. Files are indexed locally and streamed with range support."
+        title="Library"
         actions={
           <Button variant="secondary" loading={scanning} onClick={() => void rescan()}>
             <RefreshCw className={cn('size-4', scanning && 'animate-spin')} />
@@ -266,16 +264,16 @@ export function LibraryPage() {
       {!library.isLoading && !library.isError && entries.length === 0 && (
         <EmptyState
           icon={<FolderOpen className="size-6" />}
-          title="No local media yet"
-          description="Completed downloads and files in the twatch cache appear here automatically."
+          title="No local media"
+          description="Downloaded and cached files appear here."
         />
       )}
 
       {!library.isLoading && !library.isError && entries.length > 0 && filtered.length === 0 && (
         <EmptyState
           icon={<Search className="size-6" />}
-          title="Nothing matches that filter"
-          description="Try a different title or switch roots."
+          title="No matches"
+          description="Try a different title or root filter."
         />
       )}
 

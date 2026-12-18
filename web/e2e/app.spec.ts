@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 
 test('boots the console and authenticates the API', async ({ page }) => {
   const errors = collectErrors(page)
-  await expect(page.getByRole('heading', { name: 'Torrents, in motion.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).first()).toBeVisible()
 
   const response = await page.request.get('/api/bootstrap')
@@ -42,7 +42,7 @@ test('navigates between the main pages', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).first()
   await nav.getByRole('link', { name: 'Downloads' }).click()
   await expect(page).toHaveURL(/\/downloads$/)
-  await expect(page.getByRole('heading', { name: 'Downloads in flight' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible()
 
   await nav.getByRole('link', { name: 'Library' }).click()
   await expect(page).toHaveURL(/\/library$/)
@@ -50,11 +50,11 @@ test('navigates between the main pages', async ({ page }) => {
 
   await nav.getByRole('link', { name: 'History' }).click()
   await expect(page).toHaveURL(/\/history$/)
-  await expect(page.getByRole('heading', { name: 'Everything you have opened' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
 
   await nav.getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Shape your console' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 })
 
 test('renders the mobile navigation', async ({ page, isMobile }) => {
@@ -63,8 +63,8 @@ test('renders the mobile navigation', async ({ page, isMobile }) => {
 })
 
 test('searches and opens a catalog item', async ({ page }) => {
-  await page.goto('/catalog')
-  await expect(page.getByRole('heading', { name: 'One search for every source' })).toBeVisible()
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
   await page.getByLabel('Search catalog').fill('demo')
   await expect(page.getByText('Demo Movie').first()).toBeVisible()
   await page
@@ -181,7 +181,7 @@ test('shows local media in the catalog shelf', async ({ page, isMobile }) => {
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
-  await page.goto('/catalog')
+  await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Local library' })).toBeVisible()
   await expect(page.getByText('Shelf Sample')).toBeVisible()
   await rm(path, { force: true })
@@ -239,8 +239,8 @@ test('opens search and shows the configure state', async ({ page }) => {
     .getByRole('link', { name: 'Search' })
     .click()
   await expect(page).toHaveURL(/\/search$/)
-  await expect(page.getByRole('heading', { name: 'Find something worth watching' })).toBeVisible()
-  await expect(page.getByText('Connect a search API').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Search' })).toBeVisible()
+  await expect(page.getByText('Search API not configured').first()).toBeVisible()
 })
 
 test('indexes files from the local cache', async ({ page, isMobile }) => {

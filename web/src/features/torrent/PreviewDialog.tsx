@@ -168,7 +168,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         <div className="min-w-0 flex-1 space-y-3">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
-              {loading ? 'Reading torrent' : error ? 'Preview unavailable' : 'Ready to watch'}
+              {loading ? 'Reading torrent' : error ? 'Preview unavailable' : 'Ready'}
             </p>
             <p className="mt-1 break-words text-sm font-medium leading-snug text-[var(--fg)]">
               {title}

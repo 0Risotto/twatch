@@ -6,11 +6,11 @@ import {
   ArrowDownToLine,
   Clock3,
   Command,
-  Compass,
   Home,
   Keyboard,
   LibraryBig,
   Play,
+  Plus,
   Search,
   Settings,
 } from 'lucide-react'
@@ -35,6 +35,7 @@ export function CommandPalette() {
   const open = useUiStore(state => state.commandOpen)
   const setOpen = useUiStore(state => state.setCommandOpen)
   const setShortcutsOpen = useUiStore(state => state.setShortcutsOpen)
+  const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -49,18 +50,21 @@ export function CommandPalette() {
       {
         id: 'home',
         label: 'Go home',
-        hint: 'Add a torrent',
+        hint: 'Browse catalog and local library',
         icon: Home,
-        keywords: 'home add magnet start',
+        keywords: 'home catalog browse discover plugins movies anime books music',
         run: go('/'),
       },
       {
-        id: 'catalog',
-        label: 'Open catalog',
-        hint: 'Search installed media plugins',
-        icon: Compass,
-        keywords: 'catalog discover plugins movies anime books music',
-        run: go('/catalog'),
+        id: 'add-torrent',
+        label: 'Add torrent',
+        hint: 'Paste a magnet or .torrent URL',
+        icon: Plus,
+        keywords: 'add torrent magnet url paste preview start',
+        run: () => {
+          setOpen(false)
+          setAddTorrentOpen(true)
+        },
       },
       {
         id: 'search',
@@ -122,7 +126,7 @@ export function CommandPalette() {
         },
       },
     ]
-  }, [navigate, setOpen, setShortcutsOpen])
+  }, [navigate, setAddTorrentOpen, setOpen, setShortcutsOpen])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
