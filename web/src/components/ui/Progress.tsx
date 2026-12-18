@@ -7,16 +7,16 @@ import { cn } from '@/lib/cn'
 interface ProgressBarProps {
   progress: number
   className?: string
-  tone?: 'accent' | 'success' | 'warning' | 'stream'
+  tone?: 'accent' | 'success' | 'warning' | 'danger' | 'stream'
   height?: number
 }
 
 const toneColors = {
-  accent: 'linear-gradient(90deg, var(--accent), var(--badge-stream))',
-  success:
-    'linear-gradient(90deg, var(--success), color-mix(in srgb, var(--success) 60%, var(--accent)))',
-  warning: 'linear-gradient(90deg, var(--warning), var(--badge-dl))',
-  stream: 'linear-gradient(90deg, var(--badge-stream), var(--accent))',
+  accent: 'var(--accent)',
+  success: 'var(--success)',
+  warning: 'var(--warning)',
+  danger: 'var(--danger)',
+  stream: 'var(--badge-stream)',
 }
 
 export function ProgressBar({
@@ -48,7 +48,6 @@ export function ProgressBar({
         className="absolute inset-y-0 left-0 w-full origin-left rounded-full"
         style={{ scaleX, background: toneColors[tone] }}
       />
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.16),transparent_55%)]" />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
@@ -20,7 +20,7 @@ import type { DownloadSnapshot } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { fileKind, FileTypeIcon, previewLabel } from '@/lib/fileIcons'
-import { formatBytes, formatEta, formatPercent, formatSpeed } from '@/lib/format'
+import { formatBytes, formatEta, formatPercent, formatSpeed, pluralize } from '@/lib/format'
 import { springs } from '@/lib/motion'
 
 import { useAppStore } from '@/store/app'
@@ -28,32 +28,13 @@ import { useAppStore } from '@/store/app'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { ProgressRing, Sparkline } from '@/components/ui/Progress'
+import { ProgressBar } from '@/components/ui/Progress'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader, SectionHeader } from '@/components/PageHeader'
 
 type Tab = 'active' | 'completed' | 'failed'
-
-function useSpeedSamples(speed: number, active: boolean): number[] {
-  const [samples, setSamples] = useState<number[]>([])
-  const speedRef = useRef(speed)
-
-  useEffect(() => {
-    speedRef.current = speed
-  }, [speed])
-
-  useEffect(() => {
-    if (!active) return
-    const timer = window.setInterval(() => {
-      setSamples(current => [...current.slice(-39), speedRef.current])
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [active])
-
-  return samples
-}
 
 const toneForState = (state: DownloadSnapshot['state']) => {
   switch (state) {
@@ -70,13 +51,40 @@ const toneForState = (state: DownloadSnapshot['state']) => {
   }
 }
 
+function Metric({
+  label,
+  value,
+  detail,
+  valueClassName,
+}: {
+  label: string
+  value: ReactNode
+  detail?: ReactNode
+  valueClassName?: string
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
+        {label}
+      </p>
+      <div
+        className={cn(
+          'mt-1.5 truncate text-[17px] font-semibold leading-none tracking-[-0.02em] tabular text-[var(--fg)]',
+          valueClassName,
+        )}
+      >
+        {value}
+      </div>
+      {detail && <p className="mt-1.5 truncate text-[11px] text-[var(--muted)]">{detail}</p>}
+    </div>
+  )
+}
+
 function DownloadCard({ download }: { download: DownloadSnapshot }) {
   const addToast = useAppStore(state => state.addToast)
   const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const navigate = useNavigate()
   const [busy, setBusy] = useState<string | null>(null)
-  const active = download.state === 'downloading' || download.state === 'streaming'
-  const samples = useSpeedSamples(download.speed, active)
   const kind = fileKind(download.fileNames[0] ?? download.label)
   const previewable =
     download.media.kind === 'video' ||
@@ -121,6 +129,15 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
     }
   }
 
+  const eta =
+    download.state === 'completed'
+      ? 'Done'
+      : download.state === 'paused'
+        ? 'Paused'
+        : download.state === 'failed'
+          ? '—'
+          : formatEta(download.etaSeconds)
+
   return (
     <motion.article
       layout
@@ -128,77 +145,58 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
       className="panel overflow-hidden"
       data-download-id={download.id}
     >
-      <div className="flex items-start gap-5 p-5">
+      <div className="flex flex-col gap-5 p-5 sm:flex-row">
         <CoverArt
           title={download.torrentName}
-          className="hidden h-[84px] w-[56px] shrink-0 sm:block"
+          className="h-[156px] w-[104px] shrink-0 self-start sm:h-[192px] sm:w-32"
         />
-        <ProgressRing progress={download.progress} size={70} stroke={5}>
-          <span className="font-mono text-[13px] font-semibold tabular text-[var(--fg)]">
-            {formatPercent(download.progress)}
-          </span>
-        </ProgressRing>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="flex min-w-0 items-center gap-2 truncate text-[15px] font-semibold text-[var(--fg)]">
-                <FileTypeIcon name={download.fileNames[0] ?? download.label} className="size-4" />
+              <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-[var(--fg)]">
+                <FileTypeIcon
+                  name={download.fileNames[0] ?? download.label}
+                  className="size-4 shrink-0 text-[var(--muted)]"
+                />
                 <span className="truncate">{download.label}</span>
               </h3>
               <p className="mt-1 truncate text-xs text-[var(--muted)]">{download.torrentName}</p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {(download.subtitles?.length ?? 0) > 0 && (
-                <Badge tone="neutral">
-                  <Captions className="size-3" />
-                  {download.subtitles?.length ?? 0} CC
-                </Badge>
-              )}
-              <Badge
-                tone={
-                  download.state === 'completed'
-                    ? 'success'
-                    : download.state === 'failed'
-                      ? 'danger'
-                      : download.state === 'paused'
-                        ? 'warning'
-                        : download.isStreaming
-                          ? 'stream'
-                          : 'download'
-                }
-                dot
-              >
-                {download.state === 'streaming' ? 'streaming' : download.state}
+            {(download.subtitles?.length ?? 0) > 0 && (
+              <Badge tone="neutral" className="shrink-0">
+                <Captions className="size-3" />
+                {download.subtitles?.length ?? 0} CC
               </Badge>
-            </div>
+            )}
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">Speed</p>
-              <p className="mt-1 font-mono tabular text-[var(--fg)]">
-                {formatSpeed(download.speed)}
-              </p>
+          <div className="mt-4 flex items-center gap-4">
+            <div className="min-w-0 flex-1">
+              <ProgressBar
+                progress={download.progress}
+                height={8}
+                tone={toneForState(download.state)}
+              />
             </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">Peers</p>
-              <p className="mt-1 font-mono tabular text-[var(--fg)]">{download.peers}</p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
-                Downloaded
-              </p>
-              <p className="mt-1 font-mono tabular text-[var(--fg)]">
-                {formatBytes(download.downloaded)} / {formatBytes(download.totalSize)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">ETA</p>
-              <p className="mt-1 font-mono tabular text-[var(--fg)]">
-                {download.state === 'completed' ? 'done' : formatEta(download.etaSeconds)}
-              </p>
-            </div>
+            <span className="w-12 shrink-0 text-right font-mono text-sm font-semibold tabular text-[var(--fg)]">
+              {formatPercent(download.progress)}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-4 border-t border-[var(--border-soft)] pt-4">
+            <Metric
+              label="Speed"
+              value={formatSpeed(download.speed)}
+              detail={pluralize(download.peers, 'peer')}
+              valueClassName={download.speed > 0 ? 'text-[var(--success)]' : undefined}
+            />
+            <Metric label="ETA" value={eta} />
+            <Metric
+              label="Size"
+              value={formatBytes(download.totalSize)}
+              detail={`${formatBytes(download.downloaded)} downloaded`}
+            />
           </div>
 
           {download.error && (
@@ -257,34 +255,9 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
             {download.state === 'paused' ? 'Resume' : 'Pause'}
           </Button>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          <Sparkline
-            values={samples}
-            width={90}
-            height={24}
-            className="hidden opacity-70 sm:block"
-          />
-          <IconButton label="Remove from activity" size="sm" onClick={remove}>
-            <Trash2 className="size-3.5" />
-          </IconButton>
-        </div>
-      </div>
-
-      <div className="h-[3px] w-full bg-[var(--surface-3)]">
-        <motion.div
-          className="h-full origin-left"
-          style={{
-            scaleX: download.progress,
-            background:
-              toneForState(download.state) === 'success'
-                ? 'var(--success)'
-                : toneForState(download.state) === 'danger'
-                  ? 'var(--danger)'
-                  : toneForState(download.state) === 'stream'
-                    ? 'var(--badge-stream)'
-                    : 'var(--accent)',
-          }}
-        />
+        <IconButton label="Remove from activity" size="sm" onClick={remove} className="ml-auto">
+          <Trash2 className="size-3.5" />
+        </IconButton>
       </div>
     </motion.article>
   )
