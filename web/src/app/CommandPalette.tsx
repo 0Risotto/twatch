@@ -11,7 +11,6 @@ import {
   LibraryBig,
   Play,
   Plus,
-  Search,
   Settings,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -52,7 +51,7 @@ export function CommandPalette() {
         label: 'Go home',
         hint: 'Browse catalog and local library',
         icon: Home,
-        keywords: 'home catalog browse discover plugins movies anime books music',
+        keywords: 'home catalog search browse discover plugins movies anime books music',
         run: go('/'),
       },
       {
@@ -65,14 +64,6 @@ export function CommandPalette() {
           setOpen(false)
           setAddTorrentOpen(true)
         },
-      },
-      {
-        id: 'search',
-        label: 'Search torrents',
-        hint: 'Find a release',
-        icon: Search,
-        keywords: 'search find torrent',
-        run: go('/search'),
       },
       {
         id: 'downloads',
@@ -109,7 +100,7 @@ export function CommandPalette() {
       {
         id: 'settings',
         label: 'Open settings',
-        hint: 'Theme, search, playback',
+        hint: 'Theme, plugins, system',
         icon: Settings,
         keywords: 'settings theme config preferences',
         run: go('/settings'),

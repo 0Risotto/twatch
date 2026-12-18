@@ -163,7 +163,6 @@ pub struct BootstrapSnapshot {
     pub session: Option<SessionSnapshot>,
     pub downloads: Vec<DownloadSnapshot>,
     pub themes: Vec<ThemeSpec>,
-    pub search_configured: bool,
 }
 
 /// A result of the safe delete operation.

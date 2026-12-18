@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
-use twatch_core::domain::search::{FieldMap, SearchConfig};
 
 #[derive(Debug, Deserialize)]
 pub struct PreviewRequest {
@@ -56,13 +55,6 @@ pub struct ProgressRequest {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SearchParams {
-    pub q: String,
-    #[serde(default)]
-    pub page: u32,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct ConfigPatch {
     pub theme: Option<String>,
 }
@@ -95,85 +87,6 @@ impl From<HistoryEntry> for HistoryEntryDto {
             downloaded: entry.downloaded,
             downloaded_files: entry.downloaded_files,
             progress: entry.progress,
-        }
-    }
-}
-
-fn default_category_field() -> String {
-    "category".into()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct FieldMapDto {
-    pub name: String,
-    pub info_hash: String,
-    pub seeders: String,
-    pub leechers: String,
-    pub size: String,
-    pub username: String,
-    #[serde(default = "default_category_field")]
-    pub category: String,
-}
-
-impl From<FieldMap> for FieldMapDto {
-    fn from(field_map: FieldMap) -> Self {
-        Self {
-            name: field_map.name,
-            info_hash: field_map.info_hash,
-            seeders: field_map.seeders,
-            leechers: field_map.leechers,
-            size: field_map.size,
-            username: field_map.username,
-            category: field_map.category,
-        }
-    }
-}
-
-impl From<FieldMapDto> for FieldMap {
-    fn from(field_map: FieldMapDto) -> Self {
-        Self {
-            name: field_map.name,
-            info_hash: field_map.info_hash,
-            seeders: field_map.seeders,
-            leechers: field_map.leechers,
-            size: field_map.size,
-            username: field_map.username,
-            category: field_map.category,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct SearchConfigDto {
-    pub url: String,
-    pub headers: std::collections::HashMap<String, String>,
-    pub field_map: FieldMapDto,
-    #[serde(default)]
-    pub blocked_categories: Vec<String>,
-}
-
-impl From<SearchConfig> for SearchConfigDto {
-    fn from(config: SearchConfig) -> Self {
-        Self {
-            url: config.url,
-            headers: config.headers,
-            field_map: config.field_map.into(),
-            blocked_categories: config.blocked_categories,
-        }
-    }
-}
-
-impl From<SearchConfigDto> for SearchConfig {
-    fn from(config: SearchConfigDto) -> Self {
-        Self {
-            url: config.url,
-            headers: config.headers,
-            field_map: config.field_map.into(),
-            blocked_categories: config.blocked_categories,
         }
     }
 }

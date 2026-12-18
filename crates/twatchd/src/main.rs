@@ -1,7 +1,7 @@
 //! twatch daemon: the Rust gateway behind the web UI.
 //!
-//! Owns the librqbit session, the JSON history store, the search adapter, the
-//! local library, and the axum server.  The browser is a thin client.
+//! Owns the librqbit session, the JSON history store, the local library, and
+//! the axum server.  The browser is a thin client.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -16,8 +16,6 @@ use tracing_subscriber::EnvFilter;
 
 use twatch_core::config::Config;
 use twatch_core::domain::history::ports::HistoryPort;
-use twatch_core::domain::search::SearchConfig;
-use twatch_core::domain::search::ports::SearchPort;
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::gateway::Gateway;
 use twatch_engine::module::AppModule;
@@ -235,7 +233,6 @@ async fn run() -> Result<()> {
     let stream = StreamService::new(session.clone());
 
     let storage = StorageState::new(config.config_dir.clone(), &config.history_filename)?;
-    let search_config = SearchConfig::load(&config.config_dir);
 
     let module = AppModule::builder()
         .with_component_parameters::<TorrentEngineImpl>(TorrentEngineImplParameters {
@@ -255,11 +252,10 @@ async fn run() -> Result<()> {
 
     let torrent: std::sync::Arc<dyn TorrentPort> = module.resolve();
     let history: std::sync::Arc<dyn HistoryPort> = module.resolve();
-    let search: std::sync::Arc<dyn SearchPort> = module.resolve();
     let spawner: std::sync::Arc<dyn twatch_core::domain::common::spawner::TaskSpawner> =
         module.resolve();
 
-    let gateway = Gateway::new(config.clone(), search_config, torrent, history, search, spawner);
+    let gateway = Gateway::new(config.clone(), torrent, history, spawner);
     gateway.restore_downloads();
 
     {

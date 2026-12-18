@@ -39,8 +39,6 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
-| GET | `/api/search?q=&page=` | Search the configured JSON API |
-| GET/PUT | `/api/search/config` | Read/write the search endpoint and field map |
 | GET | `/api/history` | History entries |
 | PATCH | `/api/history` | `{url, name}` — rename a history entry |
 | DELETE | `/api/history` | `{url}` — remove a history entry |

@@ -29,8 +29,7 @@ function renderDialog() {
   return render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<div>Home route</div>} />
-        <Route path="/search" element={<LocationProbe />} />
+        <Route path="/" element={<LocationProbe />} />
         <Route path="/player" element={<LocationProbe />} />
       </Routes>
       <AddTorrentDialog />
@@ -66,7 +65,7 @@ afterEach(() => {
 })
 
 describe('AddTorrentDialog', () => {
-  it('routes plain titles to torrent search', async () => {
+  it('routes plain titles to catalog search', async () => {
     useUiStore.setState({ addTorrentOpen: true })
     renderDialog()
 
@@ -74,7 +73,7 @@ describe('AddTorrentDialog', () => {
     fireEvent.change(input, { target: { value: 'Dune' } })
     fireEvent.submit(input.closest('form')!)
 
-    expect(await screen.findByTestId('location')).toHaveTextContent('/search?q=Dune')
+    expect(await screen.findByTestId('location')).toHaveTextContent('/?q=Dune')
     expect(useUiStore.getState().addTorrentOpen).toBe(false)
   })
 

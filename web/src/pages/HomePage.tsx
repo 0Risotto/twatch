@@ -179,13 +179,22 @@ export function HomePage() {
   const addToast = useAppStore(state => state.addToast)
   const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
 
-  const [query, setQuery] = useState(searchParams.get('q') ?? '')
+  const queryParam = searchParams.get('q')
+  const [query, setQuery] = useState(queryParam ?? '')
   const [type, setType] = useState<MediaType | 'all'>('all')
   const [selected, setSelected] = useState<CatalogItem | null>(null)
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
   const [importingRelease, setImportingRelease] = useState<string | null>(null)
   const debounced = useDebounced(query.trim(), 280)
+
+  useEffect(() => {
+    if (queryParam !== null && queryParam !== query) {
+      setQuery(queryParam)
+    }
+    // Only react to URL changes, not to local typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryParam])
   const types = type === 'all' ? [] : [type]
   const canSearch = debounced.length >= 2
 

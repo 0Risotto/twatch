@@ -1,11 +1,9 @@
 //! Concrete adapter implementations of the domain ports.
 
-pub mod search;
 pub mod storage;
 pub mod task;
 pub mod torrent;
 
-pub use search::SearchServiceImpl;
 pub use storage::RealStorage;
 pub use task::TokioTaskSpawner;
 pub use torrent::{StreamUrlProvider, TorrentEngineImpl};

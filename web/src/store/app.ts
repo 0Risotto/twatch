@@ -19,7 +19,6 @@ interface AppState {
   downloads: DownloadSnapshot[]
   config: ConfigView | null
   themes: ThemeSpec[]
-  searchConfigured: boolean
   connected: boolean
   revision: number
   toasts: ToastItem[]
@@ -31,7 +30,6 @@ interface AppState {
   setSession: (session: SessionSnapshot | null) => void
   setDownloads: (downloads: DownloadSnapshot[]) => void
   setConfig: (config: ConfigView) => void
-  setSearchConfigured: (configured: boolean) => void
   optimisticSelect: (indices: number[], selected: boolean) => void
   optimisticRemoveDownload: (id: number) => void
   optimisticRename: (index: number, name: string) => void
@@ -64,7 +62,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   downloads: [],
   config: null,
   themes: [],
-  searchConfigured: false,
   connected: false,
   revision: 0,
   toasts: [],
@@ -78,7 +75,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       downloads: data.downloads,
       config: data.config,
       themes: data.themes,
-      searchConfigured: data.searchConfigured,
       revision: 0,
     }),
 
@@ -122,7 +118,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSession: session => set({ session }),
   setDownloads: downloads => set({ downloads }),
   setConfig: config => set({ config }),
-  setSearchConfigured: configured => set({ searchConfigured: configured }),
   optimisticSelect: (indices, selected) => {
     const session = get().session
     if (!session) return

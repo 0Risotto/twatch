@@ -14,7 +14,6 @@ import { SettingsPage } from './SettingsPage'
 
 vi.mock('@/lib/api', () => ({
   api: {
-    getSearchConfig: vi.fn(),
     plugins: vi.fn(),
     previewPluginRepository: vi.fn(),
     installPlugins: vi.fn(),
@@ -69,20 +68,6 @@ afterEach(() => {
 
 describe('Settings plugin repositories', () => {
   it('previews and installs selected repository plugins', async () => {
-    vi.mocked(api.getSearchConfig).mockResolvedValue({
-      url: '',
-      headers: {},
-      fieldMap: {
-        name: 'name',
-        infoHash: 'info_hash',
-        seeders: 'seeders',
-        leechers: 'leechers',
-        size: 'size',
-        username: 'username',
-        category: 'category',
-      },
-      blockedCategories: [],
-    })
     vi.mocked(api.plugins).mockResolvedValue([])
     vi.mocked(api.previewPluginRepository).mockResolvedValue(preview)
     vi.mocked(api.installPlugins).mockResolvedValue({
@@ -112,20 +97,6 @@ describe('Settings plugin repositories', () => {
   })
 
   it('renders plugins from servers without release sources', async () => {
-    vi.mocked(api.getSearchConfig).mockResolvedValue({
-      url: '',
-      headers: {},
-      fieldMap: {
-        name: 'name',
-        infoHash: 'info_hash',
-        seeders: 'seeders',
-        leechers: 'leechers',
-        size: 'size',
-        username: 'username',
-        category: 'category',
-      },
-      blockedCategories: [],
-    })
     const legacy = { ...plugin, releaseSources: undefined } as unknown as PluginSummary
     vi.mocked(api.plugins).mockResolvedValue([legacy])
 
@@ -154,20 +125,6 @@ describe('Settings plugin repositories', () => {
       settings: configured.settings,
       values: { apiKey: '' },
     }
-    vi.mocked(api.getSearchConfig).mockResolvedValue({
-      url: '',
-      headers: {},
-      fieldMap: {
-        name: 'name',
-        infoHash: 'info_hash',
-        seeders: 'seeders',
-        leechers: 'leechers',
-        size: 'size',
-        username: 'username',
-        category: 'category',
-      },
-      blockedCategories: [],
-    })
     vi.mocked(api.plugins).mockResolvedValue([configured])
     vi.mocked(api.getPluginSettings).mockResolvedValue(view)
     vi.mocked(api.putPluginSettings).mockResolvedValue({ ...view, values: { apiKey: 'secret' } })
@@ -185,20 +142,6 @@ describe('Settings plugin repositories', () => {
   })
 
   it('disables and removes an installed plugin', async () => {
-    vi.mocked(api.getSearchConfig).mockResolvedValue({
-      url: '',
-      headers: {},
-      fieldMap: {
-        name: 'name',
-        infoHash: 'info_hash',
-        seeders: 'seeders',
-        leechers: 'leechers',
-        size: 'size',
-        username: 'username',
-        category: 'category',
-      },
-      blockedCategories: [],
-    })
     vi.mocked(api.plugins).mockResolvedValue([plugin])
     vi.mocked(api.setPluginEnabled).mockResolvedValue({ ...plugin, enabled: false })
     vi.mocked(api.removePlugin).mockResolvedValue({ ok: true })

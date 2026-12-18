@@ -1,4 +1,4 @@
-import type { HistoryEntry, SearchResult } from '@/types/api'
+import type { HistoryEntry } from '@/types/api'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
 
@@ -86,10 +86,6 @@ export function formatRelative(unixSeconds: number): string {
 
 export function displayName(entry: HistoryEntry): string {
   return entry.customName?.trim() || entry.torrentName || entry.url
-}
-
-export function magnetFor(result: SearchResult): string {
-  return `magnet:?xt=urn:btih:${result.infoHash}&dn=${encodeURIComponent(result.name)}`
 }
 
 export function basename(path: string): string {

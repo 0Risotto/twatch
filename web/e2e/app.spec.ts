@@ -232,15 +232,10 @@ test('opens the activity drawer from the header', async ({ page }) => {
   await expect(drawer).not.toBeVisible()
 })
 
-test('opens search and shows the configure state', async ({ page }) => {
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .first()
-    .getByRole('link', { name: 'Search' })
-    .click()
-  await expect(page).toHaveURL(/\/search$/)
-  await expect(page.getByRole('heading', { name: 'Search' })).toBeVisible()
-  await expect(page.getByText('Search API not configured').first()).toBeVisible()
+test('redirects the legacy search route to home catalog search', async ({ page }) => {
+  await page.goto('/search?q=demo')
+  await expect(page).toHaveURL(/\/\?q=demo$/)
+  await expect(page.getByLabel('Search catalog')).toHaveValue('demo')
 })
 
 test('indexes files from the local cache', async ({ page, isMobile }) => {
@@ -313,16 +308,4 @@ test('persists the selected theme', async ({ page, isMobile }) => {
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'gruvbox-dark')
-})
-
-test('adds and removes blocked categories', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'the category editor is exercised in the desktop project')
-  await page.goto('/settings')
-  await page.getByRole('tab', { name: 'Search API' }).click()
-  const input = page.getByLabel('Add blocked category')
-  await input.fill('blocked-tag')
-  await input.press('Enter')
-  await expect(page.getByText('blocked-tag')).toBeVisible()
-  await page.getByLabel('Remove blocked-tag').click()
-  await expect(page.getByText('blocked-tag')).not.toBeVisible()
 })

@@ -17,7 +17,6 @@ const bootstrap: BootstrapSnapshot = {
   session: null,
   downloads: [],
   themes: [],
-  searchConfigured: false,
 }
 
 afterEach(() => {

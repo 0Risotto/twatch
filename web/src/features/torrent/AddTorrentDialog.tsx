@@ -39,7 +39,7 @@ export function AddTorrentDialog() {
     setValue('')
     if (!isTorrentInput(trimmed)) {
       addToast('info', `Searching for “${trimmed}”`)
-      navigate(`/search?q=${encodeURIComponent(trimmed)}`)
+      navigate(`/?q=${encodeURIComponent(trimmed)}`)
       return
     }
     setPreviewTarget({ url: trimmed })
@@ -51,7 +51,7 @@ export function AddTorrentDialog() {
         open={open}
         onOpenChange={setOpen}
         title="Add torrent"
-        description="Paste a magnet or .torrent URL to preview the files, or type a title to search the torrent index."
+        description="Paste a magnet or .torrent URL to preview the files, or type a title to search the catalog."
         maxWidth={620}
         footer={
           <>
@@ -87,7 +87,7 @@ export function AddTorrentDialog() {
             <span className="flex items-center gap-2">
               <span className="kbd">↵</span> preview files
             </span>
-            <span>Type a title to search the torrent index.</span>
+            <span>Type a title to search the catalog.</span>
           </div>
         </form>
       </Modal>

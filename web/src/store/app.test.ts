@@ -62,7 +62,6 @@ beforeEach(() => {
     downloads: [],
     config: null,
     themes: [],
-    searchConfigured: false,
     connected: false,
     revision: 0,
     toasts: [],

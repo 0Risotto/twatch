@@ -532,12 +532,12 @@ GET  /api/playback
 GET  /api/plugins/ui
 ```
 
-Existing torrent search, library, downloads, and player routes are unchanged.
+Library, downloads, and player routes are unchanged.
 
 ## UI
 
-- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a local library shelf, browse shelves from manifest-declared catalog rows, and an active-session resume card. `/catalog` redirects here for compatibility.
-- **Add torrent** dialog: opened from the top bar or command palette on any page; previews magnet/`.torrent` links and routes plain titles to torrent search.
+- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a local library shelf, browse shelves from manifest-declared catalog rows, and an active-session resume card. `/catalog` and `/search` redirect here for compatibility.
+- **Add torrent** dialog: opened from Home, History, or the command palette on any page; previews magnet/`.torrent` links and routes plain titles to Home catalog search.
 - **Item detail**: artwork, description, creators, episodes/tracks, releases.
 - **Book reader**: custom shell with compact title bar, contents/notes/bookmarks and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB/PDF modes, multi-book tabs, bookmarks, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and

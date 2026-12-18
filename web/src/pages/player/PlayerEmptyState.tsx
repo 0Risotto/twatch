@@ -22,9 +22,9 @@ export function PlayerEmptyState() {
         title="Nothing playing"
         description="Select a file from a torrent or the library to start playback."
         action={
-          <Link to="/search" className="btn btn-secondary">
+          <Link to="/" className="btn btn-secondary">
             <Search className="size-4" />
-            Search
+            Browse
           </Link>
         }
       />

@@ -40,7 +40,6 @@ export function useGlobalShortcuts(): void {
         const key = event.key.toLowerCase()
         const routes: Record<string, string> = {
           h: '/',
-          s: '/search',
           d: '/downloads',
           l: '/library',
           p: '/player',

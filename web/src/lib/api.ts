@@ -17,8 +17,6 @@ import type {
   PluginSummary,
   RepositoryInstallResult,
   RepositoryPreview,
-  SearchConfig,
-  SearchResult,
   SessionSnapshot,
   ThemeSpec,
 } from '@/types/api'
@@ -149,11 +147,6 @@ export const api = {
       `/api/embedded-subtitles/${source}/${encodeURIComponent(String(id))}`,
     ),
   deleteLibraryFile: (id: string) => del<DeleteReport>(`/api/library/${encodeURIComponent(id)}`),
-
-  search: (q: string, page = 0) =>
-    request<SearchResult[]>(`/api/search?q=${encodeURIComponent(q)}&page=${page}`),
-  getSearchConfig: () => request<SearchConfig>('/api/search/config'),
-  putSearchConfig: (config: SearchConfig) => put<SearchConfig>('/api/search/config', config),
 
   history: () => request<HistoryEntry[]>('/api/history'),
   renameHistory: (url: string, name: string) =>

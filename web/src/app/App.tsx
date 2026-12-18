@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
@@ -16,7 +16,6 @@ import { HomePage } from '@/pages/HomePage'
 import { LibraryPage } from '@/pages/LibraryPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PlayerPage } from '@/pages/PlayerPage'
-import { SearchPage } from '@/pages/SearchPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { TorrentPage } from '@/pages/TorrentPage'
 
@@ -34,6 +33,11 @@ const queryClient = new QueryClient({
   },
 })
 
+function LegacySearchRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/', search: location.search }} replace />
+}
+
 function AppShell() {
   useLive()
   useThemeSync()
@@ -49,7 +53,7 @@ function AppShell() {
               <Route index element={<HomePage />} />
               <Route path="catalog" element={<Navigate to="/" replace />} />
               <Route path="book" element={<BookPage />} />
-              <Route path="search" element={<SearchPage />} />
+              <Route path="search" element={<LegacySearchRedirect />} />
               <Route path="torrent" element={<TorrentPage />} />
               <Route path="downloads" element={<DownloadsPage />} />
               <Route path="library" element={<LibraryPage />} />

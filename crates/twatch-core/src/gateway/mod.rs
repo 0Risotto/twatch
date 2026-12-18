@@ -21,8 +21,6 @@ use crate::config::Config;
 use crate::domain::common::spawner::TaskSpawner;
 use crate::domain::history::HistoryEntry;
 use crate::domain::history::ports::HistoryPort;
-use crate::domain::search::ports::SearchPort;
-use crate::domain::search::{SearchConfig, SearchResult};
 use crate::domain::torrent::ports::TorrentPort;
 use crate::domain::torrent::{
     TorrentFile, TorrentId, TorrentStats, same_torrent, torrent_identity,
@@ -40,7 +38,6 @@ mod lifecycle;
 mod media;
 mod persistence;
 mod playback;
-mod search;
 mod session;
 mod tick;
 mod types;
@@ -408,7 +405,6 @@ fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 /// The headless twatch application.
 pub struct Gateway {
     config: RwLock<Config>,
-    search_config: RwLock<SearchConfig>,
     session: RwLock<Option<SessionState>>,
     downloads: Arc<RwLock<Vec<DownloadEntry>>>,
     playback: RwLock<std::collections::BTreeMap<String, crate::domain::playback::PlaybackSnapshot>>,
@@ -421,25 +417,20 @@ pub struct Gateway {
     cancelled: Mutex<HashSet<DownloadId>>,
     torrent: Arc<dyn TorrentPort>,
     history: Arc<dyn HistoryPort>,
-    search: Arc<dyn SearchPort>,
     spawner: Arc<dyn TaskSpawner>,
 }
 
 impl Gateway {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Config,
-        search_config: SearchConfig,
         torrent: Arc<dyn TorrentPort>,
         history: Arc<dyn HistoryPort>,
-        search: Arc<dyn SearchPort>,
         spawner: Arc<dyn TaskSpawner>,
     ) -> Arc<Self> {
         let (events, _) = broadcast::channel(256);
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         Arc::new(Self {
             config: RwLock::new(config),
-            search_config: RwLock::new(search_config),
             session: RwLock::new(None),
             downloads: Arc::new(RwLock::new(Vec::new())),
             playback: RwLock::new(std::collections::BTreeMap::new()),
@@ -452,7 +443,6 @@ impl Gateway {
             cancelled: Mutex::new(HashSet::new()),
             torrent,
             history,
-            search,
             spawner,
         })
     }
@@ -495,11 +485,6 @@ impl Gateway {
     }
 
     #[must_use]
-    pub fn search_config(&self) -> SearchConfig {
-        self.search_config.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    #[must_use]
     pub fn bootstrap(&self) -> BootstrapSnapshot {
         BootstrapSnapshot {
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -507,7 +492,6 @@ impl Gateway {
             session: self.session(),
             downloads: self.downloads(),
             themes: theme::THEMES.to_vec(),
-            search_configured: !self.search_config().url.is_empty(),
         }
     }
 

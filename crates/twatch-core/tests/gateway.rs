@@ -15,8 +15,6 @@ use twatch_core::config::Config;
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
-use twatch_core::domain::search::ports::SearchPort;
-use twatch_core::domain::search::{SearchConfig, SearchResult};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
 use twatch_core::gateway::{DownloadId, DownloadState, Gateway};
@@ -294,26 +292,6 @@ impl HistoryPort for MockHistory {
     }
 }
 
-struct MockSearch;
-#[async_trait]
-impl SearchPort for MockSearch {
-    async fn search(
-        &self,
-        _query: &str,
-        _config: &SearchConfig,
-        _page: u32,
-    ) -> Result<Vec<SearchResult>> {
-        Ok(vec![SearchResult {
-            name: "Result".into(),
-            info_hash: "abc".into(),
-            seeders: 1,
-            leechers: 2,
-            size: 3,
-            username: "user".into(),
-        }])
-    }
-}
-
 struct TokioSpawner;
 impl TaskSpawner for TokioSpawner {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
@@ -340,14 +318,7 @@ fn gateway_with_torrent(dir: &Path, torrent: Arc<dyn TorrentPort>) -> Arc<Gatewa
     std::fs::create_dir_all(&config.config_dir).unwrap();
     std::fs::create_dir_all(&config.download_dir).unwrap();
     std::fs::create_dir_all(&config.session_path).unwrap();
-    Gateway::new(
-        config,
-        SearchConfig::default(),
-        torrent,
-        Arc::new(MockHistory::new()),
-        Arc::new(MockSearch),
-        Arc::new(TokioSpawner),
-    )
+    Gateway::new(config, torrent, Arc::new(MockHistory::new()), Arc::new(TokioSpawner))
 }
 
 #[tokio::test]
@@ -662,13 +633,12 @@ async fn batch_download_starts_and_tracks_progress() {
 }
 
 #[tokio::test]
-async fn history_and_search_are_available() {
+async fn history_is_available() {
     let dir = temp_dir();
     let gateway = gateway(&dir);
     gateway.preview("magnet:test").await.unwrap();
     gateway.rename_history("magnet:test", "Renamed").unwrap();
     assert_eq!(gateway.history()[0].custom_name.as_deref(), Some("Renamed"));
-    assert_eq!(gateway.search("x", 0).await.unwrap().len(), 1);
 
     gateway.delete_history("magnet:test").unwrap();
     assert!(gateway.history().is_empty());

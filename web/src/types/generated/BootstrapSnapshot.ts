@@ -7,4 +7,4 @@ import type { ThemeSpec } from "./ThemeSpec";
 /**
  * Everything the SPA needs for its first paint.
  */
-export type BootstrapSnapshot = { version: string, config: ConfigView, session: SessionSnapshot | null, downloads: Array<DownloadSnapshot>, themes: Array<ThemeSpec>, searchConfigured: boolean, };
+export type BootstrapSnapshot = { version: string, config: ConfigView, session: SessionSnapshot | null, downloads: Array<DownloadSnapshot>, themes: Array<ThemeSpec>, };

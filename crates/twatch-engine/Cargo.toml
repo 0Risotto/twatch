@@ -4,7 +4,7 @@ name = "twatch-engine"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Concrete twatch adapters: librqbit, storage, search, player"
+description = "Concrete twatch adapters: librqbit, storage, plugins, player"
 
 [dependencies]
 ts-rs = "12"

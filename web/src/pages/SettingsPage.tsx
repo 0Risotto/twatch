@@ -9,7 +9,6 @@ import {
   Palette,
   Power,
   RefreshCw,
-  Search,
   Server,
   SlidersHorizontal,
   Sparkles,
@@ -17,12 +16,10 @@ import {
 } from 'lucide-react'
 
 import type {
-  FieldMap,
   PluginSetting,
   PluginSettingsView,
   PluginSummary,
   RepositoryPreview,
-  SearchConfig,
   ThemeMode,
 } from '@/types/api'
 
@@ -41,24 +38,12 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { PageHeader } from '@/components/PageHeader'
 
-import { BlockedCategoriesEditor } from '@/features/settings/BlockedCategoriesEditor'
 import { SettingsSection } from '@/features/settings/SettingsSection'
 import { ThemeCard } from '@/features/settings/ThemeCard'
-
-const defaultFieldMap: FieldMap = {
-  name: 'name',
-  infoHash: 'info_hash',
-  seeders: 'seeders',
-  leechers: 'leechers',
-  size: 'size',
-  username: 'username',
-  category: 'category',
-}
 
 const SETTINGS_TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'plugins', label: 'Plugins', icon: Sparkles },
-  { id: 'search-api', label: 'Search API', icon: Search },
   { id: 'system', label: 'System', icon: Server },
 ] as const
 
@@ -70,8 +55,6 @@ function tabForHash(hash: string): SettingsTab | null {
       return 'appearance'
     case '#plugins':
       return 'plugins'
-    case '#search-api':
-      return 'search-api'
     case '#system':
       return 'system'
     default:
@@ -86,12 +69,10 @@ export function SettingsPage() {
   const bootstrap = useAppStore(state => state.bootstrap)
   const connected = useAppStore(state => state.connected)
   const setConfig = useAppStore(state => state.setConfig)
-  const setSearchConfigured = useAppStore(state => state.setSearchConfigured)
   const addToast = useAppStore(state => state.addToast)
   const motion = useUiStore(state => state.motion)
   const setMotion = useUiStore(state => state.setMotion)
 
-  const searchConfig = useQuery({ queryKey: ['searchConfig'], queryFn: api.getSearchConfig })
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const [rescanningPlugins, setRescanningPlugins] = useState(false)
   const [togglingPlugin, setTogglingPlugin] = useState<string | null>(null)
@@ -107,12 +88,6 @@ export function SettingsPage() {
   const [selectedRepositoryPlugins, setSelectedRepositoryPlugins] = useState<string[]>([])
   const [previewingRepository, setPreviewingRepository] = useState(false)
   const [installingRepository, setInstallingRepository] = useState(false)
-  const [searchUrl, setSearchUrl] = useState('')
-  const [headersText, setHeadersText] = useState('{}')
-  const [fieldMap, setFieldMap] = useState<FieldMap>(defaultFieldMap)
-  const [blockedCategories, setBlockedCategories] = useState<string[]>([])
-  const [savingSearch, setSavingSearch] = useState(false)
-  const [testingSearch, setTestingSearch] = useState(false)
   const [savingTheme, setSavingTheme] = useState<string | null>(null)
   const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? 'mono-dark').mode)
   const [activeTab, setActiveTab] = useState<SettingsTab>(
@@ -123,14 +98,6 @@ export function SettingsPage() {
   useEffect(() => {
     if (config?.theme) setMode(splitTheme(config.theme).mode)
   }, [config?.theme])
-
-  useEffect(() => {
-    if (!searchConfig.data) return
-    setSearchUrl(searchConfig.data.url)
-    setHeadersText(JSON.stringify(searchConfig.data.headers, null, 2))
-    setFieldMap({ ...defaultFieldMap, ...searchConfig.data.fieldMap })
-    setBlockedCategories(searchConfig.data.blockedCategories ?? [])
-  }, [searchConfig.data])
 
   useEffect(() => {
     const tab = tabForHash(location.hash)
@@ -161,61 +128,6 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not save theme')
     } finally {
       setSavingTheme(null)
-    }
-  }
-
-  const saveSearch = async () => {
-    setSavingSearch(true)
-    try {
-      let headers: Record<string, string> = {}
-      if (headersText.trim()) {
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(headersText)
-        } catch {
-          throw new Error('Headers must be valid JSON')
-        }
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          throw new Error('Headers must be a JSON object')
-        }
-        headers = Object.fromEntries(
-          Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [
-            key,
-            String(value),
-          ]),
-        )
-      }
-      const next: SearchConfig = {
-        url: searchUrl.trim(),
-        headers,
-        fieldMap,
-        blockedCategories,
-      }
-      await api.putSearchConfig(next)
-      setSearchConfigured(Boolean(next.url))
-      await searchConfig.refetch()
-      addToast('success', next.url ? 'Search API saved' : 'Search API cleared')
-    } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save search API')
-    } finally {
-      setSavingSearch(false)
-    }
-  }
-
-  const testSearch = async () => {
-    setTestingSearch(true)
-    try {
-      const results = await api.search('ubuntu', 0)
-      addToast(
-        results.length ? 'success' : 'warning',
-        results.length
-          ? `Search API returned ${results.length} results`
-          : 'Search API responded with no results',
-      )
-    } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Search request failed')
-    } finally {
-      setTestingSearch(false)
     }
   }
 
@@ -634,95 +546,6 @@ export function SettingsPage() {
         </SettingsSection>
       )}
 
-      {activeTab === 'search-api' && (
-        <SettingsSection
-          id="search-api"
-          icon={<Search className="size-4" />}
-          title="Search API"
-          description="JSON endpoint returning an array. Use {query} and {page} placeholders."
-          action={
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={testingSearch}
-                title="Test the saved search API configuration"
-                onClick={() => void testSearch()}
-              >
-                <RefreshCw className="size-3.5" />
-                Test saved
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={savingSearch}
-                onClick={() => void saveSearch()}
-              >
-                Save
-              </Button>
-            </div>
-          }
-        >
-          {searchConfig.isLoading ? (
-            <SkeletonRows count={2} />
-          ) : (
-            <div className="space-y-5">
-              <Field
-                label="Endpoint URL template"
-                hint="Example: https://api.example.com/search?q={query}&page={page}"
-              >
-                <TextInput
-                  aria-label="Endpoint URL template"
-                  value={searchUrl}
-                  onChange={event => setSearchUrl(event.target.value)}
-                  placeholder="https://api.example.com/search?q={query}"
-                  icon={<ExternalLink className="size-4" />}
-                />
-              </Field>
-              <Field
-                label="Headers (JSON)"
-                hint="Optional. API keys are stored in search.json with 0600 permissions."
-              >
-                <textarea
-                  aria-label="Headers JSON"
-                  value={headersText}
-                  onChange={event => setHeadersText(event.target.value)}
-                  rows={4}
-                  spellCheck={false}
-                  className="input h-auto min-h-[96px] resize-y py-2.5 font-mono text-xs leading-relaxed"
-                />
-              </Field>
-              <div>
-                <Label>Field map</Label>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {(Object.keys(fieldMap) as Array<keyof FieldMap>).map(key => (
-                    <Field key={key} label={key}>
-                      <TextInput
-                        aria-label={`Field map: ${key}`}
-                        value={fieldMap[key]}
-                        onChange={event =>
-                          setFieldMap(current => ({ ...current, [key]: event.target.value }))
-                        }
-                        className="font-mono text-xs"
-                      />
-                    </Field>
-                  ))}
-                </div>
-              </div>
-              <Field
-                label="Blocked categories"
-                hint="Add category values, ranges, or words to match against the category field."
-              >
-                <BlockedCategoriesEditor
-                  value={blockedCategories}
-                  onChange={setBlockedCategories}
-                />
-              </Field>
-            </div>
-          )}
-        </SettingsSection>
-      )}
-
       {activeTab === 'system' && (
         <div className="grid gap-6 lg:grid-cols-2">
           <SettingsSection
@@ -756,20 +579,16 @@ export function SettingsPage() {
             description="History, config, and session files stored on this machine."
           >
             <div className="flex flex-wrap gap-2">
-              {[
-                'history.json',
-                'search.json',
-                'plugins-state.json',
-                'server-token',
-                'librqbit session',
-              ].map(name => (
-                <span
-                  key={name}
-                  className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--muted)]"
-                >
-                  {name}
-                </span>
-              ))}
+              {['history.json', 'plugins-state.json', 'server-token', 'librqbit session'].map(
+                name => (
+                  <span
+                    key={name}
+                    className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--muted)]"
+                  >
+                    {name}
+                  </span>
+                ),
+              )}
             </div>
             <p className="mt-4 flex items-center gap-2 text-xs text-[var(--muted)]">
               <Monitor className="size-4" />

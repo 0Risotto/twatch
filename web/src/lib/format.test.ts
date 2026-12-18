@@ -7,7 +7,6 @@ import {
   formatPlaybackTimes,
   formatTime,
   isTorrentInput,
-  magnetFor,
   pluralize,
 } from './format'
 
@@ -46,17 +45,14 @@ describe('format helpers', () => {
     expect(formatPlaybackTimes(10, 0)).toEqual({ elapsed: '0:10', remaining: '0:00' })
   })
 
-  it('distinguishes torrent sources from search titles', () => {
+  it('distinguishes torrent sources from search phrases', () => {
     expect(isTorrentInput('magnet:?xt=urn:btih:abc')).toBe(true)
     expect(isTorrentInput('https://example.com/file.torrent')).toBe(true)
     expect(isTorrentInput('Dune Part Two')).toBe(false)
     expect(isTorrentInput('jujutsu kaisen s02')).toBe(false)
   })
 
-  it('builds a magnet and pluralizes', () => {
-    expect(
-      magnetFor({ name: 'A B', infoHash: 'abc', seeders: 1, leechers: 2, size: 3, username: 'u' }),
-    ).toBe('magnet:?xt=urn:btih:abc&dn=A%20B')
+  it('pluralizes counts', () => {
     expect(pluralize(1, 'file')).toBe('1 file')
     expect(pluralize(2, 'file')).toBe('2 files')
   })

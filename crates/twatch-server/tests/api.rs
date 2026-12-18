@@ -17,8 +17,6 @@ use twatch_core::config::Config;
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::HistoryEntry;
 use twatch_core::domain::history::ports::HistoryPort;
-use twatch_core::domain::search::ports::SearchPort;
-use twatch_core::domain::search::{SearchConfig, SearchResult};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
 use twatch_core::gateway::Gateway;
@@ -79,19 +77,6 @@ impl HistoryPort for MockHistory {
     }
 }
 
-struct MockSearch;
-#[async_trait]
-impl SearchPort for MockSearch {
-    async fn search(
-        &self,
-        _query: &str,
-        _config: &SearchConfig,
-        _page: u32,
-    ) -> Result<Vec<SearchResult>> {
-        Ok(Vec::new())
-    }
-}
-
 struct MockSpawner;
 impl TaskSpawner for MockSpawner {
     fn spawn(&self, _future: Pin<Box<dyn Future<Output = ()> + Send>>) {}
@@ -118,10 +103,8 @@ fn test_state_at(dir: &Path) -> AppState {
     };
     let gateway = Gateway::new(
         config,
-        SearchConfig::default(),
         Arc::new(MockTorrent),
         Arc::new(MockHistory::default()),
-        Arc::new(MockSearch),
         Arc::new(MockSpawner),
     );
     let server = ServerConfig {
@@ -383,49 +366,6 @@ async fn session_preview_select_and_close() {
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert!(json.is_null());
-}
-
-#[tokio::test]
-async fn search_config_round_trips() {
-    let app = app();
-    let response =
-        app.clone().oneshot(request("/api/search/config", Some("test-token"))).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-
-    let config = serde_json::json!({
-        "url": "https://example.test/search?q={query}",
-        "headers": {},
-        "fieldMap": {
-            "name": "name",
-            "infoHash": "infohash",
-            "seeders": "seeders",
-            "leechers": "leechers",
-            "size": "size",
-            "username": "username",
-            "category": "category"
-        },
-        "blockedCategories": ["700-799", "blocked-tag"]
-    });
-    let response = app
-        .clone()
-        .oneshot(json_request("PUT", "/api/search/config", config.clone()))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json["url"], config["url"]);
-    assert_eq!(json["blockedCategories"], config["blockedCategories"]);
-
-    let response = app
-        .clone()
-        .oneshot(request("/api/search?q=test&page=0", Some("test-token")))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json, serde_json::json!([]));
 }
 
 #[tokio::test]
