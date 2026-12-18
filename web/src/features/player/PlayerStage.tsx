@@ -206,7 +206,7 @@ export function PlayerStage({
               </span>
             </button>
             {playlistOpen && (
-              <div className="absolute right-0 mt-3 w-80 max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black/90 p-3 shadow-2xl backdrop-blur">
+              <div className="absolute right-0 mt-3 w-80 max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black p-3 shadow-2xl">
                 <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   <span>Episodes</span>
                   <span>

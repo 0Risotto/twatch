@@ -164,11 +164,9 @@
   }
 
   .glass-strong {
-    background: var(--chrome);
+    background: var(--surface);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-lg);
-    backdrop-filter: blur(20px) saturate(150%);
-    -webkit-backdrop-filter: blur(20px) saturate(150%);
   }
 
   .panel {

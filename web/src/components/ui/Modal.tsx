@@ -39,7 +39,7 @@ export function Modal({
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--bg)_62%,transparent)] backdrop-blur-[3px]"
+                className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--bg)_62%,transparent)]"
               />
             </Dialog.Overlay>
             <Dialog.Content

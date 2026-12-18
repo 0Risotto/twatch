@@ -204,7 +204,7 @@ export function Seekbar({
               </div>
             )}
           </div>
-          <div className="rounded-[4px] border border-white/15 bg-black/55 px-2 py-0.5 font-mono text-[10px] tabular text-white/90 shadow-[0_4px_16px_rgba(0,0,0,0.5)] backdrop-blur-md">
+          <div className="rounded-[4px] border border-white/15 bg-black px-2 py-0.5 font-mono text-[10px] tabular text-white/90 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             {formatTime(hoverTime)}
           </div>
         </div>

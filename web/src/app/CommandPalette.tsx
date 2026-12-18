@@ -172,7 +172,7 @@ export function CommandPalette() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--bg)_58%,transparent)] backdrop-blur-[4px]"
+                className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--bg)_58%,transparent)]"
               />
             </Dialog.Overlay>
             <Dialog.Content asChild forceMount aria-describedby={undefined}>

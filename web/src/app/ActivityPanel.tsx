@@ -34,7 +34,7 @@ export function ActivityPanel() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--bg)_42%,transparent)] backdrop-blur-[2px]"
+            className="fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--bg)_42%,transparent)]"
             onClick={() => setOpen(false)}
           />
           <motion.aside
@@ -42,7 +42,7 @@ export function ActivityPanel() {
             initial="initial"
             animate="animate"
             exit="exit"
-            className="fixed right-0 top-[72px] z-50 flex h-[calc(100vh-72px)] w-[min(400px,100vw)] flex-col border-l border-[var(--border-soft)] bg-[var(--surface)] shadow-[var(--shadow-float)]"
+            className="fixed right-0 top-14 z-50 flex h-[calc(100vh-56px)] w-[min(400px,100vw)] flex-col border-l border-[var(--border-soft)] bg-[var(--surface)] shadow-[var(--shadow-float)] md:top-0 md:h-screen"
             aria-label="Activity and engine"
           >
             <header className="flex items-center justify-between border-b border-[var(--border-soft)] px-5 py-4">

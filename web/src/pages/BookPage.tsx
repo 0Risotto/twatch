@@ -499,7 +499,7 @@ export function BookPage() {
             />
           )}
           {!sidebarOpen && (
-            <div className="absolute left-2 top-2 z-30 flex items-center gap-0.5 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)]/95 p-0.5 shadow-[var(--shadow-md)] backdrop-blur-sm">
+            <div className="absolute left-2 top-2 z-30 flex items-center gap-0.5 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] p-0.5 shadow-[var(--shadow-md)]">
               <IconButton
                 label="Show contents and notes"
                 title="Show contents and notes"
@@ -797,7 +797,7 @@ export function BookPage() {
                   onFocusCapture={revealPageControls}
                   onBlurCapture={schedulePageControlsHide}
                   className={cn(
-                    'pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-white/10 bg-[var(--bg)]/95 px-1 py-0.5 shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-[opacity,transform] duration-300 ease-out',
+                    'pointer-events-auto flex items-center gap-0.5 rounded-[3px] border border-white/10 bg-[var(--bg)] px-1 py-0.5 shadow-[0_10px_30px_rgba(0,0,0,0.5)] transition-[opacity,transform] duration-300 ease-out',
                     pageControlsVisible
                       ? 'translate-y-0 opacity-90 hover:opacity-100 focus-within:opacity-100'
                       : 'pointer-events-none translate-y-2 opacity-0',

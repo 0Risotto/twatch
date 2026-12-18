@@ -53,7 +53,6 @@ export function AddTorrentDialog() {
         title="Add torrent"
         description="Paste a magnet or .torrent URL to preview the files, or type a title to search the torrent index."
         maxWidth={620}
-        className="bg-[var(--surface)] [backdrop-filter:none]"
         footer={
           <>
             <Button variant="ghost" onClick={() => setOpen(false)}>

@@ -576,7 +576,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       {hoveredAnnotation && (
         <div
           role="tooltip"
-          className="pointer-events-none fixed z-[100] w-[min(18rem,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)]/95 p-2 text-[11px] shadow-[var(--shadow-lg)] backdrop-blur-md"
+          className="pointer-events-none fixed z-[100] w-[min(18rem,calc(100vw-2rem))] rounded-[4px] border border-[var(--border-strong)] bg-[var(--surface)] p-2 text-[11px] shadow-[var(--shadow-lg)]"
           style={{
             left: Math.min(hoveredAnnotation.point.x + 12, window.innerWidth - 300),
             top: Math.min(hoveredAnnotation.point.y + 14, window.innerHeight - 150),
