@@ -108,30 +108,21 @@ function pluginName(plugins: PluginSummary[] | undefined, id: string): string {
   return plugins?.find(plugin => plugin.id === id)?.name ?? id
 }
 
-function ShelfCard({
-  item,
-  plugins,
-  onOpen,
-}: {
-  item: CatalogItem
-  plugins: PluginSummary[] | undefined
-  onOpen: (item: CatalogItem) => void
-}) {
+function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: CatalogItem) => void }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className="panel panel-hover group w-[196px] shrink-0 overflow-hidden p-3 text-left align-top"
+      className="group w-[184px] shrink-0 text-left align-top"
     >
-      <Poster item={item} className="aspect-[2/3] w-full" />
-      <p className="mt-3 line-clamp-1 text-sm font-semibold text-[var(--fg)]">{item.title}</p>
-      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
-        <span>{typeLabel(item.type)}</span>
-        {item.year && <span>· {item.year}</span>}
-        {item.pluginId === 'local' && <span className="text-[var(--success)]">· Local</span>}
-      </p>
-      <p className="mt-1.5 line-clamp-1 text-[10px] uppercase tracking-[0.06em] text-[var(--faint)]">
-        {pluginName(plugins, item.pluginId)}
+      <div className="transition-transform duration-200 group-hover:-translate-y-1">
+        <Poster
+          item={item}
+          className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
+        />
+      </div>
+      <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+        {item.title}
       </p>
     </button>
   )
@@ -171,12 +162,7 @@ function CatalogShelf({
       <div className="-mx-2 overflow-x-auto pb-2">
         <div className="flex gap-4 px-2">
           {shelf.data.items.map(item => (
-            <ShelfCard
-              key={`${item.pluginId}:${item.id}`}
-              item={item}
-              plugins={plugins}
-              onOpen={onOpen}
-            />
+            <ShelfCard key={`${item.pluginId}:${item.id}`} item={item} onOpen={onOpen} />
           ))}
         </div>
       </div>
@@ -410,7 +396,6 @@ export function HomePage() {
                       <ShelfCard
                         key={`${item.pluginId}:${item.id}`}
                         item={item}
-                        plugins={plugins.data}
                         onOpen={openItem}
                       />
                     ))}
