@@ -280,9 +280,9 @@ export function DownloadsPage() {
       <PageHeader
         title="Downloads"
         actions={
-          <Link to="/" className="btn btn-primary">
+          <Link to="/search" className="btn btn-primary">
             <Search className="size-4" />
-            Browse
+            Search
           </Link>
         }
       />
@@ -354,9 +354,9 @@ export function DownloadsPage() {
                 : 'Failed downloads appear here.'
           }
           action={
-            <Link to="/" className="btn btn-secondary">
+            <Link to="/search" className="btn btn-secondary">
               <Search className="size-4" />
-              Browse
+              Search
             </Link>
           }
         />

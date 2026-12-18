@@ -39,7 +39,7 @@ export function AddTorrentDialog() {
     setValue('')
     if (!isTorrentInput(trimmed)) {
       addToast('info', `Searching for “${trimmed}”`)
-      navigate(`/?q=${encodeURIComponent(trimmed)}`)
+      navigate(`/search?q=${encodeURIComponent(trimmed)}`)
       return
     }
     setPreviewTarget({ url: trimmed })

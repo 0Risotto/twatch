@@ -232,9 +232,17 @@ test('opens the activity drawer from the header', async ({ page }) => {
   await expect(drawer).not.toBeVisible()
 })
 
-test('redirects the legacy search route to home catalog search', async ({ page }) => {
+test('opens catalog search', async ({ page }) => {
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .first()
+    .getByRole('link', { name: 'Search' })
+    .click()
+  await expect(page).toHaveURL(/\/search$/)
+  await expect(page.getByRole('heading', { name: 'Search' })).toBeVisible()
+  await expect(page.getByLabel('Search catalog')).toBeVisible()
+
   await page.goto('/search?q=demo')
-  await expect(page).toHaveURL(/\/\?q=demo$/)
   await expect(page.getByLabel('Search catalog')).toHaveValue('demo')
 })
 
