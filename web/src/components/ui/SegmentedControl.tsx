@@ -28,7 +28,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       className={cn(
-        'relative inline-flex items-center gap-0.5 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-0.5',
+        'relative inline-flex items-center gap-1 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-1',
         className,
       )}
       role="tablist"
@@ -43,14 +43,14 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              'relative z-10 inline-flex h-7 items-center gap-1.5 rounded-[2px] px-3 text-xs font-semibold transition-colors',
+              'relative z-10 inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-4 text-[13px] font-semibold transition-colors',
               active ? 'text-[var(--fg)]' : 'text-[var(--muted)] hover:text-[var(--fg)]',
             )}
           >
             {active && (
               <motion.span
                 layoutId={`segment-${id}`}
-                className="absolute inset-0 -z-10 rounded-[2px] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
+                className="absolute inset-0 -z-10 rounded-[8px] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
                 transition={springs.layout}
               />
             )}

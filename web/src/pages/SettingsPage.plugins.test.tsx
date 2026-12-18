@@ -54,7 +54,7 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/settings']}>
+      <MemoryRouter initialEntries={['/settings#plugins']}>
         <SettingsPage />
       </MemoryRouter>
     </QueryClientProvider>,

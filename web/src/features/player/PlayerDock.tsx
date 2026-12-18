@@ -243,7 +243,7 @@ export function PlayerDock({
       className={
         mode === 'full'
           ? 'overflow-hidden bg-black'
-          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[4px] border border-white/15 bg-black shadow-[0_16px_60px_rgba(0,0,0,0.65)]'
+          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-white/15 bg-black shadow-[0_16px_60px_rgba(0,0,0,0.65)]'
       }
       style={style}
       data-player-dock={mode}

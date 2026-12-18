@@ -128,29 +128,27 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
       className="panel overflow-hidden"
       data-download-id={download.id}
     >
-      <div className="flex items-start gap-4 p-4">
+      <div className="flex items-start gap-5 p-5">
         <CoverArt
           title={download.torrentName}
-          className="hidden h-[68px] w-[46px] shrink-0 sm:block"
+          className="hidden h-[84px] w-[56px] shrink-0 sm:block"
         />
-        <ProgressRing progress={download.progress} size={64} stroke={5}>
+        <ProgressRing progress={download.progress} size={70} stroke={5}>
           <span className="font-mono text-[13px] font-semibold tabular text-[var(--fg)]">
             {formatPercent(download.progress)}
           </span>
         </ProgressRing>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h3 className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold text-[var(--fg)]">
+              <h3 className="flex min-w-0 items-center gap-2 truncate text-[15px] font-semibold text-[var(--fg)]">
                 <FileTypeIcon name={download.fileNames[0] ?? download.label} className="size-4" />
                 <span className="truncate">{download.label}</span>
               </h3>
-              <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
-                {download.torrentName}
-              </p>
+              <p className="mt-1 truncate text-xs text-[var(--muted)]">{download.torrentName}</p>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
               {(download.subtitles?.length ?? 0) > 0 && (
                 <Badge tone="neutral">
                   <Captions className="size-3" />
@@ -176,33 +174,35 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
             <div>
-              <p className="text-[9px] uppercase tracking-wider text-[var(--faint)]">Speed</p>
-              <p className="mt-0.5 font-mono tabular text-[var(--fg)]">
+              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">Speed</p>
+              <p className="mt-1 font-mono tabular text-[var(--fg)]">
                 {formatSpeed(download.speed)}
               </p>
             </div>
             <div>
-              <p className="text-[9px] uppercase tracking-wider text-[var(--faint)]">Peers</p>
-              <p className="mt-0.5 font-mono tabular text-[var(--fg)]">{download.peers}</p>
+              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">Peers</p>
+              <p className="mt-1 font-mono tabular text-[var(--fg)]">{download.peers}</p>
             </div>
             <div>
-              <p className="text-[9px] uppercase tracking-wider text-[var(--faint)]">Downloaded</p>
-              <p className="mt-0.5 font-mono tabular text-[var(--fg)]">
+              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
+                Downloaded
+              </p>
+              <p className="mt-1 font-mono tabular text-[var(--fg)]">
                 {formatBytes(download.downloaded)} / {formatBytes(download.totalSize)}
               </p>
             </div>
             <div>
-              <p className="text-[9px] uppercase tracking-wider text-[var(--faint)]">ETA</p>
-              <p className="mt-0.5 font-mono tabular text-[var(--fg)]">
+              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">ETA</p>
+              <p className="mt-1 font-mono tabular text-[var(--fg)]">
                 {download.state === 'completed' ? 'done' : formatEta(download.etaSeconds)}
               </p>
             </div>
           </div>
 
           {download.error && (
-            <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)]">
+            <p className="mt-4 flex items-start gap-2 rounded-[10px] bg-[var(--danger-soft)] px-3 py-2.5 text-xs text-[var(--danger)]">
               <XCircle className="mt-0.5 size-3.5 shrink-0" />
               {download.error}
             </p>
@@ -210,7 +210,7 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-soft)] px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] px-5 py-3.5">
         {streamUrl && (
           <>
             {previewable ? (
@@ -229,7 +229,7 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
                 href={streamUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="btn btn-secondary h-8 px-3 text-xs"
+                className="btn btn-secondary h-9 px-3.5 text-xs"
               >
                 <Eye className="size-3.5" />
                 Open file
@@ -303,7 +303,7 @@ export function DownloadsPage() {
   const visible = tab === 'active' ? active : tab === 'completed' ? completed : failed
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Transfers"
         title="Downloads in flight"
@@ -316,30 +316,30 @@ export function DownloadsPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Down speed
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--success)]">
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--success)]">
             {formatSpeed(totalSpeed)}
           </p>
         </div>
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Active
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--accent)]">{active.length}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">{active.length}</p>
         </div>
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Completed
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--fg)]">{completed.length}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{completed.length}</p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <SegmentedControl
           options={[
             { value: 'active', label: `Active ${active.length}` },
@@ -349,7 +349,7 @@ export function DownloadsPage() {
           value={tab}
           onChange={value => setTab(value as Tab)}
         />
-        <span className="text-[11px] text-[var(--muted)]">
+        <span className="text-xs text-[var(--muted)]">
           {active.length ? `${formatSpeed(totalSpeed)} total` : 'Idle'}
         </span>
       </div>
@@ -388,7 +388,7 @@ export function DownloadsPage() {
           }
         />
       ) : (
-        <motion.div layout className={cn('grid gap-3', tab === 'active' && 'xl:grid-cols-2')}>
+        <motion.div layout className={cn('grid gap-4', tab === 'active' && 'xl:grid-cols-2')}>
           {visible.map(download => (
             <DownloadCard key={download.id} download={download} />
           ))}

@@ -42,10 +42,10 @@ export function ActivityPanel() {
             initial="initial"
             animate="animate"
             exit="exit"
-            className="fixed right-0 top-[64px] z-50 flex h-[calc(100vh-64px)] w-[min(360px,100vw)] flex-col border-l border-[var(--border-soft)] bg-[var(--surface)] shadow-[var(--shadow-float)]"
+            className="fixed right-0 top-[72px] z-50 flex h-[calc(100vh-72px)] w-[min(400px,100vw)] flex-col border-l border-[var(--border-soft)] bg-[var(--surface)] shadow-[var(--shadow-float)]"
             aria-label="Activity and engine"
           >
-            <header className="flex items-center justify-between border-b border-[var(--border-soft)] px-4 py-3">
+            <header className="flex items-center justify-between border-b border-[var(--border-soft)] px-5 py-4">
               <div className="flex items-center gap-2">
                 <Radio className="size-4 text-[var(--accent)]" />
                 <div>
@@ -62,10 +62,10 @@ export function ActivityPanel() {
               </IconButton>
             </header>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-3">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <section className="panel overflow-hidden">
-                <header className="flex items-center justify-between border-b border-[var(--border-soft)] px-3 py-2.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--muted-strong)]">
+                <header className="flex items-center justify-between border-b border-[var(--border-soft)] px-4 py-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted-strong)]">
                     Transfers
                   </span>
                   <Link
@@ -96,7 +96,7 @@ export function ActivityPanel() {
                       key={download.id}
                       to="/downloads"
                       onClick={() => setOpen(false)}
-                      className="block rounded-[3px] px-2 py-2 transition hover:bg-[var(--hover)]"
+                      className="block rounded-[10px] px-3 py-2.5 transition hover:bg-[var(--hover)]"
                     >
                       <div className="mb-1.5 flex items-center justify-between gap-2">
                         <span className="flex min-w-0 items-center gap-1.5 truncate text-[11px] font-medium text-[var(--fg)]">

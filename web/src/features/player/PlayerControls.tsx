@@ -65,7 +65,7 @@ interface PlayerControlsProps {
 
 function iconButton(active = false) {
   return cn(
-    'grid size-8 place-items-center rounded-[3px] text-white/80 transition-colors',
+    'grid size-9 place-items-center rounded-[10px] text-white/80 transition-colors',
     'hover:bg-white/12 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60',
     'disabled:pointer-events-none disabled:opacity-30',
     active && 'bg-white/15 text-white',
@@ -75,8 +75,8 @@ function iconButton(active = false) {
 /** Prev/next live directly on the video: no button surface at all. */
 function ghostIcon() {
   return cn(
-    'grid size-8 place-items-center text-white/75 transition-[color,transform,opacity]',
-    'hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50',
+    'grid size-9 place-items-center rounded-[10px] text-white/75 transition-[color,transform,opacity]',
+    'hover:bg-white/8 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50',
     'disabled:pointer-events-none disabled:opacity-30',
   )
 }
@@ -133,7 +133,7 @@ export function PlayerControls({
   const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
 
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pb-3 pt-16 text-white sm:px-5 sm:pb-4">
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-4 pt-20 text-white sm:px-6 sm:pb-5">
       <Seekbar
         currentTime={state.currentTime}
         duration={state.duration}
@@ -144,7 +144,7 @@ export function PlayerControls({
         prefetchThumbnail={prefetchThumbnail}
       />
 
-      <div className="mt-1 flex items-center gap-1 sm:gap-2">
+      <div className="mt-2 flex items-center gap-1.5 sm:gap-2.5">
         <button
           type="button"
           className={ghostIcon()}
@@ -205,7 +205,7 @@ export function PlayerControls({
         </div>
 
         <span
-          className="ml-1 whitespace-nowrap font-mono text-[11px] tabular text-white/85 sm:text-xs"
+          className="ml-1 whitespace-nowrap font-mono text-xs tabular text-white/85 sm:text-[13px]"
           title={`${formatTime(state.duration)} total`}
         >
           {elapsed}
@@ -231,28 +231,28 @@ export function PlayerControls({
               {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
             </button>
             {menu === 'captions' && (
-              <div className="absolute bottom-11 right-0 w-64 rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
-                <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+              <div className="absolute bottom-12 right-0 w-72 rounded-[14px] border border-white/15 bg-black/90 p-3 shadow-2xl backdrop-blur">
+                <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   Subtitles
                 </p>
                 <button
                   type="button"
                   onClick={() => onSelectSubtitle(null)}
                   className={cn(
-                    'flex w-full items-center rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                    'flex w-full items-center rounded-[8px] px-3 py-2.5 text-left text-[13px] hover:bg-white/10',
                     selectedSubtitle === null && 'text-[var(--accent)]',
                   )}
                 >
                   Off
                 </button>
-                <div className="max-h-48 overflow-y-auto">
+                <div className="max-h-56 overflow-y-auto">
                   {tracks.map(track => (
                     <button
                       key={`${track.embedded ? 'embedded' : track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`}
                       type="button"
                       onClick={() => onSelectSubtitle(track.name)}
                       className={cn(
-                        'flex w-full items-center rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                        'flex w-full items-center rounded-[8px] px-3 py-2.5 text-left text-[13px] hover:bg-white/10',
                         selectedSubtitle === track.name && 'text-[var(--accent)]',
                       )}
                     >
@@ -260,13 +260,13 @@ export function PlayerControls({
                     </button>
                   ))}
                 </div>
-                <div className="mt-1 border-t border-white/10 pt-1">
+                <div className="mt-2 border-t border-white/10 pt-2">
                   <button
                     type="button"
                     onClick={() => subtitleInputRef.current?.click()}
-                    className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/70 hover:bg-white/10 hover:text-white"
+                    className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2.5 text-left text-[13px] text-white/70 hover:bg-white/10 hover:text-white"
                   >
-                    <Upload className="size-3.5" />
+                    <Upload className="size-4" />
                     Load subtitle file
                   </button>
                   {externalSubtitleName && (
@@ -276,7 +276,7 @@ export function PlayerControls({
                         onRemoveExternalSubtitle()
                         onSelectSubtitle(null)
                       }}
-                      className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/55 hover:bg-white/10 hover:text-white"
+                      className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2.5 text-left text-[13px] text-white/55 hover:bg-white/10 hover:text-white"
                     >
                       <X className="size-3.5" />
                       Remove {externalSubtitleName}
@@ -294,7 +294,7 @@ export function PlayerControls({
                     }}
                   />
                 </div>
-                <p className="mt-1 border-t border-white/10 px-2 pb-1 pt-2 text-[10px] leading-relaxed text-white/40">
+                <p className="mt-2 border-t border-white/10 px-3 pb-1 pt-3 text-[11px] leading-relaxed text-white/40">
                   Size and delay are in playback settings.
                 </p>
               </div>

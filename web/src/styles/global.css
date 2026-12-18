@@ -34,10 +34,10 @@
   --font-sans: 'Space Grotesk Variable', 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -106,7 +106,7 @@
       ),
       var(--bg);
     color: var(--text);
-    font: 400 0.875rem/1.55 var(--font-sans);
+    font: 400 0.9375rem/1.6 var(--font-sans);
     letter-spacing: normal;
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
@@ -173,7 +173,7 @@
 
   .panel {
     background: var(--card);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-soft);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
   }
@@ -201,7 +201,7 @@
     justify-content: center;
     gap: 0.5rem;
     height: 2.5rem;
-    padding: 0 1rem;
+    padding: 0 1.1rem;
     border-radius: var(--radius-md);
     border: 1px solid transparent;
     font-size: 0.875rem;
@@ -263,13 +263,13 @@
 
   .input {
     width: 100%;
-    height: 2.75rem;
-    padding: 0 0.9rem;
+    height: 3rem;
+    padding: 0 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-soft);
     background: color-mix(in oklab, var(--surface) 74%, var(--bg));
     color: var(--fg);
-    font-size: 0.9rem;
+    font-size: 0.9375rem;
     outline: none;
     transition:
       border-color 150ms var(--ease-out),
@@ -289,10 +289,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.55rem;
-    height: 1.55rem;
-    padding: 0 0.35rem;
-    border-radius: 2px;
+    min-width: 1.7rem;
+    height: 1.7rem;
+    padding: 0 0.45rem;
+    border-radius: 6px;
     border: 1px solid var(--border-strong);
     background: color-mix(in oklab, var(--surface) 70%, var(--bg));
     color: var(--muted-strong);

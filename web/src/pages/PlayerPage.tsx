@@ -140,31 +140,31 @@ export function PlayerPage() {
         onCopy={() => void copyStream()}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-4 sm:p-5">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-4 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 sm:p-7">
         <button
           type="button"
           onClick={goBack}
           aria-label="Back"
-          className="pointer-events-auto grid size-9 shrink-0 place-items-center rounded-full border border-white/15 bg-black/45 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+          className="pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/45 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-[18px]" />
         </button>
         <div className="min-w-0 pt-0.5">
-          <h1 className="truncate text-sm font-semibold text-white sm:text-base">{track.title}</h1>
-          <p className="mt-0.5 truncate text-[11px] text-white/55 sm:text-xs">
+          <h1 className="truncate text-base font-semibold text-white sm:text-lg">{track.title}</h1>
+          <p className="mt-1 truncate text-xs text-white/55 sm:text-[13px]">
             {track.subtitle} · {formatBytes(track.size)}
           </p>
         </div>
-        <div className="pointer-events-auto ml-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto ml-auto flex items-center gap-2">
           {streamUrl && (
             <button
               type="button"
               onClick={() => void copyStream()}
               aria-label="Copy stream URL"
               title="Copy stream URL"
-              className="grid size-9 place-items-center rounded-full border border-white/15 bg-black/45 text-white/75 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+              className="grid size-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white/75 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
             >
-              <Copy className="size-4" />
+              <Copy className="size-[18px]" />
             </button>
           )}
           {streamUrl && !previewable && (
@@ -172,7 +172,7 @@ export function PlayerPage() {
               href={streamUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 text-xs text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+              className="flex h-10 items-center gap-2 rounded-full border border-white/15 bg-black/45 px-4 text-[13px] text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
             >
               <Eye className="size-4" />
               Open file

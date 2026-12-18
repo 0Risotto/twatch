@@ -122,7 +122,7 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Local memory"
         title="Everything you have opened"
@@ -135,15 +135,15 @@ export function HistoryPage() {
         }
       />
 
-      <div className="panel p-3">
+      <div className="panel p-4 sm:p-5">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
           <input
             value={query}
             onChange={event => setQuery(event.target.value)}
             placeholder="Filter by name or URL…"
             aria-label="Filter history"
-            className="h-11 w-full rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-3 text-sm text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
+            className="h-12 w-full rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-11 pr-4 text-[15px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
         </div>
       </div>
@@ -168,7 +168,7 @@ export function HistoryPage() {
       )}
 
       {entries.length > 0 && (
-        <motion.div variants={stagger} initial="initial" animate="animate" className="space-y-2">
+        <motion.div variants={stagger} initial="initial" animate="animate" className="space-y-3">
           {entries.map(entry => {
             const point = resumePoint(entry)
             const fraction = point?.progress.duration
@@ -178,12 +178,12 @@ export function HistoryPage() {
               <motion.div
                 key={entry.url}
                 variants={riseItem}
-                className="group flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] px-3.5 py-3 transition-colors hover:border-[var(--border-strong)]"
+                className="group flex flex-wrap items-center gap-4 rounded-[14px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] px-4 py-4 transition-colors hover:border-[var(--border-strong)]"
               >
-                <CoverArt title={displayName(entry)} className="h-16 w-11 shrink-0" />
+                <CoverArt title={displayName(entry)} className="h-[84px] w-14 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-[13px] font-medium text-[var(--fg)]">
+                    <p className="truncate text-[15px] font-medium text-[var(--fg)]">
                       {displayName(entry)}
                     </p>
                     {entry.watchedFiles.length > 0 && (
@@ -193,29 +193,31 @@ export function HistoryPage() {
                       <Badge tone="success">{entry.downloadedFiles.length} saved</Badge>
                     )}
                   </div>
-                  <p className="mt-1 truncate font-mono text-[10px] text-[var(--faint)]">
+                  <p className="mt-1.5 truncate font-mono text-[11px] text-[var(--faint)]">
                     {entry.url}
                   </p>
                   {point && (
-                    <div className="mt-2 max-w-sm">
-                      <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--muted)]">
+                    <div className="mt-3 max-w-md">
+                      <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
                         <span className="truncate">{point.name}</span>
                         <span className="shrink-0 font-mono tabular">
                           {formatTime(point.progress.position)} /{' '}
                           {formatTime(point.progress.duration)}
                         </span>
                       </div>
-                      <div className="mt-1">
+                      <div className="mt-1.5">
                         <ProgressBar progress={fraction} tone="stream" height={4} />
                       </div>
                     </div>
                   )}
                 </div>
                 <div className="hidden shrink-0 text-right sm:block">
-                  <p className="text-[11px] text-[var(--muted)]">{formatRelative(entry.addedAt)}</p>
-                  <p className="text-[10px] text-[var(--faint)]">{formatDate(entry.addedAt)}</p>
+                  <p className="text-xs text-[var(--muted)]">{formatRelative(entry.addedAt)}</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--faint)]">
+                    {formatDate(entry.addedAt)}
+                  </p>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-2">
                   {point && (
                     <Button
                       variant="primary"

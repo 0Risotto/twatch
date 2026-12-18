@@ -64,7 +64,7 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <PageHeader
         eyebrow="Local torrent console"
         title="Torrents, in motion."
@@ -81,11 +81,11 @@ export function HomePage() {
         variants={stagger}
         initial="initial"
         animate="animate"
-        className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_68%,transparent)] p-5 shadow-[var(--shadow-md)] sm:p-7"
+        className="relative overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_68%,transparent)] p-6 shadow-[var(--shadow-md)] sm:p-9"
       >
         <div className="relative">
-          <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
-            <Sparkles className="size-3.5 text-[var(--accent)]" />
+          <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+            <Sparkles className="size-4 text-[var(--accent)]" />
             Start with a magnet or .torrent URL
           </div>
           <form
@@ -93,56 +93,56 @@ export function HomePage() {
               event.preventDefault()
               void addTorrent(url)
             }}
-            className="flex flex-col gap-2 sm:flex-row"
+            className="flex flex-col gap-3 sm:flex-row"
           >
             <div className="relative flex-1">
-              <Link2 className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+              <Link2 className="pointer-events-none absolute left-5 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
               <input
                 value={url}
                 onChange={event => setUrl(event.target.value)}
                 placeholder="Paste a magnet or type a movie / anime title…"
                 aria-label="Magnet link or torrent URL"
                 autoFocus
-                className="h-14 w-full rounded-[4px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--bg)_52%,transparent)] pl-11 pr-4 font-mono text-[13px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_4px_var(--accent-soft)]"
+                className="h-16 w-full rounded-[12px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--bg)_52%,transparent)] pl-[52px] pr-5 font-mono text-sm text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_4px_var(--accent-soft)]"
               />
             </div>
             <Button
               type="submit"
               variant="primary"
               size="lg"
-              className="h-14 rounded-[4px] px-6 text-[15px]"
+              className="h-16 rounded-[12px] px-7 text-base"
             >
               Preview files
               <ArrowRight className="size-4" />
             </Button>
           </form>
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[var(--muted)]">
-            <span className="flex items-center gap-1.5">
-              <Zap className="size-3 text-[var(--accent)]" />
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs text-[var(--muted)]">
+            <span className="flex items-center gap-2">
+              <Zap className="size-3.5 text-[var(--accent)]" />
               Paste a magnet or type a title to search
             </span>
-            <span className="flex items-center gap-1.5">
-              <Download className="size-3 text-[var(--success)]" />
+            <span className="flex items-center gap-2">
+              <Download className="size-3.5 text-[var(--success)]" />
               Files stay on your machine
             </span>
-            <span className="flex items-center gap-1.5">
-              <Clock3 className="size-3 text-[var(--warning)]" />
+            <span className="flex items-center gap-2">
+              <Clock3 className="size-3.5 text-[var(--warning)]" />
               Resume from history
             </span>
           </div>
 
           {session && (
-            <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-2)] px-3.5 py-2.5">
+            <div className="mt-6 flex items-center justify-between gap-4 rounded-[14px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5">
               <div className="min-w-0">
-                <p className="truncate text-xs font-medium text-[var(--fg)]">{session.name}</p>
-                <p className="text-[10px] text-[var(--muted)]">
+                <p className="truncate text-sm font-medium text-[var(--fg)]">{session.name}</p>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">
                   {pluralize(session.files.length, 'file')} · {formatBytes(session.totalSize)} ·{' '}
                   {session.selectedCount} selected
                 </p>
               </div>
-              <Link to="/torrent" className="btn btn-secondary h-8 px-3 text-xs">
+              <Link to="/torrent" className="btn btn-secondary h-9 px-4 text-xs">
                 Resume
-                <ArrowUpRight className="size-3" />
+                <ArrowUpRight className="size-3.5" />
               </Link>
             </div>
           )}
@@ -156,7 +156,7 @@ export function HomePage() {
           action={
             <Link
               to="/history"
-              className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
             >
               Full history
             </Link>
@@ -171,25 +171,25 @@ export function HomePage() {
             description="Every torrent you preview is stored locally. It will appear here for one-click reopening."
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {recent.map(entry => (
               <motion.button
                 key={entry.url}
                 variants={riseItem}
                 type="button"
                 onClick={() => openHistory(entry.url, displayName(entry))}
-                className="panel panel-hover group min-w-0 overflow-hidden p-3 text-left"
+                className="panel panel-hover group min-w-0 overflow-hidden p-4 text-left"
               >
-                <div className="flex gap-3">
-                  <CoverArt title={displayName(entry)} className="h-[86px] w-[58px] shrink-0" />
+                <div className="flex gap-4">
+                  <CoverArt title={displayName(entry)} className="h-[108px] w-[72px] shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex justify-end">
                       <ArrowUpRight className="size-4 text-[var(--faint)] transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--accent)]" />
                     </div>
-                    <p className="line-clamp-2 text-sm font-medium leading-snug text-[var(--fg)]">
+                    <p className="line-clamp-2 text-[15px] font-medium leading-snug text-[var(--fg)]">
                       {displayName(entry)}
                     </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-[var(--muted)]">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
                       <span>{formatRelative(entry.addedAt)}</span>
                       {entry.watchedFiles.length > 0 && (
                         <span className="text-[var(--badge-stream)]">

@@ -67,7 +67,7 @@ export const NAV_ITEMS = [
 
 function Brand() {
   // Raw supplied mark: no tile, gradient, border, or shadow around it.
-  return <img src="/tv_ghost_logo.svg" alt="twatch" className="size-10 light:invert" />
+  return <img src="/tv_ghost_logo.svg" alt="twatch" className="size-11 light:invert" />
 }
 
 export function NavRail() {
@@ -80,12 +80,15 @@ export function NavRail() {
   )
 
   return (
-    <aside className="sticky top-0 z-20 hidden h-screen w-[84px] shrink-0 self-start flex-col items-center border-r border-[var(--border-soft)] bg-[var(--bg)] py-4 backdrop-blur-xl md:flex">
-      <NavLink to="/" aria-label="twatch home" className="mb-5">
+    <aside className="sticky top-0 z-20 hidden h-screen w-[96px] shrink-0 self-start flex-col items-center border-r border-[var(--border-soft)] bg-[var(--bg)] py-5 backdrop-blur-xl md:flex">
+      <NavLink to="/" aria-label="twatch home" className="mb-7">
         <Brand />
       </NavLink>
 
-      <nav className="flex flex-1 flex-col items-center gap-1" aria-label="Main navigation">
+      <nav
+        className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1"
+        aria-label="Main navigation"
+      >
         {NAV_ITEMS.map(item => {
           const active = item.match(location.pathname)
           const Icon = item.icon
@@ -95,21 +98,21 @@ export function NavRail() {
               <NavLink
                 to={item.to}
                 className={cn(
-                  'relative flex h-[54px] w-[64px] flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold tracking-wide transition-colors',
+                  'relative flex h-[62px] w-[72px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[16px] text-[11px] font-semibold tracking-wide transition-colors',
                   active ? 'text-[var(--fg)]' : 'text-[var(--muted)] hover:text-[var(--fg)]',
                 )}
               >
                 {active && (
                   <motion.span
                     layoutId="nav-active"
-                    className="absolute inset-0 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)]"
+                    className="absolute inset-0 rounded-[16px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)]"
                     transition={springs.layout}
                   />
                 )}
                 <span className="relative z-10 grid place-items-center">
-                  <Icon className="size-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                  <Icon className="size-5" strokeWidth={active ? 2.2 : 1.8} />
                   {showCount && (
-                    <span className="absolute -right-2.5 -top-2 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[9px] font-bold text-[var(--accent-fg)]">
+                    <span className="absolute -right-3 -top-2 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[9px] font-bold text-[var(--accent-fg)]">
                       {activeDownloads > 9 ? '9+' : activeDownloads}
                     </span>
                   )}
@@ -121,8 +124,8 @@ export function NavRail() {
         })}
       </nav>
 
-      <div className="flex flex-col items-center pt-2">
-        <span className="font-mono text-[9px] text-[var(--faint)]">v0.1</span>
+      <div className="flex flex-col items-center pt-3">
+        <span className="font-mono text-[10px] text-[var(--faint)]">v0.1</span>
       </div>
     </aside>
   )
@@ -138,7 +141,7 @@ export function MobileNav() {
   )
   return (
     <nav
-      className="glass fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-[6px] px-1.5 py-1.5 md:hidden"
+      className="glass fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-[18px] px-2 py-2 md:hidden"
       aria-label="Main navigation"
     >
       {NAV_ITEMS.map(item => {
@@ -149,18 +152,18 @@ export function MobileNav() {
             key={item.to}
             to={item.to}
             className={cn(
-              'relative flex size-11 flex-col items-center justify-center gap-0.5 rounded-[4px] text-[9px] font-semibold min-[390px]:size-12',
+              'relative flex h-12 min-w-10 flex-col items-center justify-center gap-1 rounded-[12px] px-1 text-[10px] font-semibold',
               active ? 'text-[var(--fg)]' : 'text-[var(--muted)]',
             )}
           >
             {active && (
               <motion.span
                 layoutId="mobile-nav-active"
-                className="absolute inset-0 rounded-[4px] bg-[var(--surface-2)]"
+                className="absolute inset-0 rounded-[12px] bg-[var(--surface-2)]"
                 transition={springs.layout}
               />
             )}
-            <Icon className="relative z-10 size-[18px]" />
+            <Icon className="relative z-10 size-5" />
             <span className="relative z-10">{item.label}</span>
             {item.to === '/downloads' && activeDownloads > 0 && (
               <span className="absolute right-1.5 top-1 size-1.5 rounded-full bg-[var(--accent)]" />

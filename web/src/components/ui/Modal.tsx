@@ -58,13 +58,13 @@ export function Modal({
                 )}
                 style={{ maxWidth }}
               >
-                <div className="flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-5 py-4">
+                <div className="flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-6 py-5">
                   <div className="min-w-0">
-                    <Dialog.Title className="break-words pr-1 text-[15px] font-semibold tracking-[-0.01em] text-[var(--fg)]">
+                    <Dialog.Title className="break-words pr-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--fg)]">
                       {title}
                     </Dialog.Title>
                     {description && (
-                      <Dialog.Description className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                      <Dialog.Description className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
                         {description}
                       </Dialog.Description>
                     )}
@@ -75,9 +75,9 @@ export function Modal({
                     </IconButton>
                   </Dialog.Close>
                 </div>
-                <div className="max-h-[min(70vh,640px)] overflow-y-auto px-5 py-4">{children}</div>
+                <div className="max-h-[min(72vh,680px)] overflow-y-auto px-6 py-5">{children}</div>
                 {footer && (
-                  <div className="flex items-center justify-end gap-2 border-t border-[var(--border-soft)] px-5 py-3">
+                  <div className="flex items-center justify-end gap-3 border-t border-[var(--border-soft)] px-6 py-4">
                     {footer}
                   </div>
                 )}

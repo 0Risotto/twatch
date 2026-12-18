@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -27,6 +27,7 @@ import type {
 } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
@@ -54,8 +55,33 @@ const defaultFieldMap: FieldMap = {
   category: 'category',
 }
 
+const SETTINGS_TABS = [
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'plugins', label: 'Plugins', icon: Sparkles },
+  { id: 'search-api', label: 'Search API', icon: Search },
+  { id: 'system', label: 'System', icon: Server },
+] as const
+
+type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
+
+function tabForHash(hash: string): SettingsTab | null {
+  switch (hash) {
+    case '#appearance':
+      return 'appearance'
+    case '#plugins':
+      return 'plugins'
+    case '#search-api':
+      return 'search-api'
+    case '#system':
+      return 'system'
+    default:
+      return null
+  }
+}
+
 export function SettingsPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const config = useAppStore(state => state.config)
   const bootstrap = useAppStore(state => state.bootstrap)
   const connected = useAppStore(state => state.connected)
@@ -89,6 +115,9 @@ export function SettingsPage() {
   const [testingSearch, setTestingSearch] = useState(false)
   const [savingTheme, setSavingTheme] = useState<string | null>(null)
   const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? 'mono-dark').mode)
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    () => tabForHash(location.hash) ?? 'appearance',
+  )
   const currentBase = splitTheme(config?.theme ?? 'mono-dark').base
 
   useEffect(() => {
@@ -104,12 +133,21 @@ export function SettingsPage() {
   }, [searchConfig.data])
 
   useEffect(() => {
-    if (location.hash !== '#search-api') return
-    const frame = requestAnimationFrame(() => {
-      document.getElementById('search-api')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
-    return () => cancelAnimationFrame(frame)
+    const tab = tabForHash(location.hash)
+    if (tab) setActiveTab(tab)
   }, [location.hash])
+
+  const selectTab = (tab: SettingsTab) => {
+    setActiveTab(tab)
+    navigate(
+      {
+        pathname: location.pathname,
+        search: location.search,
+        hash: tab === 'appearance' ? '' : `#${tab}`,
+      },
+      { replace: true },
+    )
+  }
 
   const chooseTheme = async (base: string, nextMode: ThemeMode) => {
     const name = themeName(base, nextMode)
@@ -316,397 +354,438 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Preferences"
         title="Shape your console"
-        description="Themes, motion, playback, and the JSON search endpoint. Everything is stored locally."
+        description="Themes, motion, plugins, search, and local engine settings. Everything is stored locally."
       />
 
-      <SettingsSection
-        id="appearance"
-        icon={<Palette className="size-4" />}
-        title="Appearance"
-        description="Built-in palettes, each with matching dark and light tokens."
-        collapsible
-        defaultOpen={false}
-        action={
-          <div className="flex items-center gap-2">
-            <div
-              className="hidden items-center gap-0.5 sm:flex"
-              aria-hidden
-              title={config?.theme ?? 'mono-dark'}
+      <div
+        className="panel flex flex-wrap items-center gap-1.5 p-1.5"
+        role="tablist"
+        aria-label="Settings sections"
+      >
+        {SETTINGS_TABS.map(tab => {
+          const Icon = tab.icon
+          const active = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => selectTab(tab.id)}
+              className={cn(
+                'inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-[13px] font-semibold transition-colors',
+                active
+                  ? 'bg-[var(--surface-2)] text-[var(--fg)] shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--fg)]',
+              )}
             >
-              {[
-                'var(--card)',
-                'var(--accent)',
-                'var(--ok)',
-                'var(--warn)',
-                'var(--danger)',
-                'var(--info)',
-              ].map(color => (
-                <span
-                  key={color}
-                  className="size-2.5 rounded-[1px] border border-[color-mix(in_srgb,var(--border)_65%,transparent)]"
-                  style={{ background: color }}
+              <Icon className="size-4" />
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {activeTab === 'appearance' && (
+        <div className="space-y-6">
+          <SettingsSection
+            id="appearance"
+            icon={<Palette className="size-4" />}
+            title="Appearance"
+            description="Built-in palettes, each with matching dark and light tokens."
+            action={
+              <div className="flex items-center gap-2">
+                <div
+                  className="hidden items-center gap-0.5 sm:flex"
+                  aria-hidden
+                  title={config?.theme ?? 'mono-dark'}
+                >
+                  {[
+                    'var(--card)',
+                    'var(--accent)',
+                    'var(--ok)',
+                    'var(--warn)',
+                    'var(--danger)',
+                    'var(--info)',
+                  ].map(color => (
+                    <span
+                      key={color}
+                      className="size-2.5 rounded-[1px] border border-[color-mix(in_srgb,var(--border)_65%,transparent)]"
+                      style={{ background: color }}
+                    />
+                  ))}
+                </div>
+                <span className="text-xs text-[var(--muted)]">
+                  {savingTheme ? 'Saving…' : `${themeLabel(currentBase)} · ${mode}`}
+                </span>
+              </div>
+            }
+          >
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+              <p className="text-xs text-[var(--muted)]">
+                {THEME_BASES.length} built-in palettes · each has a dark and light variant
+              </p>
+              <SegmentedControl
+                options={[
+                  { value: 'dark', label: 'Dark' },
+                  { value: 'light', label: 'Light' },
+                ]}
+                value={mode}
+                onChange={value => {
+                  const nextMode = value as ThemeMode
+                  setMode(nextMode)
+                  void chooseTheme(currentBase, nextMode)
+                }}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {THEME_BASES.map(theme => (
+                <ThemeCard
+                  key={theme.value}
+                  base={theme.value}
+                  label={theme.label}
+                  emoji={theme.emoji}
+                  mode={mode}
+                  active={config?.theme === `${theme.value}-${mode}`}
+                  onSelect={() => void chooseTheme(theme.value, mode)}
                 />
               ))}
             </div>
-            <span className="text-[11px] text-[var(--muted)]">
-              {savingTheme ? 'Saving…' : `${themeLabel(currentBase)} · ${mode}`}
-            </span>
-          </div>
-        }
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-[var(--muted)]">
-            {THEME_BASES.length} built-in palettes · each has a dark and light variant
-          </p>
-          <SegmentedControl
-            options={[
-              { value: 'dark', label: 'Dark' },
-              { value: 'light', label: 'Light' },
-            ]}
-            value={mode}
-            onChange={value => {
-              const nextMode = value as ThemeMode
-              setMode(nextMode)
-              void chooseTheme(currentBase, nextMode)
-            }}
-          />
-        </div>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {THEME_BASES.map(theme => (
-            <ThemeCard
-              key={theme.value}
-              base={theme.value}
-              label={theme.label}
-              emoji={theme.emoji}
-              mode={mode}
-              active={config?.theme === `${theme.value}-${mode}`}
-              onSelect={() => void chooseTheme(theme.value, mode)}
-            />
-          ))}
-        </div>
-      </SettingsSection>
+          </SettingsSection>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SettingsSection
-          icon={<Sparkles className="size-4" />}
-          title="Motion"
-          description="System respects prefers-reduced-motion. Reduced disables ambient and page motion."
-        >
-          <SegmentedControl
-            options={[
-              { value: 'system', label: 'System' },
-              { value: 'full', label: 'Full' },
-              { value: 'reduced', label: 'Reduced' },
-            ]}
-            value={motion}
-            onChange={value => setMotion(value as MotionPreference)}
-          />
-          <p className="mt-3 text-[11px] leading-relaxed text-[var(--muted)]">
-            Motion is intentionally short: 120–320 ms, springs for panels and selection, fades for
-            pages. Active transfers pulse ambiently only while the tab is visible.
-          </p>
-        </SettingsSection>
-      </div>
-
-      <SettingsSection
-        id="plugins"
-        icon={<Sparkles className="size-4" />}
-        title="Plugins"
-        description="Local JavaScript sources for the catalog. Install from a repository or place a plugin folder in the config directory. Nothing is bundled with twatch."
-        action={
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={rescanningPlugins}
-            onClick={() => void rescanPlugins()}
-          >
-            <RefreshCw className="size-3.5" />
-            Rescan
-          </Button>
-        }
-      >
-        <div className="mb-4 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-3">
-          <p className="text-xs font-semibold text-[var(--fg)]">Install from repository</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
-            Use a local repository directory or an HTTPS{' '}
-            <span className="font-mono">index.json</span>. HTTP is allowed only on localhost.
-            Preview before installing.
-          </p>
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-            <TextInput
-              aria-label="Plugin repository URL"
-              value={repositoryUrl}
-              onChange={event => setRepositoryUrl(event.target.value)}
-              placeholder="/path/to/repository or https://example.com/plugins/index.json"
-              icon={<ExternalLink className="size-4" />}
-              className="font-mono text-xs"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={previewingRepository}
-              onClick={() => void previewRepository()}
-              className="shrink-0"
+          <div className="max-w-2xl">
+            <SettingsSection
+              icon={<Sparkles className="size-4" />}
+              title="Motion"
+              description="System respects prefers-reduced-motion. Reduced disables ambient and page motion."
             >
-              Preview
-            </Button>
-          </div>
-          {repositoryPreview && (
-            <div className="mt-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[var(--muted)]">
-                  {repositoryPreview.plugins.length} plugin
-                  {repositoryPreview.plugins.length === 1 ? '' : 's'} found
-                </span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={installingRepository}
-                  disabled={selectedRepositoryPlugins.length === 0}
-                  onClick={() => void installSelectedPlugins()}
-                >
-                  Install selected ({selectedRepositoryPlugins.length})
-                </Button>
-              </div>
-              {repositoryPreview.plugins.map(entry => (
-                <label
-                  key={entry.plugin.id}
-                  className="flex cursor-pointer gap-2 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface)] px-2.5 py-2"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
-                    checked={selectedRepositoryPlugins.includes(entry.plugin.id)}
-                    disabled={entry.installed || Boolean(entry.error)}
-                    onChange={() => toggleRepositoryPlugin(entry.plugin.id)}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-[var(--fg)]">
-                        {entry.plugin.name}
-                      </span>
-                      <span className="font-mono text-[9px] text-[var(--faint)]">
-                        {entry.plugin.id} · v{entry.plugin.version}
-                      </span>
-                      {entry.installed && (
-                        <span className="text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--success)]">
-                          installed
-                        </span>
-                      )}
-                    </span>
-                    {entry.plugin.description && (
-                      <span className="mt-0.5 block text-[11px] leading-relaxed text-[var(--muted)]">
-                        {entry.plugin.description}
-                      </span>
-                    )}
-                    <span className="mt-1 flex flex-wrap gap-1">
-                      {entry.plugin.types.map(type => (
-                        <span
-                          key={type}
-                          className="rounded-full border border-[var(--border-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
-                        >
-                          {type}
-                        </span>
-                      ))}
-                      {(entry.plugin.releaseSources ?? []).map(source => (
-                        <span
-                          key={source}
-                          className="rounded-full bg-[var(--success-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--success)]"
-                        >
-                          {source}
-                        </span>
-                      ))}
-                      {entry.plugin.permissions.map(permission => (
-                        <span
-                          key={permission}
-                          className="rounded-full bg-[var(--warning-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--warning)]"
-                        >
-                          {permission}
-                        </span>
-                      ))}
-                    </span>
-                    {entry.error && (
-                      <span className="mt-1 block text-[11px] text-[var(--danger)]">
-                        {entry.error}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              ))}
-              {repositoryPreview.failures.map(failure => (
-                <p key={failure.reference} className="text-[11px] text-[var(--danger)]">
-                  {failure.reference}: {failure.message}
-                </p>
-              ))}
-            </div>
-          )}
-        </div>
-        {plugins.isLoading ? (
-          <SkeletonRows count={2} />
-        ) : plugins.data?.length ? (
-          <div className="space-y-2">
-            {plugins.data.map(plugin => (
-              <PluginRow
-                key={plugin.id}
-                plugin={plugin}
-                busy={togglingPlugin === plugin.id}
-                onToggle={() => void togglePlugin(plugin)}
-                onConfigure={() => void openPluginSettings(plugin)}
-                onRemove={() => setRemovePluginTarget(plugin)}
+              <SegmentedControl
+                options={[
+                  { value: 'system', label: 'System' },
+                  { value: 'full', label: 'Full' },
+                  { value: 'reduced', label: 'Reduced' },
+                ]}
+                value={motion}
+                onChange={value => setMotion(value as MotionPreference)}
               />
-            ))}
+              <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">
+                Motion is intentionally short: 120–320 ms, springs for panels and selection, fades
+                for pages. Active transfers pulse ambiently only while the tab is visible.
+              </p>
+            </SettingsSection>
           </div>
-        ) : (
-          <div className="rounded-[4px] border border-dashed border-[var(--border-strong)] px-3 py-4 text-xs leading-relaxed text-[var(--muted)]">
-            No plugins installed. Add a plugin folder under{' '}
-            <span className="break-all font-mono text-[var(--fg)]">
-              {config?.pluginsDir ?? 'the twatch config directory'}
-            </span>{' '}
-            and press Rescan.
-          </div>
-        )}
-      </SettingsSection>
+        </div>
+      )}
 
-      <SettingsSection
-        id="search-api"
-        icon={<Search className="size-4" />}
-        title="Search API"
-        description="Any JSON endpoint returning an array works. Use {query} and {page} placeholders in the URL."
-        action={
-          <div className="flex items-center gap-2">
+      {activeTab === 'plugins' && (
+        <SettingsSection
+          id="plugins"
+          icon={<Sparkles className="size-4" />}
+          title="Plugins"
+          description="Local JavaScript sources for the catalog. Install from a repository or place a plugin folder in the config directory. Nothing is bundled with twatch."
+          action={
             <Button
               variant="ghost"
               size="sm"
-              loading={testingSearch}
-              title="Test the saved search API configuration"
-              onClick={() => void testSearch()}
+              loading={rescanningPlugins}
+              onClick={() => void rescanPlugins()}
             >
               <RefreshCw className="size-3.5" />
-              Test saved
+              Rescan
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingSearch}
-              onClick={() => void saveSearch()}
-            >
-              Save
-            </Button>
-          </div>
-        }
-      >
-        {searchConfig.isLoading ? (
-          <SkeletonRows count={2} />
-        ) : (
-          <div className="space-y-4">
-            <Field
-              label="Endpoint URL template"
-              hint="Example: https://api.example.com/search?q={query}&page={page}"
-            >
+          }
+        >
+          <div className="mb-5 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
+            <p className="text-sm font-semibold text-[var(--fg)]">Install from repository</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">
+              Use a local repository directory or an HTTPS{' '}
+              <span className="font-mono">index.json</span>. HTTP is allowed only on localhost.
+              Preview before installing.
+            </p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <TextInput
-                aria-label="Endpoint URL template"
-                value={searchUrl}
-                onChange={event => setSearchUrl(event.target.value)}
-                placeholder="https://api.example.com/search?q={query}"
+                aria-label="Plugin repository URL"
+                value={repositoryUrl}
+                onChange={event => setRepositoryUrl(event.target.value)}
+                placeholder="/path/to/repository or https://example.com/plugins/index.json"
                 icon={<ExternalLink className="size-4" />}
+                className="font-mono text-xs"
               />
-            </Field>
-            <Field
-              label="Headers (JSON)"
-              hint="Optional. API keys are stored in search.json with 0600 permissions."
-            >
-              <textarea
-                aria-label="Headers JSON"
-                value={headersText}
-                onChange={event => setHeadersText(event.target.value)}
-                rows={4}
-                spellCheck={false}
-                className="input h-auto min-h-[96px] resize-y py-2.5 font-mono text-xs leading-relaxed"
-              />
-            </Field>
-            <div>
-              <Label>Field map</Label>
-              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {(Object.keys(fieldMap) as Array<keyof FieldMap>).map(key => (
-                  <Field key={key} label={key}>
-                    <TextInput
-                      aria-label={`Field map: ${key}`}
-                      value={fieldMap[key]}
-                      onChange={event =>
-                        setFieldMap(current => ({ ...current, [key]: event.target.value }))
-                      }
-                      className="font-mono text-xs"
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={previewingRepository}
+                onClick={() => void previewRepository()}
+                className="shrink-0"
+              >
+                Preview
+              </Button>
+            </div>
+            {repositoryPreview && (
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-[var(--muted)]">
+                    {repositoryPreview.plugins.length} plugin
+                    {repositoryPreview.plugins.length === 1 ? '' : 's'} found
+                  </span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={installingRepository}
+                    disabled={selectedRepositoryPlugins.length === 0}
+                    onClick={() => void installSelectedPlugins()}
+                  >
+                    Install selected ({selectedRepositoryPlugins.length})
+                  </Button>
+                </div>
+                {repositoryPreview.plugins.map(entry => (
+                  <label
+                    key={entry.plugin.id}
+                    className="flex cursor-pointer gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface)] px-3.5 py-3"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                      checked={selectedRepositoryPlugins.includes(entry.plugin.id)}
+                      disabled={entry.installed || Boolean(entry.error)}
+                      onChange={() => toggleRepositoryPlugin(entry.plugin.id)}
                     />
-                  </Field>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-[var(--fg)]">
+                          {entry.plugin.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--faint)]">
+                          {entry.plugin.id} · v{entry.plugin.version}
+                        </span>
+                        {entry.installed && (
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success)]">
+                            installed
+                          </span>
+                        )}
+                      </span>
+                      {entry.plugin.description && (
+                        <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
+                          {entry.plugin.description}
+                        </span>
+                      )}
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        {entry.plugin.types.map(type => (
+                          <span
+                            key={type}
+                            className="rounded-full border border-[var(--border-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
+                          >
+                            {type}
+                          </span>
+                        ))}
+                        {(entry.plugin.releaseSources ?? []).map(source => (
+                          <span
+                            key={source}
+                            className="rounded-full bg-[var(--success-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--success)]"
+                          >
+                            {source}
+                          </span>
+                        ))}
+                        {entry.plugin.permissions.map(permission => (
+                          <span
+                            key={permission}
+                            className="rounded-full bg-[var(--warning-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--warning)]"
+                          >
+                            {permission}
+                          </span>
+                        ))}
+                      </span>
+                      {entry.error && (
+                        <span className="mt-1 block text-[11px] text-[var(--danger)]">
+                          {entry.error}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+                {repositoryPreview.failures.map(failure => (
+                  <p key={failure.reference} className="text-[11px] text-[var(--danger)]">
+                    {failure.reference}: {failure.message}
+                  </p>
                 ))}
               </div>
-            </div>
-            <Field
-              label="Blocked categories"
-              hint="Add category values, ranges, or words to match against the category field."
-            >
-              <BlockedCategoriesEditor value={blockedCategories} onChange={setBlockedCategories} />
-            </Field>
+            )}
           </div>
-        )}
-      </SettingsSection>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SettingsSection
-          icon={<Server className="size-4" />}
-          title="Engine"
-          description="The daemon is a local Rust process. No Node server runs at runtime."
-        >
-          <dl className="space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-[var(--muted)]">Connection</dt>
-              <dd className="font-mono text-[var(--success)]">{connected ? 'live' : 'offline'}</dd>
+          {plugins.isLoading ? (
+            <SkeletonRows count={2} />
+          ) : plugins.data?.length ? (
+            <div className="space-y-3">
+              {plugins.data.map(plugin => (
+                <PluginRow
+                  key={plugin.id}
+                  plugin={plugin}
+                  busy={togglingPlugin === plugin.id}
+                  onToggle={() => void togglePlugin(plugin)}
+                  onConfigure={() => void openPluginSettings(plugin)}
+                  onRemove={() => setRemovePluginTarget(plugin)}
+                />
+              ))}
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-[var(--muted)]">Version</dt>
-              <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
+          ) : (
+            <div className="rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] leading-relaxed text-[var(--muted)]">
+              No plugins installed. Add a plugin folder under{' '}
+              <span className="break-all font-mono text-[var(--fg)]">
+                {config?.pluginsDir ?? 'the twatch config directory'}
+              </span>{' '}
+              and press Rescan.
             </div>
-            <div className="flex items-start justify-between gap-3">
-              <dt className="shrink-0 text-[var(--muted)]">Download dir</dt>
-              <dd className="break-all text-right font-mono text-[var(--fg)]">
-                {config?.downloadDir ?? '—'}
-              </dd>
-            </div>
-          </dl>
+          )}
         </SettingsSection>
+      )}
 
+      {activeTab === 'search-api' && (
         <SettingsSection
-          icon={<Database className="size-4" />}
-          title="Local data"
-          description="History, config, and the torrent session never leave this machine unless you open a remote bind."
+          id="search-api"
+          icon={<Search className="size-4" />}
+          title="Search API"
+          description="Any JSON endpoint returning an array works. Use {query} and {page} placeholders in the URL."
+          action={
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={testingSearch}
+                title="Test the saved search API configuration"
+                onClick={() => void testSearch()}
+              >
+                <RefreshCw className="size-3.5" />
+                Test saved
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={savingSearch}
+                onClick={() => void saveSearch()}
+              >
+                Save
+              </Button>
+            </div>
+          }
         >
-          <div className="flex flex-wrap gap-2">
-            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
-              history.json
-            </span>
-            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
-              search.json
-            </span>
-            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
-              plugins-state.json
-            </span>
-            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
-              server-token
-            </span>
-            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1 text-[10px] font-medium text-[var(--muted)]">
-              librqbit session
-            </span>
-          </div>
-          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
-            <Monitor className="size-3.5" />
-            Single-user, loopback-first. Remote mode requires an explicit token.
-          </p>
+          {searchConfig.isLoading ? (
+            <SkeletonRows count={2} />
+          ) : (
+            <div className="space-y-5">
+              <Field
+                label="Endpoint URL template"
+                hint="Example: https://api.example.com/search?q={query}&page={page}"
+              >
+                <TextInput
+                  aria-label="Endpoint URL template"
+                  value={searchUrl}
+                  onChange={event => setSearchUrl(event.target.value)}
+                  placeholder="https://api.example.com/search?q={query}"
+                  icon={<ExternalLink className="size-4" />}
+                />
+              </Field>
+              <Field
+                label="Headers (JSON)"
+                hint="Optional. API keys are stored in search.json with 0600 permissions."
+              >
+                <textarea
+                  aria-label="Headers JSON"
+                  value={headersText}
+                  onChange={event => setHeadersText(event.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  className="input h-auto min-h-[96px] resize-y py-2.5 font-mono text-xs leading-relaxed"
+                />
+              </Field>
+              <div>
+                <Label>Field map</Label>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {(Object.keys(fieldMap) as Array<keyof FieldMap>).map(key => (
+                    <Field key={key} label={key}>
+                      <TextInput
+                        aria-label={`Field map: ${key}`}
+                        value={fieldMap[key]}
+                        onChange={event =>
+                          setFieldMap(current => ({ ...current, [key]: event.target.value }))
+                        }
+                        className="font-mono text-xs"
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </div>
+              <Field
+                label="Blocked categories"
+                hint="Add category values, ranges, or words to match against the category field."
+              >
+                <BlockedCategoriesEditor
+                  value={blockedCategories}
+                  onChange={setBlockedCategories}
+                />
+              </Field>
+            </div>
+          )}
         </SettingsSection>
-      </div>
+      )}
+
+      {activeTab === 'system' && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SettingsSection
+            icon={<Server className="size-4" />}
+            title="Engine"
+            description="The daemon is a local Rust process. No Node server runs at runtime."
+          >
+            <dl className="space-y-3 text-[13px]">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--muted)]">Connection</dt>
+                <dd className="font-mono text-[var(--success)]">
+                  {connected ? 'live' : 'offline'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--muted)]">Version</dt>
+                <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 text-[var(--muted)]">Download dir</dt>
+                <dd className="break-all text-right font-mono text-[var(--fg)]">
+                  {config?.downloadDir ?? '—'}
+                </dd>
+              </div>
+            </dl>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<Database className="size-4" />}
+            title="Local data"
+            description="History, config, and the torrent session never leave this machine unless you open a remote bind."
+          >
+            <div className="flex flex-wrap gap-2">
+              {[
+                'history.json',
+                'search.json',
+                'plugins-state.json',
+                'server-token',
+                'librqbit session',
+              ].map(name => (
+                <span
+                  key={name}
+                  className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--muted)]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+            <p className="mt-4 flex items-center gap-2 text-xs text-[var(--muted)]">
+              <Monitor className="size-4" />
+              Single-user, loopback-first. Remote mode requires an explicit token.
+            </p>
+          </SettingsSection>
+        </div>
+      )}
 
       <Modal
         open={settingsTarget !== null}
@@ -795,18 +874,18 @@ function PluginRow({
 }) {
   return (
     <div
-      className={`rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5 ${
+      className={`rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5 ${
         plugin.enabled ? '' : 'opacity-70'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-[var(--fg)]">{plugin.name}</p>
-          <p className="mt-0.5 text-[10px] font-mono text-[var(--faint)]">
+          <p className="text-[15px] font-medium text-[var(--fg)]">{plugin.name}</p>
+          <p className="mt-1 font-mono text-[11px] text-[var(--faint)]">
             {plugin.id} · v{plugin.version}
           </p>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           {plugin.settings.length > 0 && (
             <IconButton
               label={`Configure ${plugin.name}`}
@@ -827,13 +906,13 @@ function PluginRow({
         </div>
       </div>
       {plugin.description && (
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">{plugin.description}</p>
+        <p className="mt-2 text-[13px] leading-relaxed text-[var(--muted)]">{plugin.description}</p>
       )}
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-2">
         {plugin.types.map(type => (
           <span
             key={type}
-            className="rounded-full border border-[var(--border-soft)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]"
+            className="rounded-full border border-[var(--border-soft)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
           >
             {type}
           </span>
@@ -841,7 +920,7 @@ function PluginRow({
         {plugin.resources.map(resource => (
           <span
             key={resource}
-            className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]"
+            className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent)]"
           >
             {resource}
           </span>
@@ -849,13 +928,13 @@ function PluginRow({
         {(plugin.releaseSources ?? []).map(source => (
           <span
             key={source}
-            className="rounded-full bg-[var(--success-soft)] px-2 py-0.5 text-[9px] font-semibold text-[var(--success)]"
+            className="rounded-full bg-[var(--success-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--success)]"
           >
             {source}
           </span>
         ))}
       </div>
-      {plugin.error && <p className="mt-2 text-xs text-[var(--danger)]">{plugin.error}</p>}
+      {plugin.error && <p className="mt-2.5 text-xs text-[var(--danger)]">{plugin.error}</p>}
     </div>
   )
 }

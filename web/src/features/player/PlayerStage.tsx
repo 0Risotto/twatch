@@ -197,23 +197,23 @@ export function PlayerStage({
               aria-label="Playlist"
               aria-expanded={playlistOpen}
               onClick={() => setPlaylistOpen(open => !open)}
-              className="flex items-center gap-1.5 rounded-[3px] border border-white/15 bg-black/70 px-2.5 py-1.5 text-xs font-medium text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/90 hover:text-white"
+              className="flex items-center gap-2 rounded-[10px] border border-white/15 bg-black/70 px-3.5 py-2 text-[13px] font-medium text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/90 hover:text-white"
             >
-              <ListVideo className="size-3.5 text-[var(--accent)]" />
+              <ListVideo className="size-4 text-[var(--accent)]" />
               <span>Episodes</span>
-              <span className="font-mono text-[10px] text-white/45">
+              <span className="font-mono text-[11px] text-white/45">
                 {Math.max(1, queueIndex + 1)} / {queue.length}
               </span>
             </button>
             {playlistOpen && (
-              <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-[3px] border border-white/15 bg-black/90 p-2 shadow-2xl backdrop-blur">
-                <div className="flex items-center justify-between px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+              <div className="absolute right-0 mt-3 w-80 max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black/90 p-3 shadow-2xl backdrop-blur">
+                <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   <span>Episodes</span>
                   <span>
                     {Math.max(1, queueIndex + 1)} / {queue.length}
                   </span>
                 </div>
-                <div className="max-h-72 overflow-y-auto">
+                <div className="max-h-80 overflow-y-auto">
                   {queue.map((file, index) => (
                     <button
                       key={file.index}
@@ -224,17 +224,17 @@ export function PlayerStage({
                       }}
                       aria-current={index === queueIndex ? 'true' : undefined}
                       className={cn(
-                        'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs transition-colors hover:bg-white/10',
+                        'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-white/10',
                         index === queueIndex
                           ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
                           : 'text-white/70 hover:text-white',
                       )}
                     >
-                      <span className="w-5 shrink-0 font-mono text-[10px] tabular text-white/40">
+                      <span className="w-6 shrink-0 font-mono text-[11px] tabular text-white/40">
                         {index + 1}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                      <span className="shrink-0 font-mono text-[9px] tabular text-white/35">
+                      <span className="shrink-0 font-mono text-[10px] tabular text-white/35">
                         {formatBytes(file.size)}
                       </span>
                     </button>
@@ -342,7 +342,7 @@ export function PlayerStage({
             <button
               type="button"
               onClick={player.retry}
-              className="rounded-[2px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
+              className="rounded-[8px] border border-white/20 bg-white/10 px-4 py-2 text-[13px] text-white hover:bg-white/20"
             >
               Retry
             </button>
@@ -351,7 +351,7 @@ export function PlayerStage({
                 href={streamUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-[2px] border border-white/20 px-3 py-1 text-xs text-white/80 hover:bg-white/10"
+                className="rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/80 hover:bg-white/10"
               >
                 Open file
               </a>

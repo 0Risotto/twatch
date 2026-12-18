@@ -26,26 +26,28 @@ export function SettingsSection({
   const [open, setOpen] = useState(defaultOpen)
   const bodyId = id ? `${id}-body` : undefined
   const iconBadge = (
-    <span className="grid size-9 shrink-0 place-items-center rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
+    <span className="grid size-10 shrink-0 place-items-center rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
       {icon}
     </span>
   )
 
   return (
-    <section id={id} className="panel scroll-mt-20 overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-soft)] px-4 py-3.5">
+    <section id={id} className="panel scroll-mt-24 overflow-hidden">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-soft)] px-5 py-4">
         {collapsible ? (
           <button
             type="button"
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={() => setOpen(value => !value)}
-            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            className="flex min-w-0 flex-1 items-center gap-4 text-left"
           >
             {iconBadge}
             <span className="min-w-0">
-              <span className="block text-sm font-semibold text-[var(--fg)]">{title}</span>
-              <span className="mt-0.5 block text-[11px] text-[var(--muted)]">{description}</span>
+              <span className="block text-[15px] font-semibold text-[var(--fg)]">{title}</span>
+              <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
+                {description}
+              </span>
             </span>
             <ChevronDown
               className={cn(
@@ -55,18 +57,18 @@ export function SettingsSection({
             />
           </button>
         ) : (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-4">
             {iconBadge}
             <div>
-              <h2 className="text-sm font-semibold text-[var(--fg)]">{title}</h2>
-              <p className="mt-0.5 text-[11px] text-[var(--muted)]">{description}</p>
+              <h2 className="text-[15px] font-semibold text-[var(--fg)]">{title}</h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
             </div>
           </div>
         )}
         {action}
       </header>
       {(!collapsible || open) && (
-        <div id={bodyId} className="p-4">
+        <div id={bodyId} className="p-5">
           {children}
         </div>
       )}

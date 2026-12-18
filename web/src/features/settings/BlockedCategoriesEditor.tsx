@@ -23,13 +23,13 @@ export function BlockedCategoriesEditor({ value, onChange }: BlockedCategoriesEd
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {value.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {value.map(item => (
             <span
               key={item}
-              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-1 font-mono text-[11px] text-[var(--fg)]"
+              className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 font-mono text-xs text-[var(--fg)]"
             >
               {item}
               <button
@@ -44,7 +44,7 @@ export function BlockedCategoriesEditor({ value, onChange }: BlockedCategoriesEd
           ))}
         </div>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         <TextInput
           aria-label="Add blocked category"
           value={draft}

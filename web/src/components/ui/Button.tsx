@@ -15,9 +15,9 @@ const variants: Record<Variant, string> = {
 }
 
 const sizes: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs rounded-md',
-  md: 'h-10 px-4 text-sm',
-  lg: 'h-12 px-6 text-base',
+  sm: 'h-9 px-3.5 text-xs rounded-[10px]',
+  md: 'h-10 px-4 text-sm rounded-[10px]',
+  lg: 'h-12 px-6 text-[15px] rounded-[12px]',
 }
 
 interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
@@ -75,7 +75,7 @@ export function IconButton({
       className={cn(
         'btn !px-0',
         variants[variant],
-        size === 'sm' ? 'size-8 rounded-md' : 'size-10 rounded-[3px]',
+        size === 'sm' ? 'size-9 rounded-[10px]' : 'size-10 rounded-[10px]',
         className,
       )}
       {...rest}

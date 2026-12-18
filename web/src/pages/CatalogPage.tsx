@@ -118,16 +118,16 @@ function ShelfCard({
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className="panel panel-hover group w-[178px] shrink-0 overflow-hidden p-2 text-left align-top"
+      className="panel panel-hover group w-[196px] shrink-0 overflow-hidden p-3 text-left align-top"
     >
-      <Poster item={item} className="h-[158px] w-full" />
-      <p className="mt-2 line-clamp-1 text-xs font-semibold text-[var(--fg)]">{item.title}</p>
-      <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+      <Poster item={item} className="aspect-[2/3] w-full" />
+      <p className="mt-3 line-clamp-1 text-sm font-semibold text-[var(--fg)]">{item.title}</p>
+      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
         <span>{typeLabel(item.type)}</span>
         {item.year && <span>· {item.year}</span>}
         {item.pluginId === 'local' && <span className="text-[var(--success)]">· Local</span>}
       </p>
-      <p className="mt-1 line-clamp-1 text-[9px] uppercase tracking-[0.07em] text-[var(--faint)]">
+      <p className="mt-1.5 line-clamp-1 text-[10px] uppercase tracking-[0.06em] text-[var(--faint)]">
         {pluginName(plugins, item.pluginId)}
       </p>
     </button>
@@ -151,7 +151,7 @@ function CatalogShelf({
   if (shelf.isLoading) {
     return (
       <div>
-        <p className="mb-2 text-sm font-semibold text-[var(--fg)]">{row.name}</p>
+        <p className="mb-3 text-base font-semibold text-[var(--fg)]">{row.name}</p>
         <SkeletonRows count={2} />
       </div>
     )
@@ -159,14 +159,14 @@ function CatalogShelf({
   if (shelf.isError || !shelf.data?.items.length) return null
   return (
     <section>
-      <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold tracking-[-0.01em] text-[var(--fg)]">{row.name}</h2>
-        <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
+      <div className="mb-3 flex items-baseline justify-between gap-4">
+        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">{row.name}</h2>
+        <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
           {pluginName(plugins, row.pluginId)}
         </span>
       </div>
-      <div className="-mx-1 overflow-x-auto pb-1">
-        <div className="flex gap-3 px-1">
+      <div className="-mx-2 overflow-x-auto pb-2">
+        <div className="flex gap-4 px-2">
           {shelf.data.items.map(item => (
             <ShelfCard
               key={`${item.pluginId}:${item.id}`}
@@ -302,7 +302,7 @@ export function CatalogPage() {
   )
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Catalog"
         title="One search for every source"
@@ -315,11 +315,11 @@ export function CatalogPage() {
         }
       />
 
-      <div className="panel p-3">
+      <div className="panel p-4 sm:p-5">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+          <Search className="pointer-events-none absolute left-5 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
           {search.isFetching && (
-            <Loader2 className="absolute right-4 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--accent)]" />
+            <Loader2 className="absolute right-5 top-1/2 size-[18px] -translate-y-1/2 animate-spin text-[var(--accent)]" />
           )}
           <input
             value={query}
@@ -327,10 +327,10 @@ export function CatalogPage() {
             placeholder="Search movies, shows, anime, books, music…"
             aria-label="Search catalog"
             autoFocus
-            className="h-12 w-full rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-11 pr-12 text-sm text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+            className="h-14 w-full rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-12 pr-12 text-[15px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_4px_var(--accent-soft)]"
           />
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto pb-1">
           <SegmentedControl
             options={TYPE_FILTERS}
             value={type}
@@ -340,8 +340,8 @@ export function CatalogPage() {
       </div>
 
       {!hasPlugins && !plugins.isLoading && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5">
-          <p className="text-xs text-[var(--muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5">
+          <p className="text-[13px] text-[var(--muted)]">
             No plugins installed. Local library results still work.{' '}
             {config?.pluginsDir && (
               <span className="font-mono text-[var(--faint)]">{config.pluginsDir}</span>
@@ -355,19 +355,19 @@ export function CatalogPage() {
 
       {!canSearch &&
         (local.data?.length || idleRows?.length ? (
-          <div className="space-y-6">
+          <div className="space-y-10">
             {local.data?.length ? (
               <section>
-                <div className="mb-2 flex items-baseline justify-between gap-3">
-                  <h2 className="text-sm font-semibold tracking-[-0.01em] text-[var(--fg)]">
+                <div className="mb-3 flex items-baseline justify-between gap-4">
+                  <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
                     Local library
                   </h2>
-                  <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--faint)]">
+                  <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
                     {local.data.length} items
                   </span>
                 </div>
-                <div className="-mx-1 overflow-x-auto pb-1">
-                  <div className="flex gap-3 px-1">
+                <div className="-mx-2 overflow-x-auto pb-2">
+                  <div className="flex gap-4 px-2">
                     {local.data.map(item => (
                       <ShelfCard
                         key={`${item.pluginId}:${item.id}`}
@@ -426,7 +426,7 @@ export function CatalogPage() {
       )}
 
       {pluginFailures.length > 0 && (
-        <p className="rounded-[4px] border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning)]">
+        <p className="rounded-[12px] border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] text-[var(--warning)]">
           {pluginFailures.length} plugin{pluginFailures.length === 1 ? '' : 's'} did not respond;
           showing the remaining results.
         </p>
@@ -437,7 +437,7 @@ export function CatalogPage() {
           variants={stagger}
           initial="initial"
           animate="animate"
-          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+          className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3"
         >
           {items.map(item => {
             const creators = byline(item)
@@ -447,31 +447,29 @@ export function CatalogPage() {
                 variants={riseItem}
                 type="button"
                 onClick={() => openItem(item)}
-                className="panel panel-hover group flex min-w-0 gap-3 overflow-hidden p-3 text-left"
+                className="panel panel-hover group flex min-w-0 gap-4 overflow-hidden p-4 text-left"
               >
-                <Poster item={item} className="h-[126px] w-[86px] shrink-0" />
+                <Poster item={item} className="h-[150px] w-[102px] shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2">
                     <Badge tone="accent">
                       {TYPE_ICONS[item.type]}
                       {typeLabel(item.type)}
                     </Badge>
-                    {item.year && (
-                      <span className="text-[10px] text-[var(--muted)]">{item.year}</span>
-                    )}
+                    {item.year && <span className="text-xs text-[var(--muted)]">{item.year}</span>}
                   </div>
-                  <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--fg)]">
+                  <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--fg)]">
                     {item.title}
                   </p>
                   {creators && (
-                    <p className="mt-1 line-clamp-1 text-[11px] text-[var(--muted)]">{creators}</p>
+                    <p className="mt-1.5 line-clamp-1 text-xs text-[var(--muted)]">{creators}</p>
                   )}
                   {item.description && (
-                    <p className="mt-2 line-clamp-3 text-[11px] leading-relaxed text-[var(--muted)]">
+                    <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[var(--muted)]">
                       {item.description}
                     </p>
                   )}
-                  <p className="mt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--faint)]">
+                  <p className="mt-3 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
                     {pluginName(plugins.data, item.pluginId)}
                   </p>
                 </div>
@@ -482,7 +480,7 @@ export function CatalogPage() {
       )}
 
       {items.length > 0 && (
-        <p className="pb-2 text-center text-[10px] text-[var(--faint)]">
+        <p className="pb-2 text-center text-[11px] text-[var(--faint)]">
           Results come from installed plugins. twatch does not bundle or proxy an index.
         </p>
       )}
@@ -494,7 +492,7 @@ export function CatalogPage() {
         }}
         title={activeItem?.title ?? 'Catalog item'}
         description={activeItem ? `${typeLabel(activeItem.type)} · ${pluginLabel}` : undefined}
-        maxWidth={760}
+        maxWidth={880}
         footer={
           activeItem && (
             <Button variant="secondary" onClick={() => setSelected(null)}>
@@ -504,10 +502,10 @@ export function CatalogPage() {
         }
       >
         {activeItem && (
-          <div className="space-y-5">
-            <div className="flex flex-col gap-4 sm:flex-row">
-              <Poster item={activeItem} className="h-[220px] w-[150px] shrink-0" />
-              <div className="min-w-0 space-y-2">
+          <div className="space-y-6">
+            <div className="flex flex-col gap-5 sm:flex-row">
+              <Poster item={activeItem} className="h-[270px] w-[180px] shrink-0" />
+              <div className="min-w-0 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="accent">
                     {TYPE_ICONS[activeItem.type]}
@@ -515,19 +513,19 @@ export function CatalogPage() {
                   </Badge>
                   {activeItem.pluginId === 'local' && <Badge tone="success">Local</Badge>}
                   {activeItem.year && (
-                    <span className="text-xs text-[var(--muted)]">{activeItem.year}</span>
+                    <span className="text-[13px] text-[var(--muted)]">{activeItem.year}</span>
                   )}
                 </div>
                 {byline(activeItem) && (
-                  <p className="text-sm text-[var(--muted)]">{byline(activeItem)}</p>
+                  <p className="text-[15px] text-[var(--muted)]">{byline(activeItem)}</p>
                 )}
                 {activeItem.description && (
-                  <p className="text-sm leading-relaxed text-[var(--muted)]">
+                  <p className="text-[15px] leading-relaxed text-[var(--muted)]">
                     {activeItem.description}
                   </p>
                 )}
                 {activeItem.genres.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     {activeItem.genres.map(genre => (
                       <Badge key={genre}>{genre}</Badge>
                     ))}
@@ -538,15 +536,15 @@ export function CatalogPage() {
 
             {activeItem.episodes.length > 0 && (
               <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
                   Episodes
                 </h3>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => setEpisodeId(null)}
                     className={cn(
-                      'rounded-[3px] border px-2.5 py-1 text-[11px]',
+                      'rounded-[10px] border px-3.5 py-2 text-xs',
                       episodeId === null
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                         : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
@@ -560,7 +558,7 @@ export function CatalogPage() {
                       type="button"
                       onClick={() => setEpisodeId(episode.id)}
                       className={cn(
-                        'rounded-[3px] border px-2.5 py-1 text-[11px]',
+                        'rounded-[10px] border px-3.5 py-2 text-xs',
                         episodeId === episode.id
                           ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
@@ -577,34 +575,34 @@ export function CatalogPage() {
             )}
 
             <div>
-              <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+              <h3 className="mb-3 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
                 <span>Releases</span>
                 {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
               </h3>
               {releases.isLoading ? (
                 <SkeletonRows count={2} />
               ) : releases.isError ? (
-                <p className="rounded-[4px] border border-[var(--danger-soft)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                <p className="rounded-[12px] border border-[var(--danger-soft)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]">
                   {releases.error instanceof Error
                     ? releases.error.message
                     : 'Could not load releases.'}
                 </p>
               ) : (releases.data?.releases.length ?? 0) === 0 ? (
-                <p className="text-xs text-[var(--muted)]">
+                <p className="text-[13px] text-[var(--muted)]">
                   This plugin did not return any releases for this item.
                 </p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {releases.data?.releases.map(release => (
                     <div
                       key={release.id}
-                      className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5"
+                      className="flex flex-wrap items-center gap-4 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-medium text-[var(--fg)]">
+                        <p className="truncate text-[13px] font-medium text-[var(--fg)]">
                           {release.title}
                         </p>
-                        <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--muted)]">
+                        <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--muted)]">
                           <span>{release.source}</span>
                           {release.quality && <span>{release.quality}</span>}
                           {release.size != null && <span>{formatBytes(release.size)}</span>}

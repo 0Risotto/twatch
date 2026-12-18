@@ -187,7 +187,7 @@ export function TorrentPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Torrent session"
         media={
@@ -228,7 +228,7 @@ export function TorrentPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-3">
         {[
           ['Files', pluralize(session.files.length, 'file'), 'text-[var(--accent)]'],
           [
@@ -238,17 +238,17 @@ export function TorrentPage() {
           ],
           ['Total', formatBytes(session.totalSize), 'text-[var(--fg)]'],
         ].map(([label, value, tone]) => (
-          <div key={label} className="panel px-4 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+          <div key={label} className="panel px-5 py-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
               {label}
             </p>
-            <p className={cn('mt-1 font-mono text-sm tabular', tone)}>{value}</p>
+            <p className={cn('mt-1.5 font-mono text-base tabular', tone)}>{value}</p>
           </div>
         ))}
       </div>
 
       <div className="panel overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-soft)] p-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border-soft)] p-4">
           <Checkbox
             checked={allSelected}
             indeterminate={someSelected}
@@ -261,7 +261,7 @@ export function TorrentPage() {
               value={filter}
               onChange={event => setFilter(event.target.value)}
               placeholder="Filter files…"
-              className="h-9 w-full rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-9 pr-3 text-xs text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
+              className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
             />
           </div>
           <div className="flex items-center gap-1">
@@ -337,7 +337,7 @@ export function TorrentPage() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 18, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-              className="flex items-center justify-between gap-3 border-t border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2.5"
+              className="flex items-center justify-between gap-4 border-t border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5"
             >
               <p className="text-xs text-[var(--muted)]">
                 <span className="font-semibold text-[var(--fg)]">{selectedIndices.length}</span>{' '}

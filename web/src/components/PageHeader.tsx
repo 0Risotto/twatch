@@ -17,27 +17,27 @@ export function PageHeader({ eyebrow, title, description, actions, media }: Page
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: easeOut }}
-      className="mb-5 flex flex-wrap items-start justify-between gap-4"
+      className="mb-7 flex flex-wrap items-start justify-between gap-5"
     >
-      <div className="flex min-w-0 items-start gap-4">
+      <div className="flex min-w-0 items-start gap-5">
         {media}
         <div className="min-w-0">
           {eyebrow && (
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
               {eyebrow}
             </p>
           )}
-          <h1 className="text-[clamp(1.55rem,2.6vw,2.2rem)] font-semibold leading-tight tracking-[-0.035em] text-[var(--fg)]">
+          <h1 className="text-[clamp(1.75rem,2.8vw,2.5rem)] font-semibold leading-[1.12] tracking-[-0.035em] text-[var(--fg)]">
             {title}
           </h1>
           {description && (
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--muted)]">
+            <p className="mt-2.5 max-w-3xl text-[15px] leading-relaxed text-[var(--muted)]">
               {description}
             </p>
           )}
         </div>
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-3">{actions}</div>}
     </motion.header>
   )
 }
@@ -52,10 +52,10 @@ export function SectionHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3">
+    <div className="mb-4 flex items-center justify-between gap-4">
       <div>
-        <h2 className="text-sm font-semibold tracking-[-0.01em] text-[var(--fg)]">{title}</h2>
-        {hint && <p className="mt-0.5 text-[11px] text-[var(--muted)]">{hint}</p>}
+        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">{title}</h2>
+        {hint && <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{hint}</p>}
       </div>
       {action}
     </div>

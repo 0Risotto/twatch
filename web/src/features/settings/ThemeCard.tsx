@@ -27,7 +27,7 @@ export function ThemeCard({
       data-mode={mode}
       onClick={onSelect}
       className={cn(
-        'group relative overflow-hidden rounded-[4px] border p-3 text-left transition-all',
+        'group relative overflow-hidden rounded-[12px] border p-3.5 text-left transition-all',
         active
           ? 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-subtle)]'
           : 'border-[var(--border)] hover:-translate-y-0.5 hover:border-[var(--border-strong)]',
@@ -35,7 +35,7 @@ export function ThemeCard({
       style={{ background: 'var(--bg)', color: 'var(--text)' }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold">
+        <span className="flex min-w-0 items-center gap-2 truncate text-[13px] font-semibold">
           <span aria-hidden>{emoji}</span>
           <span className="truncate">{label}</span>
         </span>
@@ -45,7 +45,7 @@ export function ThemeCard({
           </span>
         )}
       </div>
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-3.5 flex gap-2">
         {[
           'var(--card)',
           'var(--accent)',
@@ -54,10 +54,10 @@ export function ThemeCard({
           'var(--danger)',
           'var(--info)',
         ].map((color, index) => (
-          <span key={index} className="h-5 flex-1 rounded-[1px]" style={{ background: color }} />
+          <span key={index} className="h-6 flex-1 rounded-[4px]" style={{ background: color }} />
         ))}
       </div>
-      <div className="mt-2 flex items-center justify-between text-[9px] uppercase tracking-wider text-[var(--muted)]">
+      <div className="mt-2.5 flex items-center justify-between text-[10px] uppercase tracking-wider text-[var(--muted)]">
         <span>{mode}</span>
         <span className="font-mono">{base}</span>
       </div>

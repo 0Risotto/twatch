@@ -19,20 +19,20 @@ export function EmptyState({ icon, title, description, action, className }: Empt
       initial="initial"
       animate="animate"
       className={cn(
-        'flex min-h-[280px] flex-col items-center justify-center rounded-[var(--radius-xl)] border border-dashed border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--surface)_40%,transparent)] px-6 py-12 text-center',
+        'flex min-h-[340px] flex-col items-center justify-center rounded-[var(--radius-xl)] border border-dashed border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--surface)_40%,transparent)] px-8 py-16 text-center',
         className,
       )}
     >
       {icon && (
-        <div className="mb-4 grid size-14 place-items-center rounded-[var(--radius-xl)] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)] shadow-[var(--shadow-sm)]">
+        <div className="mb-5 grid size-16 place-items-center rounded-[16px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)] shadow-[var(--shadow-sm)]">
           {icon}
         </div>
       )}
-      <h3 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">{title}</h3>
+      <h3 className="text-lg font-semibold tracking-[-0.01em] text-[var(--fg)]">{title}</h3>
       {description && (
-        <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[var(--muted)]">{description}</p>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--muted)]">{description}</p>
       )}
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-6">{action}</div>}
     </motion.div>
   )
 }

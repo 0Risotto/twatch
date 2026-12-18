@@ -24,7 +24,7 @@ export function Shell() {
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <TopBar />
         <UpdateNotice />
-        <div className="mx-auto flex w-full max-w-[1600px] flex-1 gap-6 px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-10">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-1 gap-6 px-5 pb-32 pt-6 sm:px-8 lg:px-12 lg:pb-16 lg:pt-8">
           <main className="min-w-0 flex-1">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div

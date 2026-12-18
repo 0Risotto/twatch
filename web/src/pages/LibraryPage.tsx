@@ -52,32 +52,32 @@ function LibraryRow({
 }) {
   return (
     <motion.article layout transition={springs.smooth} className="panel overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 p-3.5 sm:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
         <button
           type="button"
           onClick={onPlay}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-4 text-left"
         >
-          <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
+          <span className="grid size-11 shrink-0 place-items-center rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
             {entry.media.kind === 'audio' ? (
-              <Music className="size-4" />
+              <Music className="size-[18px]" />
             ) : entry.media.kind === 'book' ? (
-              <BookOpen className="size-4" />
+              <BookOpen className="size-[18px]" />
             ) : (
               <FilmIcon entry={entry} />
             )}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold text-[var(--fg)]">
+            <span className="block truncate text-[15px] font-semibold text-[var(--fg)]">
               {entry.name}
             </span>
-            <span className="mt-0.5 block truncate font-mono text-[10px] text-[var(--muted)]">
+            <span className="mt-1 block truncate font-mono text-[11px] text-[var(--muted)]">
               {entry.relativePath}
             </span>
           </span>
         </button>
 
-        <div className="flex shrink-0 items-center gap-2 pl-[52px] sm:pl-0">
+        <div className="flex shrink-0 items-center gap-3 pl-[60px] sm:pl-0">
           <Badge tone={entry.root === 'cache' ? 'folder' : 'accent'}>
             {entry.root === 'cache' ? (
               <HardDrive className="size-3" />
@@ -86,15 +86,15 @@ function LibraryRow({
             )}
             {ROOT_LABEL[entry.root]}
           </Badge>
-          <span className="hidden font-mono text-[11px] tabular text-[var(--muted)] sm:inline">
+          <span className="hidden font-mono text-xs tabular text-[var(--muted)] sm:inline">
             {formatBytes(entry.size)}
           </span>
-          <span className="hidden w-20 text-right text-[11px] text-[var(--faint)] md:inline">
+          <span className="hidden w-24 text-right text-xs text-[var(--faint)] md:inline">
             {entry.modifiedMs ? formatRelative(entry.modifiedMs / 1000) : '—'}
           </span>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button variant="secondary" size="sm" onClick={onPlay}>
             {entry.media.kind === 'book' ? (
               <BookOpen className="size-3.5" />
@@ -181,7 +181,7 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="On this machine"
         title="Local library"
@@ -194,48 +194,48 @@ export function LibraryPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Files
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--fg)]">{entries.length}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{entries.length}</p>
         </div>
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Cache
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--folder)]">{cacheCount}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--folder)]">{cacheCount}</p>
         </div>
-        <div className="panel px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Total size
           </p>
-          <p className="mt-1 font-mono text-sm tabular text-[var(--fg)]">
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">
             {formatBytes(totalSize)}
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+      <div className="panel flex flex-wrap items-center gap-4 p-4">
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
           <input
             value={query}
             onChange={event => setQuery(event.target.value)}
             placeholder="Filter by title or folder…"
             aria-label="Filter local library"
-            className="h-9 w-full rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface)] pl-9 pr-3 text-xs text-[var(--fg)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
+            className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
           />
         </div>
-        <div className="flex items-center gap-0.5 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-0.5">
+        <div className="flex items-center gap-1 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-1">
           {(['all', 'cache', 'downloads'] as const).map(value => (
             <button
               key={value}
               type="button"
               onClick={() => setRoot(value)}
               className={cn(
-                'h-7 rounded-[2px] px-3 text-xs font-semibold transition-colors',
+                'h-9 rounded-[8px] px-4 text-[13px] font-semibold transition-colors',
                 root === value
                   ? 'bg-[var(--surface)] text-[var(--fg)] shadow-[var(--shadow-sm)]'
                   : 'text-[var(--muted)] hover:text-[var(--fg)]',
@@ -245,7 +245,7 @@ export function LibraryPage() {
             </button>
           ))}
         </div>
-        <span className="text-[11px] text-[var(--muted)]">{filtered.length} shown</span>
+        <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
       </div>
 
       {library.isLoading && <SkeletonRows count={5} />}
@@ -280,7 +280,7 @@ export function LibraryPage() {
       )}
 
       {!library.isLoading && !library.isError && filtered.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {filtered.map(entry => (
             <LibraryRow
               key={entry.id}
@@ -300,7 +300,7 @@ export function LibraryPage() {
       )}
 
       {scanning && (
-        <p className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+        <p className="flex items-center gap-2 text-xs text-[var(--muted)]">
           <Loader2 className="size-3.5 animate-spin" />
           Scanning the cache and downloads folder…
         </p>

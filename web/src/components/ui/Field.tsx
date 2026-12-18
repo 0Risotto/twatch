@@ -8,7 +8,7 @@ export function Label({ children, className }: { children: React.ReactNode; clas
   return (
     <span
       className={cn(
-        'text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]',
+        'text-xs font-semibold uppercase tracking-[0.08em] text-[var(--muted)]',
         className,
       )}
     >
@@ -67,7 +67,9 @@ export function Switch({ checked, onChange, label, description, disabled }: Swit
       <span>
         <span className="block text-sm font-medium text-[var(--fg)]">{label}</span>
         {description && (
-          <span className="mt-0.5 block text-xs text-[var(--muted)]">{description}</span>
+          <span className="mt-1 block text-[13px] leading-relaxed text-[var(--muted)]">
+            {description}
+          </span>
         )}
       </span>
       <SwitchPrimitive.Root
@@ -104,7 +106,7 @@ export function Field({
   className?: string
 }) {
   return (
-    <div className={cn('space-y-1.5', className)}>
+    <div className={cn('space-y-2', className)}>
       <Label>{label}</Label>
       {children}
       {hint && <p className="text-xs leading-relaxed text-[var(--muted)]">{hint}</p>}

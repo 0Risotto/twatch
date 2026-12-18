@@ -10,19 +10,6 @@ import { useUiStore } from '@/store/ui'
 
 import { Button, IconButton } from '@/components/ui/Button'
 
-const titles: Record<string, string> = {
-  '/': 'Home',
-  '/catalog': 'Catalog',
-  '/book': 'Book',
-  '/search': 'Search',
-  '/torrent': 'Torrent',
-  '/downloads': 'Downloads',
-  '/library': 'Library',
-  '/player': 'Player',
-  '/history': 'History',
-  '/settings': 'Settings',
-}
-
 export function TopBar() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -32,7 +19,6 @@ export function TopBar() {
   const setActivityOpen = useUiStore(state => state.setActivityOpen)
   const activityOpen = useUiStore(state => state.activityOpen)
 
-  const title = titles[location.pathname] ?? 'twatch'
   const totalSpeed = useMemo(
     () =>
       downloads
@@ -42,62 +28,52 @@ export function TopBar() {
   )
 
   return (
-    <header className="glass sticky top-0 z-30 flex h-[64px] items-center gap-3 border-x-0 border-t-0 px-4 sm:px-6 lg:px-8">
+    <header className="glass sticky top-0 z-30 flex h-[72px] items-center gap-3 border-x-0 border-t-0 px-5 sm:px-8 lg:px-12">
       <button
         type="button"
         aria-label="twatch home"
         onClick={() => navigate('/')}
-        className="flex items-center gap-2.5 rounded-lg text-left transition hover:opacity-80 md:hidden"
+        className="flex items-center gap-2.5 rounded-[10px] text-left transition hover:opacity-80 md:hidden"
       >
-        <img src="/tv_ghost_logo.svg" alt="" className="size-8 light:invert" />
+        <img src="/tv_ghost_logo.svg" alt="" className="size-9 light:invert" />
         <span className="font-semibold tracking-[-0.03em]">twatch</span>
       </button>
 
-      <div className="hidden min-w-0 items-baseline gap-2 sm:flex">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">
-          twatch
+      {session && location.pathname === '/torrent' && (
+        <span className="hidden min-w-0 max-w-[340px] truncate text-[13px] text-[var(--muted)] lg:inline">
+          {session.name}
         </span>
-        <span className="text-[var(--faint)]">/</span>
-        <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
-          {title}
-        </h1>
-        {session && location.pathname === '/torrent' && (
-          <span className="hidden max-w-[260px] truncate text-xs text-[var(--muted)] lg:inline">
-            {session.name}
-          </span>
-        )}
-      </div>
+      )}
 
-      <button
-        type="button"
-        onClick={() => setCommandOpen(true)}
-        className="group ml-auto hidden h-9 w-[220px] items-center gap-2 rounded-[3px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_55%,transparent)] px-3 text-left text-xs text-[var(--muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] sm:flex lg:w-[280px]"
-      >
-        <Search className="size-3.5" />
-        <span className="flex-1">Jump to…</span>
-        <span className="kbd">{commandKeyLabel}</span>
-      </button>
-
-      <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
+      <div className="ml-auto flex items-center gap-2.5">
         {totalSpeed > 0 && (
-          <span className="hidden font-mono text-[11px] tabular text-[var(--muted)] lg:inline">
+          <span className="hidden font-mono text-xs tabular text-[var(--muted)] lg:inline">
             ↓ {formatSpeed(totalSpeed)}
           </span>
         )}
 
+        <button
+          type="button"
+          onClick={() => setCommandOpen(true)}
+          className="group hidden h-10 w-[260px] items-center gap-2.5 rounded-[10px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_55%,transparent)] px-3.5 text-left text-[13px] text-[var(--muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] sm:flex lg:w-[320px]"
+        >
+          <Search className="size-4" />
+          <span className="flex-1">Jump to…</span>
+          <span className="kbd">{commandKeyLabel}</span>
+        </button>
         <IconButton
           label={activityOpen ? 'Close activity' : 'Open activity'}
           aria-pressed={activityOpen}
           onClick={() => setActivityOpen(!activityOpen)}
         >
-          <Radio className="size-4" />
+          <Radio className="size-[18px]" />
         </IconButton>
         <IconButton
           label="Open command palette"
           onClick={() => setCommandOpen(true)}
           className="sm:hidden"
         >
-          <Command className="size-4" />
+          <Command className="size-[18px]" />
         </IconButton>
         <Button
           variant="primary"

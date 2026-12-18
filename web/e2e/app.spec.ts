@@ -213,6 +213,8 @@ test('installs a plugin from a local repository', async ({ page, isMobile }) => 
 
   await page.request.delete('/api/plugins/e2e.repo')
   await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Plugins' }).click()
+  await expect(page).toHaveURL(/\/settings#plugins$/)
   await page.getByLabel('Plugin repository URL').fill(repository)
   await page.getByRole('button', { name: 'Preview' }).click()
   await expect(page.getByText('E2E repository plugin').last()).toBeVisible()
@@ -297,7 +299,7 @@ test('deletes a file from the local library', async ({ page, isMobile }) => {
 test('persists the selected theme', async ({ page, isMobile }) => {
   test.skip(isMobile, 'theme persistence is covered in the desktop project')
   await page.goto('/settings')
-  await page.getByRole('button', { name: /^Appearance/ }).click()
+  await page.getByRole('tab', { name: 'Appearance' }).click()
   const card = page.getByRole('button', { name: /Gruvbox/ }).first()
   await expect(card).toBeVisible()
   await page.waitForTimeout(250)
@@ -316,6 +318,7 @@ test('persists the selected theme', async ({ page, isMobile }) => {
 test('adds and removes blocked categories', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the category editor is exercised in the desktop project')
   await page.goto('/settings')
+  await page.getByRole('tab', { name: 'Search API' }).click()
   const input = page.getByLabel('Add blocked category')
   await input.fill('blocked-tag')
   await input.press('Enter')

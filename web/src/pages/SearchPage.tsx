@@ -96,7 +96,7 @@ export function SearchPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Discovery"
         title="Find something worth watching"
@@ -109,11 +109,11 @@ export function SearchPage() {
         }
       />
 
-      <div className="panel p-3">
+      <div className="panel p-4 sm:p-5">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+          <Search className="pointer-events-none absolute left-5 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
           {search.isFetching && (
-            <Loader2 className="absolute right-4 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--accent)]" />
+            <Loader2 className="absolute right-5 top-1/2 size-[18px] -translate-y-1/2 animate-spin text-[var(--accent)]" />
           )}
           <input
             value={query}
@@ -125,11 +125,11 @@ export function SearchPage() {
             placeholder="Search releases, titles, uploaders…"
             aria-label="Search torrents"
             autoFocus
-            className="h-12 w-full rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-11 pr-12 text-sm text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+            className="h-14 w-full rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-12 pr-12 text-[15px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] focus:shadow-[0_0_0_4px_var(--accent-soft)]"
           />
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
             <span className="kbd">↑↓</span> navigate
             <span className="kbd ml-2">↵</span> preview
             <span className="ml-2 hidden sm:inline">· {results.length} results</span>
@@ -191,13 +191,13 @@ export function SearchPage() {
       )}
 
       {results.length > 0 && (
-        <motion.div variants={stagger} initial="initial" animate="animate" className="space-y-2">
+        <motion.div variants={stagger} initial="initial" animate="animate" className="space-y-3">
           {results.map((result, index) => (
             <motion.div
               key={result.infoHash}
               variants={riseItem}
               className={cn(
-                'group relative flex min-h-[112px] items-center gap-3 overflow-hidden rounded-[4px] border bg-[var(--card)] px-4 py-3 transition-[transform,border-color,box-shadow] duration-200 hover:scale-[1.005]',
+                'group relative flex min-h-[140px] items-center gap-4 overflow-hidden rounded-[14px] border bg-[var(--card)] px-5 py-4 transition-[transform,border-color,box-shadow] duration-200 hover:scale-[1.004]',
                 index === activeIndex
                   ? 'border-[color-mix(in_srgb,var(--accent)_48%,transparent)] shadow-[0_0_0_1px_var(--accent-subtle)]'
                   : 'border-[var(--border-soft)] hover:border-[var(--border-strong)]',
@@ -208,31 +208,31 @@ export function SearchPage() {
               <CoverArt
                 title={result.name}
                 fallback="none"
-                className="relative z-10 h-[80px] w-[56px] shrink-0 shadow-[var(--shadow-md)]"
+                className="relative z-10 h-[104px] w-[70px] shrink-0 shadow-[var(--shadow-md)]"
               />
               <div className="relative z-10 min-w-0 flex-1">
                 <p
                   title={result.name}
-                  className="line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)]"
+                  className="line-clamp-2 text-[15px] font-medium leading-snug text-[var(--fg)]"
                 >
                   {result.name}
                 </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--muted-strong)]">
-                  <span className="flex items-center gap-1 font-semibold text-[var(--success)]">
-                    <ArrowDown className="size-3" />
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--muted-strong)]">
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--success)]">
+                    <ArrowDown className="size-3.5" />
                     {result.seeders.toLocaleString()}
                   </span>
-                  <span className="flex items-center gap-1">
-                    <Users className="size-3" />
+                  <span className="flex items-center gap-1.5">
+                    <Users className="size-3.5" />
                     {result.leechers.toLocaleString()}
                   </span>
-                  <span className="flex items-center gap-1">
-                    <HardDrive className="size-3" />
+                  <span className="flex items-center gap-1.5">
+                    <HardDrive className="size-3.5" />
                     {formatBytes(result.size)}
                   </span>
                   {result.username && (
-                    <span className="flex items-center gap-1">
-                      <Upload className="size-3" />
+                    <span className="flex items-center gap-1.5">
+                      <Upload className="size-3.5" />
                       {result.username}
                     </span>
                   )}
@@ -241,7 +241,7 @@ export function SearchPage() {
               <div className="relative z-10 shrink-0">
                 <Button
                   variant={index === activeIndex ? 'primary' : 'secondary'}
-                  size="sm"
+                  size="md"
                   aria-label={`Preview ${result.name}`}
                   onClick={() => open(result)}
                   className={cn(
@@ -259,7 +259,7 @@ export function SearchPage() {
       )}
 
       {results.length > 0 && (
-        <p className="pb-2 text-center text-[10px] text-[var(--faint)]">
+        <p className="pb-2 text-center text-[11px] text-[var(--faint)]">
           Results come from your configured API. twatch never proxies or stores the index.
         </p>
       )}
