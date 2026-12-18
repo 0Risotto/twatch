@@ -4,6 +4,7 @@ import type {
   BootstrapSnapshot,
   ConfigView,
   DownloadSnapshot,
+  PluginUiSlot,
   SessionSnapshot,
   ThemeSpec,
   ToastItem,
@@ -22,6 +23,7 @@ interface AppState {
   connected: boolean
   revision: number
   toasts: ToastItem[]
+  pluginSlots: PluginUiSlot[]
 
   applyBootstrap: (data: BootstrapSnapshot) => void
   applyFrame: (frame: WsFrame) => void
@@ -66,6 +68,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   connected: false,
   revision: 0,
   toasts: [],
+  pluginSlots: [],
 
   applyBootstrap: data =>
     set({
@@ -90,6 +93,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       return
     }
+    if (frame.type === 'pluginUi') {
+      set({ pluginSlots: frame.slots })
+      return
+    }
+    if (frame.type === 'playbackCommands' || frame.type === 'playbackSeekDecision') return
     if (frame.revision <= state.revision) return
     switch (frame.type) {
       case 'session':

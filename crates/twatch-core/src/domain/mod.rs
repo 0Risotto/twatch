@@ -6,6 +6,7 @@
 pub mod catalog;
 pub mod common;
 pub mod history;
+pub mod playback;
 pub mod plugin;
 pub mod search;
 pub mod torrent;

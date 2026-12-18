@@ -223,7 +223,7 @@ pub async fn catalog_releases(
     }
     let page = state
         .plugins
-        .releases(&params.plugin_id, &params.id, media_type, params.episode_id)
+        .releases_for_item(&params.plugin_id, &params.id, media_type, params.episode_id)
         .await
         .map_err(plugin_error)?;
     Ok(Json(page))

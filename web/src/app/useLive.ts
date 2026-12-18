@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import type { WsFrame } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { clearLiveSocket, notifyLiveFrame, setLiveSocket } from '@/lib/liveSocket'
 import { applyTheme, isKnownTheme } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
@@ -31,23 +32,27 @@ export function useLive(): void {
       if (cancelled) return
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`)
+      const current = new WebSocket(`${protocol}//${window.location.host}/api/ws`)
+      socket = current
+      setLiveSocket(current)
 
-      socket.onopen = () => {
+      current.onopen = () => {
         attempts = 0
         useAppStore.getState().setConnected(true)
         if (timer) window.clearTimeout(timer)
       }
-      socket.onmessage = event => {
+      current.onmessage = event => {
         try {
           const frame = JSON.parse(event.data as string) as WsFrame
           useAppStore.getState().applyFrame(frame)
+          notifyLiveFrame(frame)
         } catch {
           // Ignore malformed frames.
         }
       }
-      socket.onerror = () => socket?.close()
-      socket.onclose = () => {
+      current.onerror = () => current.close()
+      current.onclose = () => {
+        clearLiveSocket(current)
         useAppStore.getState().setConnected(false)
         if (cancelled) return
         attempts += 1
@@ -60,6 +65,7 @@ export function useLive(): void {
     return () => {
       cancelled = true
       if (timer) window.clearTimeout(timer)
+      if (socket) clearLiveSocket(socket)
       socket?.close()
     }
   }, [])

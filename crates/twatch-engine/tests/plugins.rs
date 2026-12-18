@@ -559,3 +559,330 @@ async fn validates_persists_and_passes_plugin_settings() {
 
     fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn composes_releases_from_metadata_and_release_plugins() {
+    let root = scratch_dir("provider-composition");
+
+    let meta_dir = root.join("meta");
+    fs::create_dir_all(&meta_dir).unwrap();
+    fs::write(
+        meta_dir.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "meta.demo",
+          "name": "Demo metadata",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["series"],
+          "resources": ["search", "meta"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        meta_dir.join("index.js"),
+        r#"
+        const item = {
+          id: "show-1",
+          type: "series",
+          title: "Demo Show",
+          externalIds: { "demo.show": "tt-demo" },
+          episodes: [
+            { id: "ep-2", title: "Episode 2", season: 1, episode: 2, absoluteNumber: 2 }
+          ]
+        };
+        export default class Meta {
+          async search() { return { items: [item], nextPage: null }; }
+          async meta() { return { item }; }
+        }
+        "#,
+    )
+    .unwrap();
+
+    let release_dir = root.join("release");
+    fs::create_dir_all(&release_dir).unwrap();
+    fs::write(
+        release_dir.join("manifest.json"),
+        r#"{
+          "apiVersion": 1,
+          "id": "release.demo",
+          "name": "Demo release provider",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["series"],
+          "resources": ["releases"],
+          "releaseSources": ["torrent"],
+          "permissions": []
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        release_dir.join("index.js"),
+        r#"
+        export default class Release {
+          async releases(ctx, request) {
+            const scheme = request.identifiers?.["demo.show"] ?? "missing";
+            const episode = request.episode
+              ? `S${request.episode.season}E${request.episode.episode}A${request.episode.absoluteNumber}`
+              : "all";
+            return {
+              releases: [{
+                id: "composed-release",
+                itemId: request.id,
+                episodeId: request.episodeId ?? null,
+                title: `${scheme} ${episode}`,
+                source: "torrent",
+                magnet: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+                fileIndex: 0,
+                filename: "Demo.Show.S01E02.mkv"
+              }]
+            };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+
+    let registry = PluginRegistry::load(root.clone());
+    let page = registry
+        .releases_for_item("meta.demo", "show-1", MediaType::Series, Some("ep-2".into()))
+        .await
+        .unwrap();
+    assert_eq!(page.releases.len(), 1);
+    assert_eq!(page.releases[0].plugin_id, "release.demo");
+    assert_eq!(page.releases[0].title, "tt-demo S1E2A2");
+    assert_eq!(page.releases[0].filename.as_deref(), Some("Demo.Show.S01E02.mkv"));
+    assert_eq!(page.releases[0].file_index, Some(0));
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn write_playback_plugin(root: &Path) {
+    let dir = root.join("session");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("manifest.json"),
+        r#"{
+          "apiVersion": 2,
+          "id": "session.demo",
+          "name": "Demo playback plugin",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["playback"],
+          "permissions": ["playbackRead", "playbackControl", "playbackPolicy", "storage", "uiPlayer", "realtime"]
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("index.js"),
+        r#"
+        export default class SessionPlugin {
+          constructor() {
+            this.stateCount = 0;
+          }
+
+          async onPlaybackState(ctx, state) {
+            this.stateCount += 1;
+            const stored = (await ctx.storage.get("count")) ?? 0;
+            const count = stored + 1;
+            await ctx.storage.set("count", count);
+            const realtime = `${ctx.realtime.connected()}/${ctx.realtime.poll().length}`;
+            ctx.ui.setSlot("player.overlay", {
+              text: `state ${this.stateCount}/${count} ${realtime}`,
+              tone: "info"
+            });
+            const commands = [];
+            if (state.position > 100) {
+              commands.push({ command: "seek", position: 50 });
+            }
+            return { commands };
+          }
+
+          async onSeekRequest(ctx, request) {
+            if (request.to > 1000) {
+              return { allow: false, reason: "too far" };
+            }
+            if (request.to < 0) {
+              return { allow: true, position: 0 };
+            }
+            return { allow: true };
+          }
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dispatches_playback_hooks_through_a_persistent_worker() {
+    use twatch_core::domain::playback::{PlaybackCommand, PlaybackSeekRequest, PlaybackSnapshot};
+
+    let root = scratch_dir("playback-hooks");
+    write_playback_plugin(&root);
+    let registry = PluginRegistry::load(root.clone());
+
+    let mut snapshot = PlaybackSnapshot::inactive("client-1", "download:1");
+    snapshot.active = true;
+    snapshot.position = 150.0;
+    snapshot.duration = 600.0;
+    let result = registry.dispatch_playback_state(&snapshot).await;
+    assert_eq!(result.commands.len(), 1);
+    assert!(matches!(
+        result.commands[0],
+        PlaybackCommand::Seek { position } if (position - 50.0).abs() < f64::EPSILON
+    ));
+
+    snapshot.position = 20.0;
+    let second = registry.dispatch_playback_state(&snapshot).await;
+    assert!(second.commands.is_empty());
+    let slots = registry.ui_slots();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].plugin_id, "session.demo");
+    assert_eq!(slots[0].slot, "player.overlay");
+    assert_eq!(slots[0].value["text"], "state 2/2 false/0");
+
+    // Reloading clears workers and UI slots, while persisted plugin storage
+    // survives the worker restart.
+    registry.reload();
+    let third = registry.dispatch_playback_state(&snapshot).await;
+    assert!(third.commands.is_empty());
+    let slots = registry.ui_slots();
+    assert_eq!(slots[0].value["text"], "state 1/3 false/0");
+
+    let denied = registry
+        .check_seek(&PlaybackSeekRequest {
+            client_id: "client-1".into(),
+            session_id: "download:1".into(),
+            from: 0.0,
+            to: 5000.0,
+            source: "user".into(),
+        })
+        .await;
+    assert!(!denied.allow);
+    assert_eq!(denied.reason.as_deref(), Some("too far"));
+
+    let clamped = registry
+        .check_seek(&PlaybackSeekRequest {
+            client_id: "client-1".into(),
+            session_id: "download:1".into(),
+            from: 0.0,
+            to: -20.0,
+            source: "user".into(),
+        })
+        .await;
+    assert!(clamped.allow);
+    assert_eq!(clamped.position, Some(0.0));
+
+    let allowed = registry
+        .check_seek(&PlaybackSeekRequest {
+            client_id: "client-1".into(),
+            session_id: "download:1".into(),
+            from: 0.0,
+            to: 50.0,
+            source: "user".into(),
+        })
+        .await;
+    assert!(allowed.allow);
+    assert_eq!(allowed.position, None);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn playback_plugin_realtime_connects_sends_and_polls() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use twatch_core::domain::playback::{PlaybackCommand, PlaybackSnapshot};
+
+    let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = std_listener.local_addr().unwrap();
+    std_listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(std_listener).unwrap();
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(ws) = tokio_tungstenite::accept_async(stream).await else {
+                return;
+            };
+            let (mut write, mut read) = ws.split();
+            while let Some(Ok(Message::Text(text))) = read.next().await {
+                let reply = format!("echo:{text}");
+                if write.send(Message::Text(reply.into())).await.is_err() {
+                    break;
+                }
+            }
+        });
+    });
+
+    let root = scratch_dir("playback-realtime");
+    let dir = root.join("session");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("manifest.json"),
+        r#"{
+          "apiVersion": 2,
+          "id": "session.realtime",
+          "name": "Realtime test plugin",
+          "version": "1.0.0",
+          "main": "index.js",
+          "types": ["movie"],
+          "resources": ["playback"],
+          "permissions": ["playbackRead", "playbackControl", "realtime"]
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("index.js"),
+        format!(
+            r#"
+            const URL = "ws://{addr}/";
+            export default class RealtimePlugin {{
+              constructor() {{
+                this.connected = false;
+              }}
+
+              async onPlaybackState(ctx, state) {{
+                if (!this.connected) {{
+                  ctx.realtime.connect(URL);
+                  this.connected = true;
+                }}
+                const inbox = ctx.realtime.poll();
+                if (inbox.length > 0) {{
+                  return {{ commands: [{{ command: "seek", position: 7 }}] }};
+                }}
+                if (ctx.realtime.connected()) {{
+                  ctx.realtime.send({{ hello: "world" }});
+                }}
+                return {{ commands: [] }};
+              }}
+            }}
+            "#
+        ),
+    )
+    .unwrap();
+
+    let registry = PluginRegistry::load(root.clone());
+    let mut snapshot = PlaybackSnapshot::inactive("client-1", "download:1");
+    snapshot.active = true;
+    let mut synced = false;
+    for _ in 0..40 {
+        let result = registry.dispatch_playback_state(&snapshot).await;
+        if matches!(
+            result.commands.as_slice(),
+            [PlaybackCommand::Seek { position }] if (*position - 7.0).abs() < f64::EPSILON
+        ) {
+            synced = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+    }
+    assert!(synced, "expected the realtime echo to be polled by the plugin");
+    drop(registry);
+    let _ = server.join();
+    fs::remove_dir_all(root).unwrap();
+}

@@ -1,4 +1,6 @@
 import type { DownloadSnapshot } from './generated/DownloadSnapshot'
+import type { PlaybackCommand } from './generated/PlaybackCommand'
+import type { PluginUiSlot } from './generated/PluginUiSlot'
 import type { SessionSnapshot } from './generated/SessionSnapshot'
 import type { ToastLevel } from './generated/ToastLevel'
 
@@ -24,14 +26,20 @@ export type { MediaDescriptor } from './generated/MediaDescriptor'
 export type { MediaId } from './generated/MediaId'
 export type { MediaKind } from './generated/MediaKind'
 export type { MediaType } from './generated/MediaType'
+export type { PlaybackCommand } from './generated/PlaybackCommand'
+export type { PlaybackMedia } from './generated/PlaybackMedia'
 export type { PlaybackMode } from './generated/PlaybackMode'
 export type { PlaybackProgress } from './generated/PlaybackProgress'
+export type { PlaybackQueueItem } from './generated/PlaybackQueueItem'
+export type { PlaybackRange } from './generated/PlaybackRange'
+export type { PlaybackSnapshot } from './generated/PlaybackSnapshot'
 export type { PluginPermission } from './generated/PluginPermission'
 export type { PluginResource } from './generated/PluginResource'
 export type { PluginSetting } from './generated/PluginSetting'
 export type { PluginSettingOption } from './generated/PluginSettingOption'
 export type { PluginSettingsView } from './generated/PluginSettingsView'
 export type { PluginSummary } from './generated/PluginSummary'
+export type { PluginUiSlot } from './generated/PluginUiSlot'
 export type { QueueFile } from './generated/QueueFile'
 export type { RepositoryFailure } from './generated/RepositoryFailure'
 export type { RepositoryInstallResult } from './generated/RepositoryInstallResult'
@@ -72,4 +80,18 @@ export type WsFrame =
   | { type: 'session'; revision: number; session: SessionSnapshot | null }
   | { type: 'downloads'; revision: number; downloads: DownloadSnapshot[] }
   | { type: 'toast'; revision: number; level: ToastLevel; message: string }
+  | {
+      type: 'playbackCommands'
+      clientId: string
+      sessionId: string
+      commands: PlaybackCommand[]
+    }
+  | {
+      type: 'playbackSeekDecision'
+      requestId: string
+      allow: boolean
+      position: number | null
+      reason: string | null
+    }
+  | { type: 'pluginUi'; revision: number; slots: PluginUiSlot[] }
   | { type: 'resync'; revision: number }

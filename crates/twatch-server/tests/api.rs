@@ -289,6 +289,22 @@ async fn covers_are_resolved_through_installed_plugins() {
 }
 
 #[tokio::test]
+async fn playback_and_plugin_ui_endpoints_start_empty() {
+    let app = app();
+    let response = app.clone().oneshot(request("/api/playback", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json, serde_json::json!([]));
+
+    let response = app.oneshot(request("/api/plugins/ui", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json, serde_json::json!([]));
+}
+
+#[tokio::test]
 async fn playback_progress_accepts_a_put() {
     let request = Request::builder()
         .uri("/api/history/progress")

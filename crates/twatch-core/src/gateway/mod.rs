@@ -39,6 +39,7 @@ mod library;
 mod lifecycle;
 mod media;
 mod persistence;
+mod playback;
 mod search;
 mod session;
 mod tick;
@@ -410,6 +411,7 @@ pub struct Gateway {
     search_config: RwLock<SearchConfig>,
     session: RwLock<Option<SessionState>>,
     downloads: Arc<RwLock<Vec<DownloadEntry>>>,
+    playback: RwLock<std::collections::BTreeMap<String, crate::domain::playback::PlaybackSnapshot>>,
     library: RwLock<Option<Vec<LibraryFile>>>,
     next_download_id: AtomicU64,
     revision: AtomicU64,
@@ -440,6 +442,7 @@ impl Gateway {
             search_config: RwLock::new(search_config),
             session: RwLock::new(None),
             downloads: Arc::new(RwLock::new(Vec::new())),
+            playback: RwLock::new(std::collections::BTreeMap::new()),
             library: RwLock::new(None),
             next_download_id: AtomicU64::new(1),
             revision: AtomicU64::new(1),

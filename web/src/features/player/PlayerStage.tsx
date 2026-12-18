@@ -13,6 +13,7 @@ import { VideoSurface } from '@/components/media/VideoSurface'
 
 import type { PlaybackTrack } from './playbackTrack'
 import { PlayerControls } from './PlayerControls'
+import { PluginOverlay } from './PluginOverlay'
 import type { useMediaPlayer } from './useMediaPlayer'
 import type { useSubtitleTracks } from './useSubtitleTracks'
 
@@ -359,6 +360,8 @@ export function PlayerStage({
           </div>
         </div>
       )}
+
+      <PluginOverlay compact={compact} />
 
       {showOverlay && kind !== 'image' && streamUrl && !state.error && (
         <>

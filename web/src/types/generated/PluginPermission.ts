@@ -3,4 +3,4 @@
 /**
  * Access a plugin may request from the host.
  */
-export type PluginPermission = "network" | "libraryRead";
+export type PluginPermission = "network" | "libraryRead" | "playbackRead" | "playbackControl" | "playbackPolicy" | "storage" | "realtime" | "uiPlayer" | "uiCatalog";

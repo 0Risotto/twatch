@@ -296,6 +296,19 @@ pub struct CatalogItemResponse {
     pub item: Option<CatalogItem>,
 }
 
+/// Normalized episode coordinates passed alongside opaque provider references.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogEpisodeContext {
+    #[serde(default)]
+    pub season: Option<u16>,
+    #[serde(default)]
+    pub episode: Option<u16>,
+    #[serde(default)]
+    pub absolute_number: Option<u16>,
+}
+
 /// Request for releases attached to a catalog item or episode.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -306,6 +319,12 @@ pub struct CatalogReleaseRequest {
     pub media_type: MediaType,
     #[serde(default)]
     pub episode_id: Option<String>,
+    /// Opaque identifier schemes published by the metadata provider.
+    #[serde(default)]
+    pub identifiers: BTreeMap<String, String>,
+    /// Normalized episode identity when a specific episode was selected.
+    #[serde(default)]
+    pub episode: Option<CatalogEpisodeContext>,
 }
 
 /// A plugin that failed during an aggregate request.

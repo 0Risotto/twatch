@@ -3,11 +3,12 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import type { ReactNode } from 'react'
 
-import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
+import type { DownloadSnapshot, LibraryEntry, PlaybackSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { useCover } from '@/lib/covers'
 import { mediaKind } from '@/lib/fileIcons'
+import { onLiveFrame, sendLiveMessage } from '@/lib/liveSocket'
 import { useHlsDuration } from '@/lib/useHlsDuration'
 
 import { useAppStore } from '@/store/app'
@@ -26,6 +27,34 @@ import { useThumbnails } from './useThumbnails'
 
 const ACTIVE_DOWNLOAD_KEY = 'twatch.active-download'
 const AUTO_FULLSCREEN_KEY = 'twatch.player-auto-fullscreen'
+const CLIENT_ID_KEY = 'twatch.client-id'
+
+interface SeekDecision {
+  allow: boolean
+  position: number | null
+  reason: string | null
+}
+
+function readClientId(): string {
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_KEY)
+    if (existing) return existing
+    const next =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    window.localStorage.setItem(CLIENT_ID_KEY, next)
+    return next
+  } catch {
+    return 'local-client'
+  }
+}
+
+function makeRequestId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
 
 function readAutoFullscreen(): boolean {
   try {
@@ -77,6 +106,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const location = useLocation()
   const navigate = useNavigate()
 
+  const [clientId] = useState(readClientId)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeLibrary, setActiveLibrary] = useState<LibraryEntry | null>(null)
   const [fallback, setFallback] = useState<DownloadSnapshot | null>(null)
@@ -329,6 +359,63 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     duration: hlsDuration,
     onEnded: handleEnded,
   })
+  const rawPlayerRef = useRef(player)
+  rawPlayerRef.current = player
+  const pendingSeeks = useRef(new Map<string, (decision: SeekDecision) => void>())
+
+  const requestSeek = useCallback(
+    (target: number) => {
+      if (!track) return
+      const current = mediaRef.current?.currentTime ?? rawPlayerRef.current.state.currentTime
+      const requestId = makeRequestId()
+      let settled = false
+      const fallback = window.setTimeout(() => {
+        if (!pendingSeeks.current.delete(requestId) || settled) return
+        settled = true
+        rawPlayerRef.current.seek(target)
+      }, 800)
+      pendingSeeks.current.set(requestId, decision => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(fallback)
+        if (decision.allow) {
+          rawPlayerRef.current.seek(decision.position ?? target)
+        } else {
+          addToast('warning', decision.reason ?? 'Seek blocked')
+        }
+      })
+      const sent = sendLiveMessage({
+        type: 'playback.seekRequest',
+        requestId,
+        clientId,
+        sessionId: track.key,
+        from: current,
+        to: target,
+        source: 'user',
+      })
+      if (!sent) {
+        window.clearTimeout(fallback)
+        pendingSeeks.current.delete(requestId)
+        if (!settled) {
+          settled = true
+          rawPlayerRef.current.seek(target)
+        }
+      }
+    },
+    [addToast, clientId, mediaRef, track],
+  )
+
+  const policyPlayer = useMemo<ReturnType<typeof useMediaPlayer>>(
+    () => ({
+      ...player,
+      seek: (time: number) => requestSeek(time),
+      skip: (delta: number) => {
+        const current = mediaRef.current?.currentTime ?? rawPlayerRef.current.state.currentTime
+        requestSeek(current + delta)
+      },
+    }),
+    [mediaRef, player, requestSeek],
+  )
   const subtitles = useSubtitleTracks(
     playbackTrack,
     mediaRef,
@@ -352,12 +439,47 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     subtitles.selectTrack(index >= 0 && index + 1 < tracks.length ? tracks[index + 1].name : null)
   }, [subtitles])
 
+  useEffect(
+    () =>
+      onLiveFrame(frame => {
+        if (frame.type === 'playbackCommands' && frame.clientId === clientId) {
+          for (const command of frame.commands) {
+            switch (command.command) {
+              case 'seek':
+                rawPlayerRef.current.seek(command.position)
+                break
+              case 'play':
+                rawPlayerRef.current.play()
+                break
+              case 'pause':
+                rawPlayerRef.current.pause()
+                break
+              case 'setRate':
+                rawPlayerRef.current.setRate(command.rate)
+                break
+            }
+          }
+        } else if (frame.type === 'playbackSeekDecision') {
+          const resolve = pendingSeeks.current.get(frame.requestId)
+          if (resolve) {
+            pendingSeeks.current.delete(frame.requestId)
+            resolve({
+              allow: frame.allow,
+              position: frame.position,
+              reason: frame.reason,
+            })
+          }
+        }
+      }),
+    [clientId],
+  )
+
   usePlayerShortcuts({
     enabled: mode === 'full' && Boolean(track && streamUrl && (video || audio)),
-    toggle: player.toggle,
-    seek: player.seek,
-    skip: player.skip,
-    setVolume: player.setVolume,
+    toggle: policyPlayer.toggle,
+    seek: policyPlayer.seek,
+    skip: policyPlayer.skip,
+    setVolume: policyPlayer.setVolume,
     volume: () => mediaRef.current?.volume ?? 1,
     toggleMute: player.toggleMute,
     toggleFullscreen: () => player.toggleFullscreen(containerRef.current),
@@ -393,6 +515,75 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const dockActive = Boolean(track && streamUrl && (audio || inlineVideo || transcodePath))
 
+  const liveSnapshot = useMemo<PlaybackSnapshot>(() => {
+    const state = player.state
+    return {
+      clientId,
+      sessionId: track?.key ?? 'idle',
+      active: dockActive,
+      media: track
+        ? {
+            id: track.key,
+            source: track.source,
+            title: track.title,
+            filename: track.media.filename,
+            kind: track.media.kind,
+            torrentName: track.torrentName,
+            fileIndex: track.fileIndex,
+            queue: track.queue.map(file => ({
+              index: file.index,
+              name: file.name,
+              size: file.size,
+            })),
+          }
+        : null,
+      position: state.currentTime,
+      duration: state.duration,
+      paused: state.paused,
+      buffering: state.waiting,
+      rate: state.rate,
+      volume: state.volume,
+      muted: state.muted,
+      buffered: state.buffered.map(range => ({ start: range.start, end: range.end })),
+      downloadedBytes: download ? download.downloaded : null,
+      totalBytes: download ? download.totalSize : null,
+      downloadProgress: download ? download.progress : null,
+      downloadSpeed: download ? download.speed : null,
+      peers: download ? download.peers : null,
+      subtitleTrack: subtitles.selected,
+      updatedAtMs: 0,
+    }
+  }, [clientId, dockActive, download, player.state, subtitles.selected, track])
+  const liveSnapshotRef = useRef(liveSnapshot)
+  liveSnapshotRef.current = liveSnapshot
+
+  useEffect(() => {
+    let wasActive = false
+    const send = (force = false) => {
+      const snapshot = liveSnapshotRef.current
+      if (!force && !snapshot.active && !wasActive) return
+      wasActive = snapshot.active
+      sendLiveMessage({
+        type: 'playback.state',
+        state: { ...snapshot, updatedAtMs: Date.now() },
+      })
+    }
+    send(true)
+    const timer = window.setInterval(() => send(), 250)
+    return () => {
+      window.clearInterval(timer)
+      sendLiveMessage({
+        type: 'playback.state',
+        state: {
+          ...liveSnapshotRef.current,
+          active: false,
+          paused: true,
+          updatedAtMs: Date.now(),
+        },
+      })
+    }
+  }, [clientId])
+
   useEffect(() => {
     if (location.pathname !== '/player') {
       autoFullscreenTried.current = false
@@ -418,7 +609,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     () => ({
       track: playbackTrack,
       cover,
-      player,
+      player: policyPlayer,
       subtitles,
       mediaRef,
       containerRef,
@@ -466,7 +657,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       streamUrl,
       playNext,
       playPrev,
-      player,
+      policyPlayer,
       prefetchThumbnail,
       registerSlot,
       restoredPause,

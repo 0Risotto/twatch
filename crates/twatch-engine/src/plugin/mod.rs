@@ -5,26 +5,30 @@ mod runtime;
 
 pub use repository::RepositoryClient;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Context, Result};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use twatch_core::domain::catalog::{
-    CATALOG_PAGE_LIMIT, CatalogFailure, CatalogItem, CatalogItemPage, CatalogItemRequest,
-    CatalogItemResponse, CatalogRelease, CatalogReleasePage, CatalogReleaseRequest, CatalogRow,
-    CatalogRowRequest, CatalogSearchRequest, CatalogSearchResponse, Cover, CoverQuery, MediaType,
-    ReleaseSource,
+    CATALOG_PAGE_LIMIT, CatalogEpisodeContext, CatalogFailure, CatalogItem, CatalogItemPage,
+    CatalogItemRequest, CatalogItemResponse, CatalogRelease, CatalogReleasePage,
+    CatalogReleaseRequest, CatalogRow, CatalogRowRequest, CatalogSearchRequest,
+    CatalogSearchResponse, Cover, CoverQuery, MediaType, ReleaseSource,
+};
+use twatch_core::domain::playback::{
+    PlaybackEventResult, PlaybackPolicyDecision, PlaybackSeekRequest, PlaybackSnapshot,
 };
 use twatch_core::domain::plugin::{
-    PluginManifest, PluginResource, PluginSettingsView, PluginSummary,
+    PluginManifest, PluginPermission, PluginResource, PluginSettingsView, PluginSummary,
+    PluginUiSlot,
 };
 
-use runtime::{PluginMethod, request_json};
+use runtime::{HostContext, PluginMethod, SessionWorker, UiSlots, request_json};
 
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const PLUGIN_CONCURRENCY: usize = 4;
@@ -43,21 +47,52 @@ struct LoadedPlugin {
 /// Discovery and aggregate execution for local plugins.
 pub struct PluginRegistry {
     root: PathBuf,
+    data_root: PathBuf,
     plugins: RwLock<Vec<LoadedPlugin>>,
+    workers: Mutex<HashMap<String, Arc<SessionWorker>>>,
+    ui_slots: UiSlots,
 }
 
 impl PluginRegistry {
     /// Load plugins from `<root>/<plugin-id>/manifest.json`.
     #[must_use]
     pub fn load(root: PathBuf) -> Self {
-        let registry = Self { root, plugins: RwLock::new(Vec::new()) };
+        let data_root = root.join(".data");
+        let registry = Self {
+            root,
+            data_root,
+            plugins: RwLock::new(Vec::new()),
+            workers: Mutex::new(HashMap::new()),
+            ui_slots: Arc::new(RwLock::new(BTreeMap::new())),
+        };
         registry.reload();
         registry
+    }
+
+    fn invalidate_workers(&self) {
+        self.workers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    fn clear_plugin_ui(&self, plugin_id: &str) {
+        self.ui_slots.write().unwrap_or_else(|e| e.into_inner()).remove(plugin_id);
+    }
+
+    fn host_context(&self, plugin: &LoadedPlugin) -> HostContext {
+        HostContext {
+            plugin_dir: plugin.dir.clone(),
+            manifest: plugin.manifest.clone(),
+            settings: plugin.settings.clone(),
+            data_path: self.data_root.join(format!("{}.json", plugin.manifest.id)),
+            ui_slots: Arc::clone(&self.ui_slots),
+            realtime: runtime::RealtimeHandle::new(),
+        }
     }
 
     /// Re-scan the plugin directory.  Invalid manifests are skipped and
     /// logged; they must never break discovery of valid plugins.
     pub fn reload(&self) {
+        self.invalidate_workers();
+        self.ui_slots.write().unwrap_or_else(|e| e.into_inner()).clear();
         let mut loaded = Vec::new();
         let root = &self.root;
         if let Err(error) = fs::create_dir_all(root) {
@@ -76,7 +111,7 @@ impl PluginRegistry {
         for entry in entries.flatten() {
             let path = entry.path();
             let Ok(file_type) = entry.file_type() else { continue };
-            if !file_type.is_dir() {
+            if !file_type.is_dir() || entry.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
             match load_one(&path) {
@@ -114,6 +149,10 @@ impl PluginRegistry {
             .collect();
         let settings = read_state(&self.state_path()).settings;
         drop(plugins);
+        self.invalidate_workers();
+        if !enabled {
+            self.clear_plugin_ui(plugin_id);
+        }
         write_state(&self.state_path(), &disabled, &settings)?;
         Ok(Some(summary))
     }
@@ -134,6 +173,9 @@ impl PluginRegistry {
         disabled.sort();
         let mut settings = state.settings;
         settings.remove(plugin_id);
+        self.invalidate_workers();
+        self.clear_plugin_ui(plugin_id);
+        let _ = fs::remove_file(self.data_root.join(format!("{plugin_id}.json")));
         write_state(&self.state_path(), &disabled, &settings)?;
         self.reload();
         Ok(true)
@@ -191,19 +233,11 @@ impl PluginRegistry {
         let results: Vec<(String, Result<CatalogItemPage>)> =
             stream::iter(plugins.into_iter().map(|plugin| {
                 let request_json = request_json.clone();
+                let host = self.host_context(&plugin);
                 async move {
                     let plugin_id = plugin.manifest.id.clone();
-                    let dir = plugin.dir.clone();
-                    let manifest = plugin.manifest.clone();
-                    let settings = plugin.settings.clone();
                     let result = tokio::task::spawn_blocking(move || {
-                        let value = runtime::call(
-                            &dir,
-                            &manifest,
-                            PluginMethod::Search,
-                            &request_json,
-                            &settings,
-                        )?;
+                        let value = runtime::call(&host, PluginMethod::Search, &request_json)?;
                         runtime::parse_page(&value)
                     })
                     .await
@@ -240,12 +274,9 @@ impl PluginRegistry {
         };
         let request_json = request_json(&request)?;
         let plugin_id = plugin.manifest.id.clone();
-        let dir = plugin.dir.clone();
-        let manifest = plugin.manifest.clone();
-        let settings = plugin.settings.clone();
+        let host = self.host_context(&plugin);
         let mut page = tokio::task::spawn_blocking(move || {
-            let value =
-                runtime::call(&dir, &manifest, PluginMethod::Catalog, &request_json, &settings)?;
+            let value = runtime::call(&host, PluginMethod::Catalog, &request_json)?;
             runtime::parse_page(&value)
         })
         .await
@@ -266,12 +297,9 @@ impl PluginRegistry {
         let plugin = self.find(plugin_id)?;
         let request = CatalogItemRequest { id: id.to_owned(), media_type };
         let request_json = request_json(&request)?;
-        let dir = plugin.dir.clone();
-        let manifest = plugin.manifest.clone();
-        let settings = plugin.settings.clone();
+        let host = self.host_context(&plugin);
         let response: CatalogItemResponse = tokio::task::spawn_blocking(move || {
-            let value =
-                runtime::call(&dir, &manifest, PluginMethod::Meta, &request_json, &settings)?;
+            let value = runtime::call(&host, PluginMethod::Meta, &request_json)?;
             runtime::parse_item(&value)
         })
         .await
@@ -282,7 +310,7 @@ impl PluginRegistry {
         }))
     }
 
-    /// Fetch releases for an item or a specific episode.
+    /// Fetch releases directly from one plugin (legacy/single-provider path).
     pub async fn releases(
         &self,
         plugin_id: &str,
@@ -291,28 +319,118 @@ impl PluginRegistry {
         episode_id: Option<String>,
     ) -> Result<CatalogReleasePage> {
         let plugin = self.find(plugin_id)?;
-        let request = CatalogReleaseRequest { id: id.to_owned(), media_type, episode_id };
+        let request = CatalogReleaseRequest {
+            id: id.to_owned(),
+            media_type,
+            episode_id,
+            identifiers: BTreeMap::new(),
+            episode: None,
+        };
         let request_json = request_json(&request)?;
-        let dir = plugin.dir.clone();
-        let manifest = plugin.manifest.clone();
-        let call_manifest = manifest.clone();
-        let settings = plugin.settings.clone();
+        self.releases_for_plugin(&plugin, &request_json).await
+    }
+
+    /// Resolve releases for an item across the owning plugin (when it bundles
+    /// releases) and any standalone release providers. Metadata flows through
+    /// generic identifiers and normalized episode coordinates only; the host
+    /// never interprets provider-specific schemes.
+    pub async fn releases_for_item(
+        &self,
+        plugin_id: &str,
+        id: &str,
+        media_type: MediaType,
+        episode_id: Option<String>,
+    ) -> Result<CatalogReleasePage> {
+        let owner = self.find(plugin_id)?;
+        let item = if owner.manifest.resources.contains(&PluginResource::Meta) {
+            match self.meta(plugin_id, id, media_type).await {
+                Ok(item) => item,
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin_id,
+                        "metadata lookup before release resolution failed: {error:#}"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let identifiers = item.as_ref().map(|item| item.external_ids.clone()).unwrap_or_default();
+        let episode = item.as_ref().and_then(|item| {
+            let selected = episode_id.as_deref()?;
+            item.episodes.iter().find(|episode| episode.id == selected).map(|episode| {
+                CatalogEpisodeContext {
+                    season: episode.season,
+                    episode: episode.episode,
+                    absolute_number: episode.absolute_number,
+                }
+            })
+        });
+        let request = CatalogReleaseRequest {
+            id: id.to_owned(),
+            media_type,
+            episode_id,
+            identifiers,
+            episode,
+        };
+        let request_json = request_json(&request)?;
+        let mut releases = Vec::new();
+        let mut first_error = None;
+
+        let owner_has_releases = owner.manifest.resources.contains(&PluginResource::Releases);
+        if owner_has_releases {
+            match self.releases_for_plugin(&owner, &request_json).await {
+                Ok(page) => releases.extend(page.releases),
+                Err(error) => {
+                    tracing::warn!(plugin = %plugin_id, "plugin releases failed: {error:#}");
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+
+        for plugin in self.release_providers(&[media_type]) {
+            if plugin.manifest.id == plugin_id {
+                continue;
+            }
+            match self.releases_for_plugin(&plugin, &request_json).await {
+                Ok(page) => releases.extend(page.releases),
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin.manifest.id,
+                        "release provider failed: {error:#}"
+                    );
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+
+        if releases.is_empty()
+            && let Some(error) = first_error
+        {
+            return Err(error);
+        }
+        Ok(CatalogReleasePage { releases })
+    }
+
+    async fn releases_for_plugin(
+        &self,
+        plugin: &LoadedPlugin,
+        request: &str,
+    ) -> Result<CatalogReleasePage> {
+        let plugin_id = plugin.manifest.id.clone();
+        let host = self.host_context(plugin);
+        let request = request.to_owned();
         let page: CatalogReleasePage = tokio::task::spawn_blocking(move || {
-            let value = runtime::call(
-                &dir,
-                &call_manifest,
-                PluginMethod::Releases,
-                &request_json,
-                &settings,
-            )?;
+            let value = runtime::call(&host, PluginMethod::Releases, &request)?;
             runtime::parse_releases(&value)
         })
         .await
         .context("plugin task cancelled")??;
         let mut releases = Vec::with_capacity(page.releases.len());
         for mut release in page.releases {
-            validate_release(&manifest, &release)?;
-            release.plugin_id = plugin_id.to_owned();
+            validate_release(&plugin.manifest, &release)?;
+            release.plugin_id = plugin_id.clone();
             releases.push(release);
         }
         Ok(CatalogReleasePage { releases })
@@ -333,13 +451,10 @@ impl PluginRegistry {
 
         for plugin in self.plugins_for(PluginResource::Covers, &[]) {
             let plugin_id = plugin.manifest.id.clone();
-            let dir = plugin.dir.clone();
-            let manifest = plugin.manifest.clone();
-            let settings = plugin.settings.clone();
+            let host = self.host_context(&plugin);
             let request_json = request_json.clone();
             let result = tokio::task::spawn_blocking(move || {
-                let value =
-                    runtime::call(&dir, &manifest, PluginMethod::Cover, &request_json, &settings)?;
+                let value = runtime::call(&host, PluginMethod::Cover, &request_json)?;
                 runtime::parse_cover(&value)
             })
             .await
@@ -382,6 +497,157 @@ impl PluginRegistry {
             }
         }
         None
+    }
+
+    fn worker_for(&self, plugin: &LoadedPlugin) -> Arc<SessionWorker> {
+        let mut workers = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(worker) = workers.get(&plugin.manifest.id) {
+            return Arc::clone(worker);
+        }
+        let worker = Arc::new(SessionWorker::spawn(self.host_context(plugin)));
+        workers.insert(plugin.manifest.id.clone(), Arc::clone(&worker));
+        worker
+    }
+
+    fn playback_plugins(&self, permission: PluginPermission) -> Vec<LoadedPlugin> {
+        self.plugins
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|plugin| plugin.enabled)
+            .filter(|plugin| plugin.manifest.resources.contains(&PluginResource::Playback))
+            .filter(|plugin| plugin.manifest.permissions.contains(&permission))
+            .cloned()
+            .collect()
+    }
+
+    /// Dispatch a live playback snapshot to session plugins and collect any
+    /// playback commands they return. Plugins without `playbackControl` may
+    /// observe state but cannot control the player.
+    pub async fn dispatch_playback_state(
+        &self,
+        snapshot: &PlaybackSnapshot,
+    ) -> PlaybackEventResult {
+        let plugins = self.playback_plugins(PluginPermission::PlaybackRead);
+        if plugins.is_empty() {
+            return PlaybackEventResult::default();
+        }
+        let Ok(request) = serde_json::to_string(snapshot) else {
+            return PlaybackEventResult::default();
+        };
+        let mut commands = Vec::new();
+        for plugin in plugins {
+            let worker = self.worker_for(&plugin);
+            let request = request.clone();
+            let result =
+                tokio::task::spawn_blocking(move || worker.call("onPlaybackState", request)).await;
+            let value = match result {
+                Ok(Ok(value)) => value,
+                Ok(Err(error)) => {
+                    tracing::warn!(plugin = %plugin.manifest.id, "playback hook failed: {error:#}");
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin.manifest.id,
+                        "playback hook task cancelled: {error:#}"
+                    );
+                    continue;
+                }
+            };
+            let event: PlaybackEventResult = match serde_json::from_str(&value) {
+                Ok(event) => event,
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin.manifest.id,
+                        "playback hook returned an invalid response: {error:#}"
+                    );
+                    continue;
+                }
+            };
+            if event.commands.is_empty() {
+                continue;
+            }
+            if plugin.manifest.permissions.contains(&PluginPermission::PlaybackControl) {
+                commands.extend(event.commands);
+            } else {
+                tracing::warn!(
+                    plugin = %plugin.manifest.id,
+                    "ignoring playback commands from a plugin without playbackControl"
+                );
+            }
+        }
+        PlaybackEventResult { commands }
+    }
+
+    /// Run every enabled playback policy hook. A deny stops the pipeline; an
+    /// explicit position acts as a clamp/adjustment for an allowed seek.
+    pub async fn check_seek(&self, request: &PlaybackSeekRequest) -> PlaybackPolicyDecision {
+        let plugins = self.playback_plugins(PluginPermission::PlaybackPolicy);
+        if plugins.is_empty() {
+            return PlaybackPolicyDecision::default();
+        }
+        let Ok(request_json) = serde_json::to_string(&request.plugin_request()) else {
+            return PlaybackPolicyDecision::default();
+        };
+        let mut decision = PlaybackPolicyDecision::default();
+        for plugin in plugins {
+            let worker = self.worker_for(&plugin);
+            let request_json = request_json.clone();
+            let result =
+                tokio::task::spawn_blocking(move || worker.call("onSeekRequest", request_json))
+                    .await;
+            let value = match result {
+                Ok(Ok(value)) => value,
+                Ok(Err(error)) => {
+                    tracing::warn!(plugin = %plugin.manifest.id, "seek policy failed: {error:#}");
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin.manifest.id,
+                        "seek policy task cancelled: {error:#}"
+                    );
+                    continue;
+                }
+            };
+            let policy: PlaybackPolicyDecision = match serde_json::from_str(&value) {
+                Ok(policy) => policy,
+                Err(error) => {
+                    tracing::warn!(
+                        plugin = %plugin.manifest.id,
+                        "seek policy returned an invalid response: {error:#}"
+                    );
+                    continue;
+                }
+            };
+            if !policy.allow {
+                return PlaybackPolicyDecision {
+                    allow: false,
+                    position: policy.position,
+                    reason: policy.reason,
+                };
+            }
+            if let Some(position) = policy.position {
+                decision.position = Some(position);
+            }
+        }
+        decision
+    }
+
+    #[must_use]
+    pub fn ui_slots(&self) -> Vec<PluginUiSlot> {
+        let slots = self.ui_slots.read().unwrap_or_else(|e| e.into_inner());
+        slots
+            .iter()
+            .flat_map(|(plugin_id, plugin_slots)| {
+                plugin_slots.iter().map(move |(slot, value)| PluginUiSlot {
+                    plugin_id: plugin_id.clone(),
+                    slot: slot.clone(),
+                    value: value.clone(),
+                })
+            })
+            .collect()
     }
 
     #[must_use]
@@ -439,6 +705,8 @@ impl PluginRegistry {
         let mut settings = read_state(&self.state_path()).settings;
         settings.insert(plugin_id.to_owned(), effective);
         drop(plugins);
+        self.invalidate_workers();
+        self.clear_plugin_ui(plugin_id);
         write_state(&self.state_path(), &disabled, &settings)?;
         Ok(Some(summary))
     }
@@ -465,6 +733,29 @@ impl PluginRegistry {
             .iter()
             .filter(|plugin| plugin.enabled)
             .filter(|plugin| plugin.manifest.resources.contains(&resource))
+            .filter(|plugin| {
+                types.is_empty()
+                    || types.iter().any(|media_type| plugin.manifest.types.contains(media_type))
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn release_providers(&self, types: &[MediaType]) -> Vec<LoadedPlugin> {
+        self.plugins
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|plugin| plugin.enabled)
+            .filter(|plugin| {
+                plugin.manifest.resources.contains(&PluginResource::Releases)
+                    && !plugin.manifest.resources.iter().any(|resource| {
+                        matches!(
+                            resource,
+                            PluginResource::Search | PluginResource::Catalog | PluginResource::Meta
+                        )
+                    })
+            })
             .filter(|plugin| {
                 types.is_empty()
                     || types.iter().any(|media_type| plugin.manifest.types.contains(media_type))

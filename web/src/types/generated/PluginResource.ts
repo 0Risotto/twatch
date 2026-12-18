@@ -3,4 +3,4 @@
 /**
  * A capability implemented by a plugin.
  */
-export type PluginResource = "search" | "catalog" | "meta" | "releases" | "covers";
+export type PluginResource = "search" | "catalog" | "meta" | "releases" | "covers" | "playback";

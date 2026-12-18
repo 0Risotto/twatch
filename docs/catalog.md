@@ -41,11 +41,27 @@ Plugins are composed through generic resources:
 - **metadata**: `search`, `catalog`, and/or `meta`
 - **release**: `releases`
 - **cover**: `covers`
+- **playback**: `playback` (event hooks, policy, and controls)
 
 A plugin may implement one role or combine several. The host knows these
 resource contracts and nothing about the services a plugin talks to. Identifier
 schemes in `externalIds` are opaque plugin-defined strings; the host never
 interprets their names.
+
+### Provider composition
+
+When releases are requested for an item, the host resolves metadata through the
+owning plugin first. It then builds one generic release request containing:
+
+- the owner-local `id` and media type (legacy compatibility)
+- `episodeId` and normalized `episode` coordinates (`season`, `episode`,
+  `absoluteNumber`) when an episode is selected
+- the metadata item's opaque `identifiers` map
+
+The owning plugin is queried if it also declares `releases`. In addition, any
+standalone release provider (an enabled plugin with `releases` and no
+`search`/`catalog`/`meta` resources) is queried with the same generic request.
+Results are aggregated and each release keeps its provider's `pluginId`.
 
 ## Catalog types
 
@@ -125,17 +141,17 @@ overwritten. Remote update/version pinning is future work.
 
 ```json
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "id": "example.media",
   "name": "Example Media",
   "version": "1.0.0",
   "description": "Optional description",
   "main": "index.js",
   "types": ["movie", "series", "anime", "book", "music"],
-  "resources": ["search", "catalog", "meta", "releases", "covers"],
+  "resources": ["search", "catalog", "meta", "releases", "covers", "playback"],
   "releaseSources": ["torrent"],
   "catalogs": [{ "id": "popular", "name": "Popular", "type": "movie" }],
-  "permissions": ["network"],
+  "permissions": ["network", "playbackRead", "playbackPolicy", "storage"],
   "settings": [
     {
       "type": "text",
@@ -158,7 +174,16 @@ Manifest rules:
 - `releaseSources` is optional. When present, the plugin must also declare the
   `releases` resource, and every returned release must use a declared source.
   An empty or missing list leaves the source unrestricted for older plugins.
+- `apiVersion` is `1` or `2`. The `playback` resource requires API version `2`.
 - `network` must be declared before the plugin can make HTTP requests.
+- `playbackRead` allows receiving live playback snapshots.
+- `playbackControl` allows returning playback commands (`play`, `pause`, `seek`,
+  `setRate`).
+- `playbackPolicy` allows answering user seek requests with an allow/clamp/deny
+  decision.
+- `storage` allows namespaced key/value storage.
+- `realtime` allows host-managed WebSocket connections.
+- `uiPlayer` / `uiCatalog` allow declarative UI slot updates.
 - Setting keys are unique; select defaults must match a declared option.
 
 ## Plugin API
@@ -185,6 +210,14 @@ export default class Plugin {
 
   async cover(ctx, request) {
     return { cover: null };
+  }
+
+  async onPlaybackState(ctx, state) {
+    return { commands: [] };
+  }
+
+  async onSeekRequest(ctx, request) {
+    return { allow: true };
   }
 }
 ```
@@ -225,7 +258,13 @@ Item:
 Releases:
 
 ```json
-{ "id": "item-id", "type": "series", "episodeId": "item-id:1:2" }
+{
+  "id": "item-id",
+  "type": "series",
+  "episodeId": "item-id:1:2",
+  "identifiers": { "demo.show": "show-1" },
+  "episode": { "season": 1, "episode": 2, "absoluteNumber": 2 }
+}
 ```
 
 Cover:
@@ -361,17 +400,47 @@ settings declare `options` with `label`/`value` pairs.
 URLs are allowed. The host applies a timeout and a response-size limit, and it
 does not expose the twatch auth token.
 
+Playback plugins also receive:
+
+```js
+ctx.storage.get/set/delete(key, value)       // requires storage permission
+ctx.ui.setSlot(slot, value)                  // requires matching ui* permission
+ctx.ui.clearSlot(slot)
+ctx.realtime.connect(url)                    // ws:// or wss://; requires realtime
+ctx.realtime.send(message)
+ctx.realtime.poll()                          // returns parsed inbound messages
+ctx.realtime.connected()
+ctx.realtime.close()
+```
+
+Storage is scoped per plugin and persisted under the config plugin directory.
+Provider plugin calls remain stateless; plugins with the `playback` resource run
+in a persistent session worker so in-memory state survives between hooks.
+Playback hooks:
+
+- `onPlaybackState(ctx, snapshot)` runs on browser state reports. It may return
+  `{ commands: [...] }` when the plugin has `playbackControl`.
+- `onSeekRequest(ctx, request)` runs for user seeks. It returns
+  `{ allow, position?, reason? }`; any deny stops the seek, and `position` acts as
+  a clamp/adjustment when allowed.
+
+UI slots are host-rendered; plugins do not inject DOM. The first supported slot
+is `player.overlay` with `{ text, tone? }`.
+
 ## Runtime and security
 
 Plugins are untrusted code even when they live on the local disk.
 
-- Each plugin call gets a fresh JavaScript runtime.
+- Provider plugin calls get a fresh JavaScript runtime.
+- Playback plugins use a persistent, isolated worker thread with a bounded event
+  queue and restart on reload/settings changes.
 - Execution happens on a blocking worker, not the server's async core.
 - Runtime memory and stack limits are applied.
 - An interrupt handler limits wall-clock execution.
-- The plugin gets no filesystem API in the first version.
-- The plugin gets no shell or native module access.
-- Network access requires the `network` permission.
+- Plugins get no raw filesystem API; storage goes through the bounded KV host.
+- Plugins get no shell or native module access.
+- Network access requires the `network` permission; realtime WebSockets require
+  `realtime`.
 - Plugin IDs are namespaced by the host.
 - Errors from one plugin are returned as failures while other plugins continue.
 
@@ -459,6 +528,8 @@ GET  /api/catalog/local?types=
 GET  /api/catalog/search?q=&types=&page=
 GET  /api/catalog/item?pluginId=&type=&id=
 GET  /api/catalog/releases?pluginId=&type=&id=&episodeId=
+GET  /api/playback
+GET  /api/plugins/ui
 ```
 
 Existing torrent search, library, downloads, and player routes are unchanged.

@@ -46,6 +46,8 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | DELETE | `/api/history` | `{url}` — remove a history entry |
 | POST | `/api/history/open` | `{url}` — re-preview a history entry |
 | PUT | `/api/history/progress` | `{url, file, position, duration}` — persist a resume point |
+| GET | `/api/playback` | Live playback session snapshots |
+| GET | `/api/plugins/ui` | Declarative UI slots currently owned by plugins |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
 | GET/PATCH | `/api/config` | Web theme preference |
@@ -93,6 +95,59 @@ one hour. twatch does not bundle or contact any cover service. A missing plugin
 or failure returns `url: null`, and the SPA falls back to the file-type icon.
 External poster URLs are allowed by the page CSP via `img-src https:` and
 loaded with `referrerPolicy="no-referrer"`.
+
+## Playback sessions
+
+The browser reports live player state over `/api/ws` roughly four times per
+second:
+
+```json
+{
+  "type": "playback.state",
+  "state": {
+    "clientId": "stable-browser-id",
+    "sessionId": "download:42",
+    "active": true,
+    "media": { "id": "download:42", "source": "download", "title": "Episode", "filename": "episode.mkv", "kind": "video", "queue": [] },
+    "position": 742.5,
+    "duration": 1800,
+    "paused": false,
+    "buffering": false,
+    "rate": 1,
+    "volume": 1,
+    "muted": false,
+    "buffered": [{ "start": 700, "end": 760 }],
+    "downloadedBytes": 108000000,
+    "totalBytes": 900000000,
+    "downloadProgress": 0.12,
+    "downloadSpeed": 4200000,
+    "peers": 8,
+    "subtitleTrack": null,
+    "updatedAtMs": 1760000000000
+  }
+}
+```
+
+User seek requests are routed through the host policy pipeline:
+
+```json
+{
+  "type": "playback.seekRequest",
+  "requestId": "abc",
+  "clientId": "stable-browser-id",
+  "sessionId": "download:42",
+  "from": 742.5,
+  "to": 780,
+  "source": "user"
+}
+```
+
+The server replies with `playbackSeekDecision` (`requestId`, `allow`, `position`,
+`reason`) and may push `playbackCommands` (`seek`, `play`, `pause`, `setRate`)
+from plugins with `playbackControl`. Declarative UI state from `uiPlayer` /
+`uiCatalog` plugins is sent as `pluginUi` frames and also exposed at
+`GET /api/plugins/ui`. `GET /api/playback` returns the stored client snapshots;
+stale inactive sessions expire after ten minutes.
 
 ## Subtitles
 

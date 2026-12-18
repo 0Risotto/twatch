@@ -27,6 +27,8 @@ pub enum PluginResource {
     Meta,
     Releases,
     Covers,
+    /// Event-driven playback hooks (state reports, seek policy, controls).
+    Playback,
 }
 
 /// Access a plugin may request from the host.
@@ -36,6 +38,13 @@ pub enum PluginResource {
 pub enum PluginPermission {
     Network,
     LibraryRead,
+    PlaybackRead,
+    PlaybackControl,
+    PlaybackPolicy,
+    Storage,
+    Realtime,
+    UiPlayer,
+    UiCatalog,
 }
 
 /// One option in a select or multi-select setting.
@@ -222,8 +231,11 @@ impl PluginManifest {
     ///
     /// This does not execute plugin code.
     pub fn validate(&self) -> Result<(), PluginManifestError> {
-        if self.api_version != 1 {
+        if !matches!(self.api_version, 1 | 2) {
             return Err(PluginManifestError::UnsupportedApiVersion(self.api_version));
+        }
+        if self.resources.contains(&PluginResource::Playback) && self.api_version < 2 {
+            return Err(PluginManifestError::PlaybackRequiresApiV2);
         }
         if self.id.is_empty()
             || self.id.len() > MAX_ID_LEN
@@ -372,6 +384,8 @@ impl PluginSummary {
 pub enum PluginManifestError {
     #[error("unsupported plugin API version {0}")]
     UnsupportedApiVersion(u32),
+    #[error("playback plugins require plugin API version 2")]
+    PlaybackRequiresApiV2,
     #[error("plugin id is missing or invalid")]
     InvalidId,
     #[error("plugin name is missing or too long")]
@@ -504,6 +518,21 @@ mod tests {
         manifest.resources.retain(|resource| *resource != PluginResource::Releases);
         assert_eq!(manifest.validate(), Err(PluginManifestError::MissingReleasesResource));
     }
+
+    #[test]
+    fn playback_hooks_require_api_version_two() {
+        let mut manifest = valid();
+        manifest.resources = vec![PluginResource::Playback];
+        assert_eq!(manifest.validate(), Err(PluginManifestError::PlaybackRequiresApiV2));
+
+        manifest.api_version = 2;
+        manifest.permissions = vec![
+            PluginPermission::PlaybackRead,
+            PluginPermission::PlaybackControl,
+            PluginPermission::PlaybackPolicy,
+        ];
+        assert!(manifest.validate().is_ok());
+    }
 }
 
 /// A plugin advertised by a repository before installation.
@@ -553,4 +582,15 @@ pub struct PluginSettingsView {
     pub settings: Vec<PluginSetting>,
     #[ts(type = "Record<string, unknown>")]
     pub values: BTreeMap<String, Value>,
+}
+
+/// One declarative UI slot currently owned by a plugin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PluginUiSlot {
+    pub plugin_id: String,
+    pub slot: String,
+    #[ts(type = "unknown")]
+    pub value: Value,
 }
