@@ -19,6 +19,7 @@ interface ModalProps {
   headerClassName?: string
   titleClassName?: string
   bodyClassName?: string
+  headless?: boolean
 }
 
 export function Modal({
@@ -33,6 +34,7 @@ export function Modal({
   headerClassName,
   titleClassName,
   bodyClassName,
+  headless = false,
 }: ModalProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -64,33 +66,49 @@ export function Modal({
                 )}
                 style={{ maxWidth }}
               >
-                <div
-                  className={cn(
-                    'flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-6 py-5',
-                    headerClassName,
-                  )}
-                >
-                  <div className="min-w-0">
-                    <Dialog.Title
-                      className={cn(
-                        'break-words pr-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--fg)]',
-                        titleClassName,
-                      )}
-                    >
-                      {title}
-                    </Dialog.Title>
+                {headless ? (
+                  <>
+                    <Dialog.Title className="sr-only">{title}</Dialog.Title>
                     {description && (
-                      <Dialog.Description className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-                        {description}
-                      </Dialog.Description>
+                      <Dialog.Description className="sr-only">{description}</Dialog.Description>
                     )}
+                    <div className="absolute right-5 top-5 z-20">
+                      <Dialog.Close asChild>
+                        <IconButton label="Close" size="sm">
+                          <X className="size-4" />
+                        </IconButton>
+                      </Dialog.Close>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    className={cn(
+                      'flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-6 py-5',
+                      headerClassName,
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <Dialog.Title
+                        className={cn(
+                          'break-words pr-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--fg)]',
+                          titleClassName,
+                        )}
+                      >
+                        {title}
+                      </Dialog.Title>
+                      {description && (
+                        <Dialog.Description className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                          {description}
+                        </Dialog.Description>
+                      )}
+                    </div>
+                    <Dialog.Close asChild>
+                      <IconButton label="Close" size="sm">
+                        <X className="size-4" />
+                      </IconButton>
+                    </Dialog.Close>
                   </div>
-                  <Dialog.Close asChild>
-                    <IconButton label="Close" size="sm">
-                      <X className="size-4" />
-                    </IconButton>
-                  </Dialog.Close>
-                </div>
+                )}
                 <div
                   className={cn('max-h-[min(72vh,680px)] overflow-y-auto px-6 py-5', bodyClassName)}
                 >

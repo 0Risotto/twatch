@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, FileVideo, Loader2, Tv } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileVideo, Loader2, Tv } from 'lucide-react'
 
 import type { CatalogEpisode, CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
 
@@ -74,27 +74,96 @@ function EpisodeStill({
 }
 
 function EpisodeCard({ episode, onSelect }: { episode: CatalogEpisode; onSelect: () => void }) {
+  const code = episodeCode(episode)
   return (
     <button
       type="button"
       onClick={onSelect}
-      className="group overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)]"
+      className="group flex w-full items-start gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-3.5 text-left transition-[border-color,background-color] duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)]"
     >
-      <EpisodeStill
-        episode={episode}
-        className="w-full rounded-none border-0 border-b border-[var(--border-soft)]"
-      />
-      <div className="space-y-1.5 p-3.5">
-        <p className="line-clamp-2 text-[14px] font-semibold leading-snug text-[var(--fg)]">
-          {episode.title}
-        </p>
-        {episode.description && (
-          <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
-            {episode.description}
+      <EpisodeStill episode={episode} showCode={false} className="w-[188px] sm:w-[206px]" />
+      <div className="flex min-w-0 flex-1 items-start justify-between gap-3 py-0.5">
+        <div className="min-w-0 flex-1">
+          {code && (
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+              {code}
+            </p>
+          )}
+          <p className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+            {episode.title}
           </p>
-        )}
+          {episode.description && (
+            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
+              {episode.description}
+            </p>
+          )}
+        </div>
+        <span className="mt-0.5 hidden shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--muted)] transition-colors group-hover:border-[var(--accent)] group-hover:text-[var(--accent)] sm:inline-flex">
+          Releases
+          <ChevronRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+        </span>
+        <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--faint)] transition-colors group-hover:text-[var(--accent)] sm:hidden" />
       </div>
     </button>
+  )
+}
+
+function RatingMeter({ value }: { value: string }) {
+  const numeric = Number.parseFloat(value)
+  if (!Number.isFinite(numeric)) return null
+  const clamped = Math.min(10, Math.max(0, numeric))
+  const fraction = clamped / 10
+  const radius = 38
+  const arcLength = Math.PI * radius
+  const needleAngle = Math.PI - fraction * Math.PI
+  const needleX = 50 + Math.cos(needleAngle) * 24
+  const needleY = 48 - Math.sin(needleAngle) * 24
+
+  return (
+    <span
+      role="meter"
+      aria-label="IMDb rating"
+      aria-valuemin={0}
+      aria-valuemax={10}
+      aria-valuenow={clamped}
+      title={`IMDb rating ${numeric.toFixed(1)} / 10`}
+      className="inline-flex flex-col items-center"
+    >
+      <svg viewBox="0 0 100 54" className="h-[28px] w-[56px] shrink-0" aria-hidden="true">
+        <path
+          d="M 12 48 A 38 38 0 0 1 88 48"
+          fill="none"
+          stroke="var(--surface-3)"
+          strokeWidth="7"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 12 48 A 38 38 0 0 1 88 48"
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={arcLength}
+          strokeDashoffset={arcLength * (1 - fraction)}
+        />
+        <line
+          x1="50"
+          y1="48"
+          x2={needleX}
+          y2={needleY}
+          stroke="var(--fg)"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        <circle cx="50" cy="48" r="3.5" fill="var(--fg)" />
+      </svg>
+      <span className="-mt-1 font-mono text-[13px] font-semibold leading-none tracking-[-0.02em] text-[var(--fg)]">
+        {numeric.toFixed(1)}
+      </span>
+      <span className="mt-1 text-[8px] font-semibold uppercase tracking-[0.1em] text-[var(--faint)]">
+        IMDb
+      </span>
+    </span>
   )
 }
 
@@ -318,15 +387,14 @@ export function CatalogItemDialog({
         description={activeItem ? `${typeLabel(activeItem.type)} · ${pluginLabel}` : undefined}
         maxWidth={1120}
         className="rounded-[10px]"
-        headerClassName="px-7 py-6 sm:px-8"
-        titleClassName="text-[22px] leading-tight tracking-[-0.025em] sm:text-[26px]"
-        bodyClassName="max-h-[min(86vh,920px)] px-7 py-7 sm:px-8 sm:py-8"
+        bodyClassName="max-h-[min(88vh,940px)] px-7 py-7 sm:px-8 sm:py-8"
+        headless
       >
         {activeItem && (
           <div className="space-y-7">
             {selectedEpisode ? (
               <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 pr-12">
                   <button
                     type="button"
                     onClick={() => setEpisodeId(null)}
@@ -340,12 +408,18 @@ export function CatalogItemDialog({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-5 sm:flex-row sm:gap-6">
-                  <EpisodeStill
-                    episode={selectedEpisode}
-                    className="w-full sm:w-[340px]"
-                    showCode={false}
-                  />
+                <div className="flex flex-col gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4 sm:flex-row sm:gap-5 sm:p-5">
+                  <div className="flex shrink-0 items-start gap-3 sm:gap-4">
+                    <CatalogPoster
+                      item={activeItem}
+                      className="h-[129px] w-[86px] shrink-0 rounded-[8px] shadow-[var(--shadow-sm)] sm:h-[150px] sm:w-[100px]"
+                    />
+                    <EpisodeStill
+                      episode={selectedEpisode}
+                      className="min-w-0 flex-1 sm:w-[230px] sm:flex-none"
+                      showCode={false}
+                    />
+                  </div>
                   <div className="min-w-0 flex-1 space-y-3">
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
@@ -364,21 +438,34 @@ export function CatalogItemDialog({
                 </div>
 
                 <section className="space-y-4">
-                  <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                  <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
                     <span>Releases</span>
-                    {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+                    {releases.isFetching && <Loader2 className="size-4 animate-spin" />}
                   </h3>
                   {renderReleases()}
                 </section>
               </div>
             ) : (
               <>
-                <div className="flex flex-col gap-6 sm:flex-row sm:gap-8">
+                <div className="flex flex-col gap-5 pr-10 sm:flex-row sm:gap-6">
                   <CatalogPoster
                     item={activeItem}
-                    className="h-[285px] w-[190px] shrink-0 rounded-[10px] shadow-[var(--shadow-md)]"
+                    className={cn(
+                      'shrink-0 rounded-[10px] shadow-[var(--shadow-md)]',
+                      hasEpisodes || detailLoadingSeries
+                        ? 'h-[198px] w-[132px]'
+                        : 'h-[285px] w-[190px]',
+                    )}
                   />
-                  <div className="min-w-0 flex-1 space-y-4">
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <h2
+                      className={cn(
+                        'font-semibold leading-tight tracking-[-0.03em] text-[var(--fg)]',
+                        hasEpisodes || detailLoadingSeries ? 'text-[24px]' : 'text-[28px]',
+                      )}
+                    >
+                      {activeItem.title}
+                    </h2>
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone="accent">
                         {TYPE_ICONS[activeItem.type]}
@@ -391,9 +478,7 @@ export function CatalogItemDialog({
                         </span>
                       )}
                       {activeItem.metadata.imdbRating && (
-                        <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg)]">
-                          ★ {activeItem.metadata.imdbRating}
-                        </span>
+                        <RatingMeter value={activeItem.metadata.imdbRating} />
                       )}
                       {activeItem.metadata.runtime && (
                         <span className="text-[13px] text-[var(--muted)]">
@@ -402,15 +487,22 @@ export function CatalogItemDialog({
                       )}
                     </div>
                     {byline(activeItem) && (
-                      <p className="text-[15px] text-[var(--muted-strong)]">{byline(activeItem)}</p>
+                      <p className="text-[14px] text-[var(--muted-strong)]">{byline(activeItem)}</p>
                     )}
                     {activeItem.description && (
-                      <p className="text-[15px] leading-7 text-[var(--muted)]">
+                      <p
+                        className={cn(
+                          'leading-relaxed text-[var(--muted)]',
+                          hasEpisodes || detailLoadingSeries
+                            ? 'line-clamp-2 text-[13px]'
+                            : 'text-[15px] leading-7',
+                        )}
+                      >
                         {activeItem.description}
                       </p>
                     )}
                     {activeItem.genres.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2">
                         {activeItem.genres.map(genre => (
                           <Badge key={genre}>{genre}</Badge>
                         ))}
@@ -421,24 +513,30 @@ export function CatalogItemDialog({
 
                 {hasEpisodes ? (
                   <section className="space-y-4">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-soft)] pb-4">
                       <div>
-                        <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                        <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
                           Episodes
                         </h3>
-                        <p className="mt-1 text-xs text-[var(--muted)]">
-                          Select an episode to see its releases.
+                        <p className="mt-1 text-[13px] text-[var(--muted)]">
+                          {activeSeason === 0 ? 'Specials' : `Season ${activeSeason}`} ·{' '}
+                          {seasonEpisodes.length} episode
+                          {seasonEpisodes.length === 1 ? '' : 's'} · Select an episode to see its
+                          releases.
                         </p>
                       </div>
                       {seasons.length > 1 && (
-                        <div className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+                        <div
+                          className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5"
+                          aria-label="Seasons"
+                        >
                           {seasons.map(value => (
                             <button
                               key={value}
                               type="button"
                               onClick={() => selectSeason(value)}
                               className={cn(
-                                'shrink-0 rounded-[6px] border px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                                'shrink-0 rounded-[6px] border px-3.5 py-2 text-xs font-semibold transition-colors',
                                 value === activeSeason
                                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                                   : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
@@ -450,8 +548,8 @@ export function CatalogItemDialog({
                         </div>
                       )}
                     </div>
-                    <div className="max-h-[460px] overflow-y-auto pr-1">
-                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="max-h-[560px] overflow-y-auto pr-1">
+                      <div className="space-y-3">
                         {seasonEpisodes.map(episode => (
                           <EpisodeCard
                             key={episode.id}
@@ -464,9 +562,9 @@ export function CatalogItemDialog({
                   </section>
                 ) : (
                   <section className="space-y-4">
-                    <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                    <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
                       <span>Releases</span>
-                      {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+                      {releases.isFetching && <Loader2 className="size-4 animate-spin" />}
                     </h3>
                     {renderReleases()}
                   </section>
