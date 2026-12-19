@@ -207,6 +207,40 @@ impl HistoryPort for RealStorage {
         log_save_error(state.save());
     }
 
+    fn clear_progress(&self, url: &str) {
+        let mut state = super::lock_state(&self.state);
+        for entry in &mut state.data.history {
+            if same_torrent(&entry.url, url) {
+                entry.progress.clear();
+                break;
+            }
+        }
+        log_save_error(state.save());
+    }
+
+    fn set_watched(&self, url: &str, watched: bool) {
+        let mut state = super::lock_state(&self.state);
+        for entry in &mut state.data.history {
+            if same_torrent(&entry.url, url) {
+                if watched {
+                    let names: Vec<String> = entry.progress.keys().cloned().collect();
+                    for name in names {
+                        if !entry.watched_files.iter().any(|item| item == &name) {
+                            entry.watched_files.push(name);
+                        }
+                    }
+                    entry.watched = true;
+                } else {
+                    entry.watched = false;
+                    entry.watched_files.clear();
+                }
+                entry.progress.clear();
+                break;
+            }
+        }
+        log_save_error(state.save());
+    }
+
     fn mark_deleted(&self, url: &str, file_name: &str) {
         let mut state = super::lock_state(&self.state);
         for e in &mut state.data.history {

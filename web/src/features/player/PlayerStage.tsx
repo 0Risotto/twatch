@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   Copy,
@@ -309,6 +309,11 @@ export function PlayerStage({
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
+  const lastControlReveal = useRef(0)
+  const pausedRef = useRef(state.paused)
+  pausedRef.current = state.paused
+  const menuOpenRef = useRef(menuOpen)
+  menuOpenRef.current = menuOpen
   const streamUrlRef = useRef(streamUrl)
   const lastTouchAt = useRef(0)
   const prefetchedMeta = useRef(new Set<string>())
@@ -376,27 +381,33 @@ export function PlayerStage({
     }
   }, [nextThumbnail])
 
-  const showControls = () => {
-    setControlsVisible(true)
-    if (compact) return
-    window.clearTimeout(hideTimer.current)
-    hideTimer.current = window.setTimeout(function hide() {
-      if (state.paused || menuOpen) return
-      const controls = containerRef.current?.querySelector('.player-controls')
-      if (controls?.matches(':hover')) {
-        hideTimer.current = window.setTimeout(hide, 1_200)
-        return
-      }
-      setControlsVisible(false)
-    }, 2_600)
-  }
+  const showControls = useCallback(
+    (force = false) => {
+      setControlsVisible(true)
+      if (compact) return
+      const now = performance.now()
+      // Pointer moves arrive far faster than the hide timeout needs to be
+      // reset; coalesce them so mousemove does not churn timers/renders.
+      if (!force && now - lastControlReveal.current < 180) return
+      lastControlReveal.current = now
+      window.clearTimeout(hideTimer.current)
+      hideTimer.current = window.setTimeout(function hide() {
+        if (pausedRef.current || menuOpenRef.current) return
+        const controls = containerRef.current?.querySelector('.player-controls')
+        if (controls?.matches(':hover')) {
+          hideTimer.current = window.setTimeout(hide, 1_200)
+          return
+        }
+        setControlsVisible(false)
+      }, 2_600)
+    },
+    [compact, containerRef],
+  )
 
   useEffect(() => {
-    showControls()
+    showControls(true)
     return () => window.clearTimeout(hideTimer.current)
-    // Controls stay visible while paused/menu open; re-arm whenever state changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.paused, menuOpen])
+  }, [menuOpen, showControls, state.paused])
 
   useEffect(() => {
     if (!player.state.resumed) {
@@ -493,11 +504,11 @@ export function PlayerStage({
         'player-stage relative h-full w-full overflow-hidden bg-black',
         !showOverlay && 'cursor-none',
       )}
-      onPointerMove={showControls}
-      onPointerDown={showControls}
+      onPointerMove={() => showControls()}
+      onPointerDown={() => showControls(true)}
       onTouchStart={event => {
         lastTouchAt.current = Date.now()
-        showControls()
+        showControls(true)
         touchGestures.handlers.onTouchStart(event)
       }}
       onTouchMove={touchGestures.handlers.onTouchMove}

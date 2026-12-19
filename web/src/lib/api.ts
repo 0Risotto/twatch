@@ -187,6 +187,10 @@ export const api = {
   openHistory: (url: string) => post<SessionSnapshot>('/api/history/open', { url }),
   saveProgress: (url: string, file: string, position: number, duration: number) =>
     put<{ ok: boolean }>('/api/history/progress', { url, file, position, duration }),
+  resetProgress: (target: { source: 'history' | 'library'; url?: string; libraryId?: string }) =>
+    post<{ ok: boolean }>('/api/progress/reset', target),
+  setHistoryWatched: (url: string, watched: boolean) =>
+    post<{ ok: boolean }>('/api/history/watched', { url, watched }),
 
   covers: (items: Array<{ title: string; kind?: string }>) =>
     post<CoverInfo[]>('/api/covers', { items }),

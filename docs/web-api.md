@@ -54,6 +54,8 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/history/clear` | Remove all history entries and resume points (files remain on disk) |
 | POST | `/api/history/open` | `{url}` — re-preview a history entry |
 | PUT | `/api/history/progress` | `{url, file, position, duration}` — persist a resume point |
+| POST | `/api/progress/reset` | `{source, url?, libraryId?}` — clear saved resume points for a history entry or local library item |
+| POST | `/api/history/watched` | `{url, watched}` — set watched state and clear resume points |
 | GET | `/api/playback` | Live playback session snapshots |
 | GET | `/api/plugins/ui` | Declarative UI slots currently owned by plugins |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
@@ -376,3 +378,12 @@ The UI decides what to do with a streamed file:
 
 `POST /api/session/files/watch` is the generic "open one file" endpoint; the
 frontend picks the presentation from the file extension.
+
+## Progress controls
+
+Continue Watching and History expose explicit progress controls through
+`POST /api/progress/reset` and `POST /api/history/watched`. Clearing history or
+library progress removes the affected item from Continue Watching; marking a
+history entry watched records known files as watched and clears its resume
+points. Playback progress ticks update the in-memory download snapshot without
+broadcasting downloads frames, avoiding UI-wide rerenders during playback.

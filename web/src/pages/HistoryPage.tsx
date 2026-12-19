@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpRight,
   Check,
@@ -9,6 +9,7 @@ import {
   Download,
   Pencil,
   Play,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -81,6 +82,8 @@ function HistoryRow({
   onToggleSelect,
   onOpen,
   onResume,
+  onResetProgress,
+  onToggleWatched,
   onRename,
   onDelete,
 }: {
@@ -92,12 +95,17 @@ function HistoryRow({
   onToggleSelect: () => void
   onOpen: () => void
   onResume: () => void
+  onResetProgress: () => void
+  onToggleWatched: () => void
   onRename: () => void
   onDelete: () => void
 }) {
   const openBusy = busy === `open:${entry.url}`
   const resumeBusy = busy === `resume:${entry.url}`
-  const rowBusy = openBusy || resumeBusy || busy === 'delete' || busy === 'clear'
+  const watchedBusy = busy === `watch:${entry.url}`
+  const resetBusy = busy === `reset:${entry.url}`
+  const rowBusy =
+    openBusy || resumeBusy || watchedBusy || resetBusy || busy === 'delete' || busy === 'clear'
   const fraction = point?.fraction ?? 0
   const finished = Boolean(point && isFinished(fraction))
   const inProgress = isInProgress(point)
@@ -189,6 +197,30 @@ function HistoryRow({
               Resume
             </Button>
           )}
+          {point && (
+            <IconButton
+              label="Reset progress"
+              size="sm"
+              onClick={onResetProgress}
+              disabled={rowBusy}
+            >
+              {resetBusy ? (
+                <span className="size-3.5 animate-pulse rounded-full border border-current" />
+              ) : (
+                <RotateCcw className="size-3.5" />
+              )}
+            </IconButton>
+          )}
+          <IconButton
+            label={
+              entry.watched || entry.watchedFiles.length > 0 ? 'Mark unwatched' : 'Mark watched'
+            }
+            size="sm"
+            onClick={onToggleWatched}
+            disabled={rowBusy}
+          >
+            <Check className="size-3.5" />
+          </IconButton>
           <Button
             variant="secondary"
             size="sm"
@@ -219,6 +251,7 @@ function HistoryRow({
 
 export function HistoryPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const addToast = useAppStore(state => state.addToast)
   const setSession = useAppStore(state => state.setSession)
   const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
@@ -359,6 +392,41 @@ export function HistoryPage() {
       navigate(`/player?download=${download.id}`)
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not resume playback')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const refreshProgressQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['history'] })
+    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+  }
+
+  const resetProgress = async (entry: HistoryEntry) => {
+    setBusy(`reset:${entry.url}`)
+    try {
+      await api.resetProgress({ source: 'history', url: entry.url })
+      await history.refetch()
+      refreshProgressQueries()
+      addToast('success', 'Progress reset')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not reset progress')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleWatched = async (entry: HistoryEntry) => {
+    const next = !(entry.watched || entry.watchedFiles.length > 0)
+    setBusy(`watch:${entry.url}`)
+    try {
+      await api.setHistoryWatched(entry.url, next)
+      await history.refetch()
+      refreshProgressQueries()
+      addToast('success', next ? 'Marked as watched' : 'Marked as unwatched')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not update watched state')
     } finally {
       setBusy(null)
     }
@@ -609,6 +677,8 @@ export function HistoryPage() {
               onToggleSelect={() => toggleSelected(entry.url)}
               onOpen={() => void open(entry)}
               onResume={() => void resume(entry)}
+              onResetProgress={() => void resetProgress(entry)}
+              onToggleWatched={() => void toggleWatched(entry)}
               onRename={() => {
                 setRenameTarget(entry)
                 setRenameValue(displayName(entry))

@@ -261,6 +261,32 @@ impl HistoryPort for MockHistory {
         }
     }
 
+    fn clear_progress(&self, url: &str) {
+        let mut entries = self.entries.lock().unwrap();
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.url == url) {
+            entry.progress.clear();
+        }
+    }
+
+    fn set_watched(&self, url: &str, watched: bool) {
+        let mut entries = self.entries.lock().unwrap();
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.url == url) {
+            if watched {
+                let names: Vec<String> = entry.progress.keys().cloned().collect();
+                for name in names {
+                    if !entry.watched_files.contains(&name) {
+                        entry.watched_files.push(name);
+                    }
+                }
+                entry.watched = true;
+            } else {
+                entry.watched = false;
+                entry.watched_files.clear();
+            }
+            entry.progress.clear();
+        }
+    }
+
     fn mark_deleted(&self, url: &str, file_name: &str) {
         let mut entries = self.entries.lock().unwrap();
         if let Some(entry) = entries.iter_mut().find(|entry| entry.url == url) {
@@ -686,6 +712,35 @@ async fn playback_progress_is_persisted_and_clamped() {
 
     let download = &gateway.downloads()[0];
     assert_eq!(download.resume_position, Some(42.5));
+}
+
+#[tokio::test]
+async fn progress_controls_clear_resume_points_and_mark_watched() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+
+    gateway.save_progress("magnet:test", "one.bin", 42.5, 100.0);
+    assert_eq!(gateway.downloads()[0].resume_position, Some(42.5));
+
+    gateway.reset_progress("history", Some("magnet:test"), None).unwrap();
+    assert!(gateway.history()[0].progress.is_empty());
+    assert_eq!(gateway.downloads()[0].resume_position, None);
+
+    gateway.save_progress("magnet:test", "one.bin", 60.0, 100.0);
+    gateway.set_history_watched("magnet:test", true).unwrap();
+    let entry = &gateway.history()[0];
+    assert!(entry.watched);
+    assert_eq!(entry.watched_files, vec!["one.bin".to_string()]);
+    assert!(entry.progress.is_empty());
+    assert_eq!(gateway.downloads()[0].resume_position, None);
+
+    gateway.set_history_watched("magnet:test", false).unwrap();
+    let entry = &gateway.history()[0];
+    assert!(!entry.watched);
+    assert!(entry.watched_files.is_empty());
+    assert!(entry.progress.is_empty());
 }
 
 #[tokio::test]

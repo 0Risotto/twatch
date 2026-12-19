@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { useQuery } from '@tanstack/react-query'
-import { Loader2, Play, Plus, Search, Settings2 } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Loader2, Play, Plus, Search, Settings2, X } from 'lucide-react'
 
 import type {
   CatalogItem,
@@ -58,62 +58,112 @@ function ContinueWatchingShelf({
   entries,
   busy,
   onResume,
+  onClear,
+  onMarkWatched,
+  onHistory,
 }: {
   entries: ContinueWatchingItem[]
   busy: string | null
   onResume: (entry: ContinueWatchingItem) => Promise<void>
+  onClear: (entry: ContinueWatchingItem) => Promise<void>
+  onMarkWatched: (entry: ContinueWatchingItem) => Promise<void>
+  onHistory: () => void
 }) {
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between gap-4">
-        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
-          Continue watching
-        </h2>
-        <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
-          {entries.length} in progress
-        </span>
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
+            Continue watching
+          </h2>
+          <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
+            {entries.length} in progress
+          </span>
+        </div>
+        <Button variant="ghost" size="sm" onClick={onHistory}>
+          View history
+        </Button>
       </div>
       <div className="-mx-2 overflow-x-auto pb-2">
         <div className="flex gap-4 px-2">
-          {entries.map(entry => (
-            <button
-              key={entry.id}
-              type="button"
-              aria-label={`Resume ${entry.title}`}
-              disabled={busy === entry.id}
-              onClick={() => void onResume(entry)}
-              className="group w-[184px] shrink-0 text-left align-top disabled:opacity-70"
-            >
-              <div className="relative aspect-[2/3] overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)] transition-[transform,border-color] duration-200 group-hover:-translate-y-1 group-hover:border-[var(--border-strong)]">
-                <CoverArt title={entry.title} className="h-full w-full" />
-                <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/25" />
-                <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-                  {busy === entry.id ? (
-                    <Loader2 className="size-6 animate-spin text-white" />
-                  ) : (
-                    <span className="grid size-10 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-md)]">
-                      <Play className="ml-0.5 size-4 fill-current" />
+          {entries.map(entry => {
+            const resumeBusy = busy === `resume:${entry.id}`
+            const clearBusy = busy === `clear:${entry.id}`
+            const watchedBusy = busy === `watched:${entry.id}`
+            const entryBusy = resumeBusy || clearBusy || watchedBusy
+            return (
+              <div key={entry.id} className="group relative w-[184px] shrink-0">
+                <button
+                  type="button"
+                  aria-label={`Resume ${entry.title}`}
+                  disabled={entryBusy}
+                  onClick={() => void onResume(entry)}
+                  className="w-full text-left align-top disabled:opacity-70"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)] transition-[transform,border-color] duration-200 group-hover:-translate-y-1 group-hover:border-[var(--border-strong)]">
+                    <CoverArt title={entry.title} className="h-full w-full" />
+                    <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/25" />
+                    <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+                      {resumeBusy ? (
+                        <Loader2 className="size-6 animate-spin text-white" />
+                      ) : (
+                        <span className="grid size-10 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-md)]">
+                          <Play className="ml-0.5 size-4 fill-current" />
+                        </span>
+                      )}
                     </span>
+                    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
+                      <div
+                        className="h-full bg-[var(--accent)]"
+                        style={{
+                          width: `${Math.min(100, Math.max(2, Math.round(entry.progress * 100)))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+                    {entry.title}
+                  </p>
+                  <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{entry.subtitle}</p>
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--faint)]">
+                    {formatTime(entry.position)} / {formatTime(entry.duration)}
+                  </p>
+                </button>
+                <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                  {entry.source === 'download' && entry.url && (
+                    <button
+                      type="button"
+                      aria-label={`Mark ${entry.title} watched`}
+                      title="Mark watched"
+                      disabled={entryBusy}
+                      onClick={() => void onMarkWatched(entry)}
+                      className="grid size-7 place-items-center rounded-[7px] border border-white/15 bg-black/70 text-white/85 shadow-md backdrop-blur transition-colors hover:bg-black/90 hover:text-white disabled:opacity-60"
+                    >
+                      {watchedBusy ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Check className="size-3.5" />
+                      )}
+                    </button>
                   )}
-                </span>
-                <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
-                  <div
-                    className="h-full bg-[var(--accent)]"
-                    style={{
-                      width: `${Math.min(100, Math.max(2, Math.round(entry.progress * 100)))}%`,
-                    }}
-                  />
+                  <button
+                    type="button"
+                    aria-label={`Clear progress for ${entry.title}`}
+                    title="Clear progress"
+                    disabled={entryBusy}
+                    onClick={() => void onClear(entry)}
+                    className="grid size-7 place-items-center rounded-[7px] border border-white/15 bg-black/70 text-white/85 shadow-md backdrop-blur transition-colors hover:bg-black/90 hover:text-white disabled:opacity-60"
+                  >
+                    {clearBusy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <X className="size-3.5" />
+                    )}
+                  </button>
                 </div>
               </div>
-              <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
-                {entry.title}
-              </p>
-              <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{entry.subtitle}</p>
-              <p className="mt-0.5 font-mono text-[10px] text-[var(--faint)]">
-                {formatTime(entry.position)} / {formatTime(entry.duration)}
-              </p>
-            </button>
-          ))}
+            )
+          })}
         </div>
       </div>
     </section>
@@ -164,6 +214,7 @@ function CatalogShelf({
 
 export function HomePage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const config = useAppStore(state => state.config)
   const setSession = useAppStore(state => state.setSession)
@@ -186,8 +237,14 @@ export function HomePage() {
   })
   const continueEntries = continueWatching.data ?? []
 
+  const refreshProgressQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+    void queryClient.invalidateQueries({ queryKey: ['history'] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+  }
+
   const resume = async (entry: ContinueWatchingItem) => {
-    setResuming(entry.id)
+    setResuming(`resume:${entry.id}`)
     try {
       if (entry.source === 'library' && entry.libraryId) {
         navigate(`/player?library=${encodeURIComponent(entry.libraryId)}`, {
@@ -215,12 +272,50 @@ export function HomePage() {
     }
   }
 
+  const clearProgress = async (entry: ContinueWatchingItem) => {
+    setResuming(`clear:${entry.id}`)
+    try {
+      await api.resetProgress({
+        source: entry.source === 'library' ? 'library' : 'history',
+        url: entry.url ?? undefined,
+        libraryId: entry.libraryId ?? undefined,
+      })
+      refreshProgressQueries()
+      addToast('success', 'Removed from Continue watching')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not clear progress')
+    } finally {
+      setResuming(null)
+    }
+  }
+
+  const markWatched = async (entry: ContinueWatchingItem) => {
+    if (!entry.url) return
+    setResuming(`watched:${entry.id}`)
+    try {
+      await api.setHistoryWatched(entry.url, true)
+      refreshProgressQueries()
+      addToast('success', 'Marked as watched')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not mark watched')
+    } finally {
+      setResuming(null)
+    }
+  }
+
   const renderIdle = (type: MediaType | 'all') => {
     const idleRows = type === 'all' ? rows.data : rows.data?.filter(row => row.type === type)
     return (
       <div className="space-y-8">
         {continueEntries.length > 0 && (
-          <ContinueWatchingShelf entries={continueEntries} busy={resuming} onResume={resume} />
+          <ContinueWatchingShelf
+            entries={continueEntries}
+            busy={resuming}
+            onResume={resume}
+            onClear={clearProgress}
+            onMarkWatched={markWatched}
+            onHistory={() => navigate('/history')}
+          />
         )}
 
         {idleRows?.length ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { RefObject } from 'react'
 
@@ -121,6 +121,7 @@ export function useMediaPlayer(
   const [diagnostics, setDiagnostics] = useState<PlaybackDiagnostics>(initialDiagnostics)
   const [clock] = useState(() => new PlayerClock())
   const lastSaved = useRef(0)
+  const lastPositionState = useRef(0)
   const lastTrack = useRef<string | null>(null)
   const resumeApplied = useRef(false)
   const startedAt = useRef(0)
@@ -204,6 +205,11 @@ export function useMediaPlayer(
     const onTimeUpdate = () => {
       clock.setTime(media.currentTime)
       if ('mediaSession' in navigator && Number.isFinite(media.duration) && media.duration > 0) {
+        const now = performance.now()
+        // `timeupdate` fires several times per second; keep the OS media
+        // position roughly in sync without doing platform work on every tick.
+        if (now - lastPositionState.current < 1_000) return
+        lastPositionState.current = now
         try {
           const total = Math.max(media.duration, advertisedDuration ?? 0)
           navigator.mediaSession.setPositionState({
@@ -428,10 +434,10 @@ export function useMediaPlayer(
     }))
   }, [advertisedDuration])
 
-  // Persist every five seconds while playing.
+  // Persist periodically while playing; pause/seek/track switches also flush.
   useEffect(() => {
     if (state.paused) return
-    const timer = window.setInterval(() => saveProgress(), 5_000)
+    const timer = window.setInterval(() => saveProgress(), 10_000)
     return () => window.clearInterval(timer)
   }, [saveProgress, state.paused])
 
@@ -648,21 +654,40 @@ export function useMediaPlayer(
     }
   }, [mediaRef])
 
-  return {
-    state,
-    diagnostics,
-    clock,
-    play,
-    pause,
-    toggle,
-    seek,
-    skip,
-    setVolume,
-    toggleMute,
-    setRate,
-    toggleFullscreen,
-    togglePiP,
-    retry,
-    saveProgress,
-  }
+  return useMemo(
+    () => ({
+      state,
+      diagnostics,
+      clock,
+      play,
+      pause,
+      toggle,
+      seek,
+      skip,
+      setVolume,
+      toggleMute,
+      setRate,
+      toggleFullscreen,
+      togglePiP,
+      retry,
+      saveProgress,
+    }),
+    [
+      clock,
+      diagnostics,
+      pause,
+      play,
+      retry,
+      saveProgress,
+      seek,
+      setRate,
+      setVolume,
+      skip,
+      state,
+      toggle,
+      toggleFullscreen,
+      toggleMute,
+      togglePiP,
+    ],
+  )
 }

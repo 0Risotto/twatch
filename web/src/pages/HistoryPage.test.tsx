@@ -21,6 +21,8 @@ vi.mock('@/lib/api', () => ({
     deleteHistory: vi.fn(),
     deleteHistoryEntries: vi.fn(),
     clearHistory: vi.fn(),
+    resetProgress: vi.fn(),
+    setHistoryWatched: vi.fn(),
   },
 }))
 
@@ -100,6 +102,18 @@ beforeEach(() => {
     const deleted = entries.length
     entries = []
     return { deleted, failed: [] }
+  })
+  vi.mocked(api.resetProgress).mockImplementation(async target => {
+    entries = entries.map(entry => (entry.url === target.url ? { ...entry, progress: {} } : entry))
+    return { ok: true }
+  })
+  vi.mocked(api.setHistoryWatched).mockImplementation(async (url, watched) => {
+    entries = entries.map(entry =>
+      entry.url === url
+        ? { ...entry, watched, watchedFiles: watched ? entry.watchedFiles : [] }
+        : entry,
+    )
+    return { ok: true }
   })
 })
 
@@ -184,6 +198,33 @@ describe('HistoryPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }))
     await waitFor(() => expect(api.clearHistory).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('No history')).toBeInTheDocument()
+  })
+
+  it('resets progress and toggles watched state from a history row', async () => {
+    renderPage()
+    await screen.findByText('Show Torrent')
+    expect(screen.getByText(/In progress · 50%/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset progress' })[0])
+    await waitFor(() =>
+      expect(api.resetProgress).toHaveBeenCalledWith({
+        source: 'history',
+        url: entries[0].url,
+      }),
+    )
+    await waitFor(() => expect(screen.queryByText(/In progress · 50%/)).not.toBeInTheDocument())
+
+    const markSaved = screen
+      .getAllByRole('article')
+      .find(article => article.textContent?.includes('Saved Movie'))
+    expect(markSaved).toBeTruthy()
+    fireEvent.click(within(markSaved!).getByRole('button', { name: 'Mark watched' }))
+    await waitFor(() => expect(api.setHistoryWatched).toHaveBeenCalledWith(entries[1].url, true))
+    await waitFor(() =>
+      expect(
+        within(markSaved!).getByRole('button', { name: 'Mark unwatched' }),
+      ).toBeInTheDocument(),
+    )
   })
 
   it('resumes the latest in-progress file', async () => {

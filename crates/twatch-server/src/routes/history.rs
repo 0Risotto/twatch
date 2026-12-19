@@ -4,8 +4,8 @@ use axum::extract::State;
 use twatch_core::gateway::{DeleteReport, SessionSnapshot};
 
 use super::dto::{
-    HistoryDeleteRequest, HistoryEntryDto, HistoryRenameRequest, HistoryUrlRequest, OkResponse,
-    ProgressRequest,
+    HistoryDeleteRequest, HistoryEntryDto, HistoryRenameRequest, HistoryUrlRequest,
+    HistoryWatchedRequest, OkResponse, ProgressRequest, ProgressResetRequest,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -54,4 +54,24 @@ pub async fn save_progress(
 ) -> Json<OkResponse> {
     state.gateway.save_progress(&request.url, &request.file, request.position, request.duration);
     Json(OkResponse { ok: true })
+}
+
+pub async fn reset_progress(
+    State(state): State<AppState>,
+    Json(request): Json<ProgressResetRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.reset_progress(
+        &request.source,
+        request.url.as_deref(),
+        request.library_id.as_deref(),
+    )?;
+    Ok(Json(OkResponse { ok: true }))
+}
+
+pub async fn set_history_watched(
+    State(state): State<AppState>,
+    Json(request): Json<HistoryWatchedRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.set_history_watched(&request.url, request.watched)?;
+    Ok(Json(OkResponse { ok: true }))
 }

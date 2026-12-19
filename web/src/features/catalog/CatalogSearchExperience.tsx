@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
@@ -99,6 +99,7 @@ export function CatalogSearchExperience({
   const [searchParams, setSearchParams] = useSearchParams()
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const queryParam = searchParams.get('q') ?? ''
+  const writtenQuery = useRef<string | null>(null)
   const [query, setQuery] = useState(queryParam)
   const [type, setType] = useState<MediaType | 'all'>('all')
   const [pluginId, setPluginId] = useState('all')
@@ -117,6 +118,12 @@ export function CatalogSearchExperience({
   const canSearch = debounced.length >= 2
 
   useEffect(() => {
+    if (writtenQuery.current === queryParam) {
+      // This URL update came from our own debounced query; never let it
+      // overwrite newer local typing while the next debounce is pending.
+      writtenQuery.current = null
+      return
+    }
     if (queryParam !== query) {
       setQuery(queryParam)
     }
@@ -127,6 +134,7 @@ export function CatalogSearchExperience({
   useEffect(() => {
     const current = searchParams.get('q') ?? ''
     if (debounced !== current) {
+      writtenQuery.current = debounced
       setSearchParams(debounced ? { q: debounced } : {}, { replace: true })
     }
     // Only mirror the debounced query into the URL.

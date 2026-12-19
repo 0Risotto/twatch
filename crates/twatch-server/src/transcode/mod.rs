@@ -254,7 +254,16 @@ impl TranscodeService {
             command.args(["-c:v", "copy"]);
         } else {
             command.args([
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "22",
+                "-pix_fmt",
+                "yuv420p",
+                "-force_key_frames",
+                "expr:gte(t,n_forced*2)",
             ]);
         }
 
@@ -266,7 +275,7 @@ impl TranscodeService {
                     "-f",
                     "hls",
                     "-hls_time",
-                    "4",
+                    "2",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",
@@ -285,7 +294,7 @@ impl TranscodeService {
                     "-f",
                     "hls",
                     "-hls_time",
-                    "4",
+                    "2",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",

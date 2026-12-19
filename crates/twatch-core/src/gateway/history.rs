@@ -58,23 +58,68 @@ impl Gateway {
         }
         self.history.set_progress(url, file_name, position, duration);
 
-        // Keep the live download snapshot in sync so a page reload can restore
-        // playback without waiting for a new stream registration.
-        let mut changed = false;
-        {
+        // Keep the live download snapshot in sync for a future reload without
+        // broadcasting a downloads frame: progress ticks happen during playback
+        // and must not rerender the whole client UI every few seconds.
+        let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+        for entry in downloads.iter_mut() {
+            if same_torrent(&entry.url, url)
+                && entry.label == file_name
+                && entry.resume_position != Some(position)
+            {
+                entry.resume_position = Some(position);
+            }
+        }
+    }
+
+    /// Clear all saved resume points for one history entry or local library item.
+    pub fn reset_progress(
+        &self,
+        source: &str,
+        url: Option<&str>,
+        library_id: Option<&str>,
+    ) -> GatewayResult<()> {
+        match source {
+            "history" => {
+                let url = url.ok_or(GatewayError::HistoryNotFound)?;
+                let exists =
+                    self.history.history().iter().any(|entry| same_torrent(&entry.url, url));
+                if !exists {
+                    return Err(GatewayError::HistoryNotFound);
+                }
+                self.history.clear_progress(url);
+                let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                for entry in downloads.iter_mut() {
+                    if same_torrent(&entry.url, url) {
+                        entry.resume_position = None;
+                    }
+                }
+                Ok(())
+            }
+            "library" => {
+                let id = library_id.ok_or(GatewayError::FileNotFound)?;
+                self.clear_local_progress(id);
+                Ok(())
+            }
+            _ => Err(GatewayError::HistoryNotFound),
+        }
+    }
+
+    /// Set or clear an explicit watched state for a history entry.
+    pub fn set_history_watched(&self, url: &str, watched: bool) -> GatewayResult<()> {
+        let exists = self.history.history().iter().any(|entry| same_torrent(&entry.url, url));
+        if !exists {
+            return Err(GatewayError::HistoryNotFound);
+        }
+        self.history.set_watched(url, watched);
+        if watched {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             for entry in downloads.iter_mut() {
-                if same_torrent(&entry.url, url)
-                    && entry.label == file_name
-                    && entry.resume_position != Some(position)
-                {
-                    entry.resume_position = Some(position);
-                    changed = true;
+                if same_torrent(&entry.url, url) {
+                    entry.resume_position = None;
                 }
             }
         }
-        if changed {
-            self.emit(GatewayEvent::DownloadsChanged);
-        }
+        Ok(())
     }
 }

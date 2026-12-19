@@ -333,6 +333,33 @@ async fn playback_progress_accepts_a_put() {
 }
 
 #[tokio::test]
+async fn progress_controls_endpoints_are_well_formed() {
+    let response = app()
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/progress/reset",
+            serde_json::json!({ "source": "library", "libraryId": "missing" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["ok"], true);
+
+    let response = app()
+        .oneshot(json_request(
+            "POST",
+            "/api/history/watched",
+            serde_json::json!({ "url": "magnet:missing", "watched": true }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn stream_without_engine_is_a_clean_503() {
     let response = app().oneshot(request("/api/stream/1/0", Some("test-token"))).await.unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);

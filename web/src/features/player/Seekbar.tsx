@@ -32,6 +32,8 @@ export function Seekbar({
   const { currentTime, buffered } = usePlayerClock(clock)
   const barRef = useRef<HTMLDivElement>(null)
   const request = useRef(0)
+  const hoverFrame = useRef(0)
+  const pendingHover = useRef<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [seeking, setSeeking] = useState(false)
   const [thumbnail, setThumbnail] = useState<string | null>(null)
@@ -50,6 +52,13 @@ export function Seekbar({
       }))
       .filter(segment => segment.width > 0)
   }, [buffered, duration])
+
+  useEffect(
+    () => () => {
+      if (hoverFrame.current) window.cancelAnimationFrame(hoverFrame.current)
+    },
+    [],
+  )
 
   // Latest-wins: the newest pointer position is requested immediately and
   // stale captures are ignored when they resolve.
@@ -88,6 +97,27 @@ export function Seekbar({
     return Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100))
   }
 
+  const commitHover = (percent: number | null) => {
+    if (hoverFrame.current) {
+      window.cancelAnimationFrame(hoverFrame.current)
+      hoverFrame.current = 0
+    }
+    pendingHover.current = null
+    setHover(percent)
+  }
+
+  const scheduleHover = (percent: number) => {
+    pendingHover.current = percent
+    if (hoverFrame.current) return
+    hoverFrame.current = window.requestAnimationFrame(() => {
+      hoverFrame.current = 0
+      if (pendingHover.current !== null) {
+        setHover(pendingHover.current)
+        pendingHover.current = null
+      }
+    })
+  }
+
   const seekToPercent = (percent: number) => {
     if (duration <= 0) return
     onSeek((percent / 100) * duration)
@@ -106,12 +136,11 @@ export function Seekbar({
     barRef.current?.focus({ preventScroll: true })
     const percent = percentAt(event.clientX)
     setSeeking(true)
-    setHover(percent)
+    commitHover(percent)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const percent = percentAt(event.clientX)
-    setHover(percent)
+    scheduleHover(percentAt(event.clientX))
   }
 
   const stopSeeking = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -136,7 +165,7 @@ export function Seekbar({
       }
       setSeeking(false)
     }
-    setHover(null)
+    commitHover(null)
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -169,7 +198,7 @@ export function Seekbar({
       onPointerUp={stopSeeking}
       onPointerCancel={cancelSeeking}
       onPointerLeave={() => {
-        if (!seeking) setHover(null)
+        if (!seeking) commitHover(null)
       }}
       onKeyDown={onKeyDown}
       className="group/seek relative flex h-6 w-full cursor-pointer touch-none items-center outline-none"

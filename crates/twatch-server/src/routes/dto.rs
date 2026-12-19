@@ -60,6 +60,22 @@ pub struct ProgressRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressResetRequest {
+    pub source: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub library_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HistoryWatchedRequest {
+    pub url: String,
+    pub watched: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ConfigPatch {
     pub theme: Option<String>,
 }

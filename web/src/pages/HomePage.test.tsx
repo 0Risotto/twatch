@@ -34,6 +34,8 @@ vi.mock('@/lib/api', () => ({
     preview: vi.fn(),
     watchFile: vi.fn(),
     downloadFiles: vi.fn(),
+    resetProgress: vi.fn(),
+    setHistoryWatched: vi.fn(),
     openHistory: vi.fn(),
     continueWatching: vi.fn(),
     covers: vi.fn(),
@@ -116,6 +118,8 @@ beforeEach(() => {
   vi.mocked(api.catalogLocal).mockResolvedValue([])
   vi.mocked(api.continueWatching).mockResolvedValue([])
   vi.mocked(api.recordCatalogOrigin).mockResolvedValue({ ok: true })
+  vi.mocked(api.resetProgress).mockResolvedValue({ ok: true })
+  vi.mocked(api.setHistoryWatched).mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -475,6 +479,38 @@ describe('HomePage', () => {
     await waitFor(() => expect(api.openHistory).toHaveBeenCalledWith(progressItem.url))
     await waitFor(() => expect(api.watchFile).toHaveBeenCalledWith(2))
     expect(await screen.findByText('Player route')).toBeInTheDocument()
+  })
+
+  it('clears and marks continue watching progress from the shelf', async () => {
+    const progressItem: ContinueWatchingItem = {
+      id: 'history:magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+      source: 'download',
+      title: 'Demo Torrent',
+      subtitle: 'Episode.01.mkv',
+      position: 120,
+      duration: 600,
+      progress: 0.2,
+      updatedAt: 1_700_000_000,
+      url: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+      libraryId: null,
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.continueWatching).mockResolvedValue([progressItem])
+    renderPage('/')
+
+    expect(await screen.findByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Demo Torrent watched' }))
+    await waitFor(() => expect(api.setHistoryWatched).toHaveBeenCalledWith(progressItem.url, true))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear progress for Demo Torrent' }))
+    await waitFor(() =>
+      expect(api.resetProgress).toHaveBeenCalledWith({
+        source: 'history',
+        url: progressItem.url,
+        libraryId: undefined,
+      }),
+    )
+    await waitFor(() => expect(api.resetProgress).toHaveBeenCalledTimes(1))
   })
 
   it('shows the plugin setup hint when no plugins are installed', async () => {

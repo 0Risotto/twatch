@@ -3,12 +3,14 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Copy, Eye } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 
 import { api } from '@/lib/api'
 import { fileKind } from '@/lib/fileIcons'
 import { formatBytes } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
+import { useStableDownload } from '@/store/useStableDownload'
 
 import { usePlayback } from '@/features/player/playbackContext'
 import { downloadTrack } from '@/features/player/playbackTrack'
@@ -21,7 +23,6 @@ export function PlayerPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const downloads = useAppStore(state => state.downloads)
   const addToast = useAppStore(state => state.addToast)
   const {
     track: activeTrack,
@@ -45,13 +46,14 @@ export function PlayerPage() {
   const libraryEntry =
     (requestedLibraryId && library.data?.find(entry => entry.id === requestedLibraryId)) || null
 
-  const autoDownload =
-    !requestedId && !requestedLibraryId && !activeTrack
-      ? (downloads.find(item => item.media.streamPath) ??
-        downloads.find(item => item.isStreaming) ??
-        null)
-      : null
-  const autoId = autoDownload?.id ?? null
+  const autoId = useAppStore(state => {
+    if (requestedId || requestedLibraryId || activeTrack) return null
+    const list = state.downloads
+    return (
+      (list.find(item => item.media.streamPath) ?? list.find(item => item.isStreaming))?.id ?? null
+    )
+  })
+  const autoDownload = useStableDownload(autoId)
 
   useEffect(() => {
     if (requestedId) activate(requestedId)
@@ -76,7 +78,7 @@ export function PlayerPage() {
     if (autoId) activate(autoId)
   }, [activate, autoId])
 
-  const requestedDownload = requestedId ? downloads.find(item => item.id === requestedId) : null
+  const requestedDownload = useStableDownload(requestedId)
   const track = requestedLibraryId
     ? activeTrack?.source === 'library' && activeTrack.library?.id === requestedLibraryId
       ? activeTrack
@@ -87,23 +89,38 @@ export function PlayerPage() {
 
   const download = track?.download ?? null
   const directAudio = useDirectAudioProbe(track)
-  const streamUrl = directAudio.pending
-    ? null
-    : directAudio.useHls && track
-      ? hlsUrlFor(track)
-      : (track?.streamPath ?? null)
-  const kind = fileKind(track?.media.filename ?? '')
-  const video = track?.media.kind === 'video'
-  const audio = track?.media.kind === 'audio'
-  const image = track?.media.kind === 'image'
+  const streamUrl = directAudio.useHls && track ? hlsUrlFor(track) : (track?.streamPath ?? null)
+  const preparingDraft = Boolean(download) && !streamUrl && download?.state !== 'failed'
+  const liveDownload = useAppStore(
+    useShallow(state => {
+      if (!preparingDraft || !download) return null
+      const item = state.downloads.find(candidate => candidate.id === download.id)
+      if (!item) return null
+      return {
+        progress: item.progress,
+        speed: item.speed,
+        peers: item.peers,
+        etaSeconds: item.etaSeconds,
+        state: item.state,
+      }
+    }),
+  )
+  const displayDownload = download && liveDownload ? { ...download, ...liveDownload } : download
+  const displayTrack =
+    track && displayDownload && displayDownload !== download
+      ? { ...track, download: displayDownload }
+      : track
+  const kind = fileKind(displayTrack?.media.filename ?? '')
+  const video = displayTrack?.media.kind === 'video'
+  const audio = displayTrack?.media.kind === 'audio'
+  const image = displayTrack?.media.kind === 'image'
   const previewable = video || audio || image
-  const preparing =
-    Boolean(directAudio.pending) ||
-    (Boolean(download) && !streamUrl && download?.state !== 'failed')
+  const preparing = Boolean(displayDownload) && !streamUrl && displayDownload?.state !== 'failed'
   const probingAudio = directAudio.pending
-  const waitingForPeers = Boolean(download) && download?.peers === 0 && download?.speed === 0
-  const error = Boolean(track) && (player.state.error || download?.state === 'failed')
-  const dockActive = Boolean(track && streamUrl && (video || audio) && !error)
+  const waitingForPeers =
+    Boolean(displayDownload) && displayDownload?.peers === 0 && displayDownload?.speed === 0
+  const error = Boolean(displayTrack) && (player.state.error || displayDownload?.state === 'failed')
+  const dockActive = Boolean(displayTrack && streamUrl && (video || audio) && !error)
 
   const goBack = () => {
     const from = (location.state as { from?: string } | null)?.from
@@ -136,7 +153,7 @@ export function PlayerPage() {
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-black">
       <PlayerSlot
-        track={track}
+        track={displayTrack!}
         kind={kind}
         streamUrl={streamUrl}
         coverUrl={cover?.url ?? null}
@@ -164,9 +181,11 @@ export function PlayerPage() {
           <ArrowLeft className="size-[18px]" />
         </button>
         <div className="min-w-0 pt-0.5">
-          <h1 className="truncate text-base font-semibold text-white sm:text-lg">{track.title}</h1>
+          <h1 className="truncate text-base font-semibold text-white sm:text-lg">
+            {displayTrack?.title}
+          </h1>
           <p className="mt-1 truncate text-xs text-white/55 sm:text-[13px]">
-            {track.subtitle} · {formatBytes(track.size)}
+            {displayTrack?.subtitle} · {formatBytes(displayTrack?.size ?? 0)}
           </p>
         </div>
         <div className="pointer-events-auto ml-auto flex items-center gap-2">

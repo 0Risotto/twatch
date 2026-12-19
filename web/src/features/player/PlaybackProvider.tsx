@@ -12,6 +12,7 @@ import { onLiveFrame, sendLiveMessage } from '@/lib/liveSocket'
 import { useHlsDuration } from '@/lib/useHlsDuration'
 
 import { useAppStore } from '@/store/app'
+import { useStableDownload } from '@/store/useStableDownload'
 
 import type { PlaybackContextValue } from './playbackContext'
 import { NEXT_UP_SECONDS, PlaybackContext } from './playbackContext'
@@ -100,7 +101,6 @@ function forgetActiveDownload(): void {
 
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   useSingleMediaPlayback()
-  const downloads = useAppStore(state => state.downloads)
   const booted = useAppStore(state => state.booted)
   const addToast = useAppStore(state => state.addToast)
   const location = useLocation()
@@ -129,9 +129,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const activeLibraryIdRef = useRef<string | null>(null)
   const activeStreamIdRef = useRef<number | null>(null)
 
-  const storeDownload = activeId
-    ? (downloads.find(download => download.id === activeId) ?? null)
-    : null
+  const storeDownload = useStableDownload(activeId)
   const download = storeDownload ?? (fallback && fallback.id === activeId ? fallback : null)
   activeStreamIdRef.current = download?.isStreaming ? download.id : null
 
@@ -149,6 +147,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     [activeLibrary, activeLibraryEntries, download],
   )
   const directAudio = useDirectAudioProbe(track)
+
+  // If the audio-track probe resolves to HLS after direct playback already
+  // started, carry the current position across the source switch.
+  const probeWasHls = useRef(false)
+  useEffect(() => {
+    const wasHls = probeWasHls.current
+    probeWasHls.current = directAudio.useHls
+    if (!directAudio.useHls || wasHls || !track) return
+    const resumeAt = rawPlayerRef.current?.clock.getSnapshot().currentTime ?? 0
+    if (resumeAt > 5) setHlsFallback({ key: track.key, resumeAt })
+  }, [directAudio.useHls, track])
 
   // Renew the server-side stream lease while this browser has the stream open.
   // The lease keeps the file selected even when other tabs stream other files
@@ -214,9 +223,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const useHlsSource = directAudio.useHls || fallbackActive
   const hlsActive = track?.media.playback === 'hls' || useHlsSource
   const fallbackResume = fallbackActive ? (hlsFallback?.resumeAt ?? null) : null
-  const effectiveStreamPath = directAudio.pending
-    ? null
-    : hlsActive && track
+  // Never block direct playback on the optional audio-track probe. A
+  // single-audio MP4 starts immediately; if the probe later detects multiple
+  // tracks on a browser without native audio-track support, the memoized
+  // playback track switches to HLS and the media surface follows.
+  const effectiveStreamPath =
+    hlsActive && track
       ? (hlsUrlFor(track, clientId) ?? track.streamPath)
       : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
@@ -403,6 +415,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     [releaseCurrentStream],
   )
 
+  const restoreCandidateReady = useAppStore(state => {
+    const id = restoreId.current
+    return (
+      id !== null && state.downloads.some(item => item.id === id && Boolean(item.media?.streamPath))
+    )
+  })
+
   // Restore the last stream after a reload, but keep it paused. If the daemon
   // restarted and the stream is gone, leave the saved download in the list
   // rather than opening an empty miniplayer.
@@ -415,14 +434,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     restoreTried.current = true
     const id = restoreId.current
     if (!id) return
-    const candidate = downloads.find(item => item.id === id)
-    if (candidate?.media?.streamPath) {
+    if (restoreCandidateReady) {
       setRestoredPause(true)
       activate(id, { restored: true })
     } else {
       forgetActiveDownload()
     }
-  }, [activate, activeId, activeLibrary, booted, downloads])
+  }, [activate, activeId, activeLibrary, booted, restoreCandidateReady])
 
   const switchTo = useCallback(
     async (index: number) => {
@@ -728,24 +746,34 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       volume: state.volume,
       muted: state.muted,
       buffered: [],
-      downloadedBytes: download ? download.downloaded : null,
-      totalBytes: download ? download.totalSize : null,
-      downloadProgress: download ? download.progress : null,
-      downloadSpeed: download ? download.speed : null,
-      peers: download ? download.peers : null,
+      downloadedBytes: null,
+      totalBytes: track?.download?.totalSize ?? null,
+      downloadProgress: null,
+      downloadSpeed: null,
+      peers: null,
       subtitleTrack: subtitles.selected,
       updatedAtMs: 0,
     }
-  }, [clientId, dockActive, download, player.state, subtitles.selected, track])
+  }, [clientId, dockActive, player.state, subtitles.selected, track])
   const liveSnapshotRef = useRef(liveSnapshot)
   liveSnapshotRef.current = liveSnapshot
 
   const buildLiveSnapshot = useCallback((): PlaybackSnapshot => {
     const clock = rawPlayerRef.current?.clock.getSnapshot() ?? { currentTime: 0, buffered: [] }
+    const activeDownloadId = activeRef.current
+    const liveDownload =
+      activeDownloadId === null
+        ? null
+        : (useAppStore.getState().downloads.find(item => item.id === activeDownloadId) ?? null)
     return {
       ...liveSnapshotRef.current,
       position: clock.currentTime,
       buffered: clock.buffered.map(range => ({ start: range.start, end: range.end })),
+      downloadedBytes: liveDownload?.downloaded ?? null,
+      totalBytes: liveDownload?.totalSize ?? liveSnapshotRef.current.totalBytes,
+      downloadProgress: liveDownload?.progress ?? null,
+      downloadSpeed: liveDownload?.speed ?? null,
+      peers: liveDownload?.peers ?? null,
       updatedAtMs: Date.now(),
     }
   }, [])
@@ -769,7 +797,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       })
     }
     send(true)
-    const timer = window.setInterval(() => send(), 250)
+    const timer = window.setInterval(() => send(), 500)
     return () => {
       window.clearInterval(timer)
       sendLiveMessage({
