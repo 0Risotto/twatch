@@ -406,11 +406,11 @@ impl Gateway {
         if !started_names.is_empty() || !completed_names.is_empty() {
             {
                 let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
-                if let Some(session) = guard.as_mut() {
-                    if same_torrent(&session.url, &url) {
-                        session.mark_downloading(&started_names);
-                        session.mark_downloaded(&completed_names);
-                    }
+                if let Some(session) = guard.as_mut()
+                    && same_torrent(&session.url, &url)
+                {
+                    session.mark_downloading(&started_names);
+                    session.mark_downloaded(&completed_names);
                 }
             }
             for name in &completed_names {
