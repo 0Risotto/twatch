@@ -26,15 +26,34 @@ impl Gateway {
                     && !matches!(entry.state, DownloadState::Failed)
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
             }) {
+                let was_paused = downloads[index].state == DownloadState::Paused;
                 downloads[index].touch_stream();
-                Some((downloads[index].snapshot(), downloads[index].torrent_id))
+                if was_paused {
+                    downloads[index].state = DownloadState::Streaming;
+                }
+                Some((downloads[index].snapshot(), downloads[index].torrent_id, was_paused))
             } else {
                 None
             }
         };
-        if let Some((snapshot, torrent_id)) = reused {
+        if let Some((snapshot, torrent_id, was_paused)) = reused {
             if let Some(torrent_id) = torrent_id {
                 self.spawn_selection_update(torrent_id);
+                if was_paused {
+                    let torrent = self.torrent.clone();
+                    self.spawner.spawn(Box::pin(async move {
+                        if let Err(error) = torrent.resume(&torrent_id).await {
+                            tracing::warn!(
+                                torrent = torrent_id.raw(),
+                                "Could not resume stream torrent: {error:#}"
+                            );
+                        }
+                    }));
+                }
+            }
+            if was_paused {
+                self.emit(GatewayEvent::DownloadsChanged);
+                self.persist_downloads();
             }
             return Ok(snapshot);
         }

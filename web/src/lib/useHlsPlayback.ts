@@ -46,7 +46,7 @@ export function useHlsPlayback(
   const [hlsError, setHlsError] = useState(false)
   const [hlsErrorDetails, setHlsErrorDetails] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const isHls = Boolean(source?.endsWith('.m3u8'))
+  const isHls = Boolean(source && /\.m3u8(?:[?#]|$)/i.test(source))
   const hlsRef = useRef<Hls | null>(null)
   const audioCallbackRef = useRef(options.onAudioController)
   audioCallbackRef.current = options.onAudioController

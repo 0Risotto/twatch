@@ -313,6 +313,12 @@ export function useSubtitleTracks(
         const end = Math.max(start + 0.05, base.end + delay)
         cue.startTime = start
         cue.endTime = end
+        const positionable = cue as VTTCue
+        if (positionable.line === 'auto') {
+          // Lift browser-default bottom cues above the player controls and edge.
+          positionable.snapToLines = false
+          positionable.line = 78
+        }
       }
     }
   }, [delay, mediaRef])
@@ -340,6 +346,7 @@ export function useSubtitleTracks(
   applyAssStyleRef.current = instance => {
     if (!instance) return
     const fontSize = size === 'sm' ? 44 : size === 'lg' ? 72 : 58
+    const marginV = size === 'sm' ? 88 : size === 'lg' ? 128 : 108
     const borderStyle = background === 'none' ? 1 : 3
     const backColour =
       background === 'solid' ? 0x000000e6 : background === 'soft' ? 0x00000099 : 0x00000000
@@ -348,6 +355,7 @@ export function useSubtitleTracks(
         instance as unknown as { styleOverride: (style: Record<string, unknown>) => void }
       ).styleOverride({
         FontSize: fontSize,
+        MarginV: marginV,
         BorderStyle: borderStyle,
         BackColour: backColour,
         Outline: outline ? 2 : 0,

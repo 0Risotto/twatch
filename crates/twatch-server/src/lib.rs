@@ -43,6 +43,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/downloads/{id}/pause", post(routes::pause_download))
         .route("/api/downloads/{id}/resume", post(routes::resume_download))
         .route("/api/downloads/{id}/heartbeat", post(routes::heartbeat_download))
+        .route("/api/downloads/{id}/release", post(routes::release_download_stream))
         .route("/api/downloads/{id}", delete(routes::remove_download))
         .route("/api/library", get(routes::library))
         .route("/api/library/rescan", post(routes::rescan_library))
@@ -84,6 +85,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/embedded-subtitles/{kind}/{id}/{stream_index}", get(routes::embedded_subtitle))
         .route("/api/transcode/download/{id}/meta", get(routes::download_meta))
         .route("/api/transcode/library/{id}/meta", get(routes::library_meta))
+        .route("/api/transcode/download/{id}/stop", post(routes::stop_download))
+        .route("/api/transcode/download/{id}/lease", post(routes::lease_download))
+        .route("/api/transcode/download/{id}/release", post(routes::release_download))
+        .route("/api/transcode/library/{id}/stop", post(routes::stop_library))
+        .route("/api/transcode/library/{id}/lease", post(routes::lease_library))
+        .route("/api/transcode/library/{id}/release", post(routes::release_library))
         .route("/api/transcode/download/{id}/{file}", get(routes::download_file))
         .route("/api/transcode/library/{id}/{file}", get(routes::library_file))
         .route("/api/subtitles/{torrent_id}/{file_idx}", get(subtitles::subtitles))
@@ -112,9 +119,10 @@ pub async fn serve(
     config: ServerConfig,
 ) -> anyhow::Result<()> {
     let state = AppState::new(gateway, Some(stream), &config);
+    let transcode = Arc::clone(&state.transcode);
     let reaper = Arc::clone(&state.transcode);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
+    let reaper_handle = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
@@ -122,6 +130,26 @@ pub async fn serve(
         }
     });
     let app = router(state);
-    axum::serve(listener, app).await?;
-    Ok(())
+    let result = tokio::select! {
+        result = axum::serve(listener, app) => result.map_err(anyhow::Error::from),
+        _ = shutdown_signal() => Ok(()),
+    };
+    reaper_handle.abort();
+    transcode.stop_all().await;
+    result
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = tokio::signal::ctrl_c() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }

@@ -97,6 +97,26 @@ export const api = {
   pauseDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/pause`),
   resumeDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/resume`),
   heartbeatDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/heartbeat`),
+  releaseDownloadStream: (id: number, options?: { keepalive?: boolean }) =>
+    request<{ ok: boolean }>(`/api/downloads/${id}/release`, {
+      method: 'POST',
+      keepalive: options?.keepalive,
+    }),
+  leaseTranscode: (source: 'download' | 'library', id: string | number, clientId: string) =>
+    post<{ ok: boolean }>(`/api/transcode/${source}/${encodeURIComponent(String(id))}/lease`, {
+      clientId,
+    }),
+  releaseTranscode: (
+    source: 'download' | 'library',
+    id: string | number,
+    clientId: string,
+    options?: { keepalive?: boolean },
+  ) =>
+    request<{ ok: boolean }>(`/api/transcode/${source}/${encodeURIComponent(String(id))}/release`, {
+      method: 'POST',
+      body: JSON.stringify({ clientId }),
+      keepalive: options?.keepalive,
+    }),
   removeDownload: (id: number) => del<{ ok: boolean }>(`/api/downloads/${id}`),
 
   library: () => request<LibraryEntry[]>('/api/library'),

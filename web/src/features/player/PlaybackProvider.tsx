@@ -127,11 +127,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const rawPlayerRef = useRef<ReturnType<typeof useMediaPlayer> | null>(null)
   const requestSeekRef = useRef<(target: number) => void>(() => undefined)
   const activeLibraryIdRef = useRef<string | null>(null)
+  const activeStreamIdRef = useRef<number | null>(null)
 
   const storeDownload = activeId
     ? (downloads.find(download => download.id === activeId) ?? null)
     : null
   const download = storeDownload ?? (fallback && fallback.id === activeId ? fallback : null)
+  activeStreamIdRef.current = download?.isStreaming ? download.id : null
 
   useEffect(() => {
     if (storeDownload && fallback?.id === activeId) setFallback(null)
@@ -214,8 +216,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const fallbackResume = fallbackActive ? (hlsFallback?.resumeAt ?? null) : null
   const effectiveStreamPath = directAudio.pending
     ? null
-    : useHlsSource && track
-      ? (hlsUrlFor(track) ?? track.streamPath)
+    : hlsActive && track
+      ? (hlsUrlFor(track, clientId) ?? track.streamPath)
       : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
     if (!track) return null
@@ -243,6 +245,54 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const inlineVideo = !hlsActive && track?.media.playback === 'direct' && video
   const transcodePath = hlsActive && video ? streamUrl : null
   const mode: 'full' | 'mini' = location.pathname === '/player' ? 'full' : 'mini'
+
+  const transcodeSource = hlsActive && track ? track.source : null
+  const transcodeId =
+    hlsActive && track
+      ? track.source === 'download'
+        ? (track.download?.id ?? null)
+        : track.source === 'library'
+          ? (track.library?.id ?? null)
+          : null
+      : null
+
+  // Keep the server-side transcoder alive while this client owns the stream,
+  // including while paused; release immediately when switching/closing.
+  useEffect(() => {
+    if (!transcodeSource || transcodeId === null) return
+    const source = transcodeSource
+    let cancelled = false
+    const lease = () => {
+      if (!cancelled) void api.leaseTranscode(source, transcodeId, clientId).catch(() => {})
+    }
+    const release = (keepalive = false) => {
+      void api.releaseTranscode(source, transcodeId, clientId, { keepalive }).catch(() => {})
+    }
+    lease()
+    const timer = window.setInterval(lease, 20_000)
+    const onPageHide = () => release(true)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.removeEventListener('pagehide', onPageHide)
+      release()
+    }
+  }, [clientId, transcodeId, transcodeSource])
+
+  const releaseCurrentStream = useCallback(() => {
+    const id = activeStreamIdRef.current
+    if (id != null) void api.releaseDownloadStream(id).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const onPageHide = () => {
+      const id = activeStreamIdRef.current
+      if (id != null) void api.releaseDownloadStream(id, { keepalive: true }).catch(() => {})
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [])
 
   useEffect(() => {
     const id = download?.id
@@ -284,63 +334,74 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const hasPrev = queueIndex > 0
   const hasNext = queueIndex >= 0 && queueIndex + 1 < queue.length
 
-  const activate = useCallback((id: number | null, options?: { restored?: boolean }) => {
-    if (id === null) {
-      activeRef.current = null
+  const activate = useCallback(
+    (id: number | null, options?: { restored?: boolean }) => {
+      if (id === null) {
+        releaseCurrentStream()
+        activeRef.current = null
+        activeLibraryIdRef.current = null
+        setActiveId(null)
+        setActiveLibrary(null)
+        forgetActiveDownload()
+        return
+      }
+      if (activeRef.current !== id) releaseCurrentStream()
+      if (
+        activeRef.current !== id &&
+        (activeRef.current !== null || activeLibraryIdRef.current !== null)
+      ) {
+        rawPlayerRef.current?.saveProgress(true)
+      }
+      if (!options?.restored) setRestoredPause(false)
+      if (activeRef.current !== id) {
+        activeRef.current = id
+        setFallback(null)
+      }
       activeLibraryIdRef.current = null
-      setActiveId(null)
       setActiveLibrary(null)
-      forgetActiveDownload()
-      return
-    }
-    if (
-      activeRef.current !== id &&
-      (activeRef.current !== null || activeLibraryIdRef.current !== null)
-    ) {
-      rawPlayerRef.current?.saveProgress(true)
-    }
-    if (!options?.restored) setRestoredPause(false)
-    if (activeRef.current !== id) {
-      activeRef.current = id
-      setFallback(null)
-    }
-    activeLibraryIdRef.current = null
-    setActiveLibrary(null)
-    rememberActiveDownload(id)
-    setActiveId(id)
-    const state = useAppStore.getState()
-    if (!state.downloads.some(item => item.id === id)) {
-      void api
-        .downloads()
-        .then(list => useAppStore.getState().setDownloads(list))
-        .catch(() => {
-          // The next WebSocket snapshot will fill this in.
-        })
-    }
-  }, [])
+      rememberActiveDownload(id)
+      setActiveId(id)
+      const state = useAppStore.getState()
+      if (!state.downloads.some(item => item.id === id)) {
+        void api
+          .downloads()
+          .then(list => useAppStore.getState().setDownloads(list))
+          .catch(() => {
+            // The next WebSocket snapshot will fill this in.
+          })
+      }
+    },
+    [releaseCurrentStream],
+  )
 
-  const activateLibrary = useCallback((entry: LibraryEntry | null, entries?: LibraryEntry[]) => {
-    if (!entry) {
-      activeLibraryIdRef.current = null
-      setActiveLibrary(null)
-      setActiveLibraryEntries([])
-      return
-    }
-    if (
-      activeLibraryIdRef.current !== entry.id &&
-      (activeRef.current !== null || activeLibraryIdRef.current !== null)
-    ) {
-      rawPlayerRef.current?.saveProgress(true)
-    }
-    activeRef.current = null
-    activeLibraryIdRef.current = entry.id
-    setRestoredPause(false)
-    setFallback(null)
-    setActiveId(null)
-    setActiveLibrary(entry)
-    setActiveLibraryEntries(entries ?? [])
-    forgetActiveDownload()
-  }, [])
+  const activateLibrary = useCallback(
+    (entry: LibraryEntry | null, entries?: LibraryEntry[]) => {
+      if (!entry) {
+        activeLibraryIdRef.current = null
+        setActiveLibrary(null)
+        setActiveLibraryEntries([])
+        return
+      }
+      if (activeRef.current !== null || activeStreamIdRef.current !== null) {
+        releaseCurrentStream()
+      }
+      if (
+        activeLibraryIdRef.current !== entry.id &&
+        (activeRef.current !== null || activeLibraryIdRef.current !== null)
+      ) {
+        rawPlayerRef.current?.saveProgress(true)
+      }
+      activeRef.current = null
+      activeLibraryIdRef.current = entry.id
+      setRestoredPause(false)
+      setFallback(null)
+      setActiveId(null)
+      setActiveLibrary(entry)
+      setActiveLibraryEntries(entries ?? [])
+      forgetActiveDownload()
+    },
+    [releaseCurrentStream],
+  )
 
   // Restore the last stream after a reload, but keep it paused. If the daemon
   // restarted and the stream is gone, leave the saved download in the list
@@ -367,6 +428,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     async (index: number) => {
       setNextUpOpen(false)
       rawPlayerRef.current?.saveProgress(true)
+      releaseCurrentStream()
       if (track?.source === 'library' && track.libraryQueue.length > 0) {
         const nextEntry = track.libraryQueue.find((_, queueIndex) => queueIndex === index)
         if (!nextEntry) return
@@ -394,7 +456,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         addToast('error', reason instanceof Error ? reason.message : 'Could not start playback')
       }
     },
-    [activateLibrary, addToast, download, location.pathname, location.state, navigate, track],
+    [
+      activateLibrary,
+      addToast,
+      download,
+      location.pathname,
+      location.state,
+      navigate,
+      releaseCurrentStream,
+      track,
+    ],
   )
 
   const playPrev = useCallback(() => {
@@ -442,12 +513,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!player.state.error || !track || !video || hlsActive) return
-    const transcodeSource = hlsUrlFor(track)
+    const transcodeSource = hlsUrlFor(track, clientId)
     if (!transcodeSource || track.streamPath === transcodeSource) return
     const resumeAt = player.clock.getSnapshot().currentTime
     setHlsFallback({ key: track.key, resumeAt })
     addToast('info', 'Direct playback failed; switching to compatibility mode')
-  }, [addToast, hlsActive, player.clock, player.state.error, track, video])
+  }, [addToast, clientId, hlsActive, player.clock, player.state.error, track, video])
 
   const requestSeek = useCallback(
     (rawTarget: number) => {
@@ -613,6 +684,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const deactivate = useCallback(() => {
     saveProgress(true)
     mediaRef.current?.pause()
+    releaseCurrentStream()
     activeRef.current = null
     activeLibraryIdRef.current = null
     setRestoredPause(false)
@@ -620,7 +692,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setActiveLibrary(null)
     setFallback(null)
     forgetActiveDownload()
-  }, [saveProgress])
+  }, [releaseCurrentStream, saveProgress])
 
   const registerSlot = useCallback((node: HTMLDivElement | null) => setSlot(node), [])
 

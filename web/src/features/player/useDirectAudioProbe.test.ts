@@ -63,6 +63,9 @@ describe('useDirectAudioProbe', () => {
     await waitFor(() => expect(result.current.pending).toBe(false))
     expect(result.current.useHls).toBe(true)
     expect(hlsUrlFor(track)).toBe('/api/transcode/download/101/index.m3u8')
+    expect(hlsUrlFor(track, 'client-1')).toBe(
+      '/api/transcode/download/101/index.m3u8?clientId=client-1',
+    )
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/transcode/download/101/meta',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),

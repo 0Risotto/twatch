@@ -1,9 +1,9 @@
 use std::hash::{Hash, Hasher};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
@@ -42,6 +42,18 @@ fn stream_key(stream_path: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     stream_path.hash(&mut hasher);
     format!("stream-{:016x}", hasher.finish())
+}
+
+#[derive(Deserialize)]
+pub struct TranscodeParams {
+    #[serde(rename = "clientId")]
+    client_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct TranscodeLeaseRequest {
+    #[serde(rename = "clientId")]
+    client_id: String,
 }
 
 #[derive(Serialize)]
@@ -88,9 +100,10 @@ async fn ensure_download(
     state: &AppState,
     id: u64,
     headers: &HeaderMap,
+    client_id: Option<&str>,
 ) -> Result<String, ApiError> {
     let (key, input) = download_input(state, id, headers).await?;
-    state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
+    state.transcode.ensure(&key, &input, Some(&state.token), client_id).await.map_err(|error| {
         tracing::warn!("Transcode start failed: {error}");
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
     })?;
@@ -101,9 +114,10 @@ async fn ensure_library(
     state: &AppState,
     id: &str,
     headers: &HeaderMap,
+    client_id: Option<&str>,
 ) -> Result<String, ApiError> {
     let (key, input) = library_input(state, id, headers).await?;
-    state.transcode.ensure(&key, &input, Some(&state.token)).await.map_err(|error| {
+    state.transcode.ensure(&key, &input, Some(&state.token), client_id).await.map_err(|error| {
         tracing::warn!("Library transcode start failed: {error}");
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
     })?;
@@ -130,10 +144,11 @@ async fn read_file(
 pub async fn download_file(
     State(state): State<AppState>,
     Path((id, file)): Path<(u64, String)>,
+    Query(params): Query<TranscodeParams>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let key = if file == "index.m3u8" {
-        ensure_download(&state, id, &headers).await?
+        ensure_download(&state, id, &headers, params.client_id.as_deref()).await?
     } else {
         download_input(&state, id, &headers)
             .await
@@ -160,10 +175,11 @@ pub async fn download_meta(
 pub async fn library_file(
     State(state): State<AppState>,
     Path((id, file)): Path<(String, String)>,
+    Query(params): Query<TranscodeParams>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if file == "index.m3u8" {
-        ensure_library(&state, &id, &headers).await?;
+        ensure_library(&state, &id, &headers, params.client_id.as_deref()).await?;
     }
     let key = library_key(&id);
     read_file(&state.transcode, &key, &file).await
@@ -183,7 +199,7 @@ pub async fn library_meta(
     }))
 }
 
-pub async fn stop(
+pub async fn stop_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
     headers: HeaderMap,
@@ -191,6 +207,56 @@ pub async fn stop(
     if let Ok((key, _)) = download_input(&state, id, &headers).await {
         state.transcode.stop(&key).await;
     }
+    Json(super::dto::OkResponse { ok: true })
+}
+
+pub async fn stop_library(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Json<super::dto::OkResponse> {
+    state.transcode.stop(&library_key(&id)).await;
+    Json(super::dto::OkResponse { ok: true })
+}
+
+pub async fn lease_download(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    headers: HeaderMap,
+    Json(request): Json<TranscodeLeaseRequest>,
+) -> Json<super::dto::OkResponse> {
+    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+        state.transcode.lease(&key, &request.client_id).await;
+    }
+    Json(super::dto::OkResponse { ok: true })
+}
+
+pub async fn release_download(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    headers: HeaderMap,
+    Json(request): Json<TranscodeLeaseRequest>,
+) -> Json<super::dto::OkResponse> {
+    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+        state.transcode.release(&key, &request.client_id).await;
+    }
+    Json(super::dto::OkResponse { ok: true })
+}
+
+pub async fn lease_library(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<TranscodeLeaseRequest>,
+) -> Json<super::dto::OkResponse> {
+    state.transcode.lease(&library_key(&id), &request.client_id).await;
+    Json(super::dto::OkResponse { ok: true })
+}
+
+pub async fn release_library(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<TranscodeLeaseRequest>,
+) -> Json<super::dto::OkResponse> {
+    state.transcode.release(&library_key(&id), &request.client_id).await;
     Json(super::dto::OkResponse { ok: true })
 }
 

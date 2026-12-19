@@ -525,10 +525,33 @@ async fn transcode_routes_reject_missing_sources() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     let response = app
+        .clone()
         .oneshot(request("/api/transcode/download/99/seg00000.ts", Some("test-token")))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    for path in [
+        "/api/transcode/download/99/lease",
+        "/api/transcode/download/99/release",
+        "/api/transcode/download/99/stop",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(json_request("POST", path, serde_json::json!({ "clientId": "test" })))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let response = app
+        .oneshot(json_request(
+            "POST",
+            "/api/transcode/library/missing-file/release",
+            serde_json::json!({ "clientId": "test" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 fn write_demo_plugin(dir: &Path) {

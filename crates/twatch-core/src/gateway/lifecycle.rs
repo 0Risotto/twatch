@@ -22,12 +22,34 @@ impl Gateway {
     }
 
     pub async fn pause_download(&self, id: DownloadId) -> GatewayResult<()> {
+        self.pause_entry(id, false).await
+    }
+
+    /// Explicitly release a player stream when the player closes or switches away.
+    pub async fn release_download_stream(&self, id: DownloadId) -> GatewayResult<()> {
+        let exists = {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            downloads
+                .iter()
+                .find(|entry| entry.id == id)
+                .is_some_and(|entry| entry.kind.is_streaming())
+        };
+        if !exists {
+            return Ok(());
+        }
+        self.pause_entry(id, true).await
+    }
+
+    async fn pause_entry(&self, id: DownloadId, require_stream: bool) -> GatewayResult<()> {
         let (torrent_id, files, pause_engine) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let entry = downloads
                 .iter_mut()
                 .find(|entry| entry.id == id)
                 .ok_or(GatewayError::DownloadNotFound)?;
+            if require_stream && !entry.kind.is_streaming() {
+                return Ok(());
+            }
             entry.mark_paused();
             let url = entry.url.clone();
             match entry.torrent_id {

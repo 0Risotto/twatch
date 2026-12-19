@@ -51,14 +51,15 @@ function metaUrl(track: PlaybackTrack): string | null {
   return null
 }
 
-export function hlsUrlFor(track: PlaybackTrack): string | null {
-  if (track.source === 'download' && track.download) {
-    return `/api/transcode/download/${track.download.id}/index.m3u8`
-  }
-  if (track.source === 'library' && track.library) {
-    return `/api/transcode/library/${encodeURIComponent(track.library.id)}/index.m3u8`
-  }
-  return null
+export function hlsUrlFor(track: PlaybackTrack, clientId?: string): string | null {
+  const base =
+    track.source === 'download' && track.download
+      ? `/api/transcode/download/${track.download.id}/index.m3u8`
+      : track.source === 'library' && track.library
+        ? `/api/transcode/library/${encodeURIComponent(track.library.id)}/index.m3u8`
+        : null
+  if (!base) return null
+  return clientId ? `${base}?clientId=${encodeURIComponent(clientId)}` : base
 }
 
 async function probe(track: PlaybackTrack): Promise<ProbeResult> {

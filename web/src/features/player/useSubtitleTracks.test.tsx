@@ -321,6 +321,36 @@ describe('useSubtitleTracks ASS rendering', () => {
     await waitFor(() => expect(result.current.loadingEmbedded).toBe(false))
   })
 
+  it('raises default native cues and preserves authored positions', async () => {
+    const media = document.createElement('video')
+    const cues = [
+      { startTime: 1, endTime: 2, line: 'auto', snapToLines: true },
+      { startTime: 1, endTime: 2, line: 10, snapToLines: false },
+    ]
+    Object.defineProperty(media, 'textTracks', {
+      value: [{ mode: 'disabled', cues }],
+    })
+    const mediaRef = { current: media as HTMLMediaElement | null }
+    const containerRef = { current: document.createElement('div') }
+    const canvasRef = { current: document.createElement('canvas') }
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    act(() => result.current.adjustDelay(0.5))
+
+    await waitFor(() => expect(cues[0].startTime).toBe(1.5))
+    expect(cues[0].line).toBe(78)
+    expect(cues[0].snapToLines).toBe(false)
+    expect(cues[1].line).toBe(10)
+  })
+
   it('applies and remembers subtitle background and outline preferences', async () => {
     const { mediaRef, containerRef, canvasRef } = refs()
     const { result } = renderHook(() =>
@@ -368,7 +398,7 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(instance.options.subContent).toBe(external.content)
     expect(instance.options.subUrl).toBeUndefined()
     expect(instance.styleOverride).toHaveBeenCalledWith(
-      expect.objectContaining({ BorderStyle: 3, Outline: 2, Shadow: 0 }),
+      expect.objectContaining({ BorderStyle: 3, MarginV: 108, Outline: 2, Shadow: 0 }),
     )
     expect(result.current.nativeTracks).toHaveLength(1)
     expect(result.current.nativeTracks[0].url).toContain('data:text/vtt')

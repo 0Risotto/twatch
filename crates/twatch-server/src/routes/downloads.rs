@@ -19,6 +19,14 @@ pub async fn pause_download(
     Ok(Json(OkResponse { ok: true }))
 }
 
+pub async fn release_download_stream(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.release_download_stream(DownloadId::new(id)).await?;
+    Ok(Json(OkResponse { ok: true }))
+}
+
 pub async fn resume_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,

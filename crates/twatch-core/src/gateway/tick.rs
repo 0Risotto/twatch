@@ -210,23 +210,58 @@ impl Gateway {
     /// their files leave the shared selection.
     fn expire_stream_leases(&self) {
         let now = Instant::now();
-        let mut torrents = Vec::new();
+        let mut torrents = HashSet::new();
+        let mut changed = false;
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             for entry in downloads.iter_mut() {
                 if entry.kind.is_streaming()
+                    && entry.state != DownloadState::Paused
                     && entry.stream_lease.is_some_and(|lease| {
                         now.saturating_duration_since(lease) >= STREAM_LEASE_TTL
                     })
                 {
-                    entry.stream_lease = None;
+                    entry.mark_paused();
+                    changed = true;
                     if let Some(torrent_id) = entry.torrent_id {
-                        torrents.push(torrent_id);
+                        torrents.insert(torrent_id);
                     }
                 }
             }
         }
-        self.spawn_selection_updates(torrents);
+        if changed {
+            self.emit(GatewayEvent::DownloadsChanged);
+            self.persist_downloads();
+        }
+        for torrent_id in torrents {
+            let (files, pause_engine) = {
+                let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                let files = desired_files(&downloads, torrent_id);
+                let pause_engine = !downloads.iter().any(|other| {
+                    other.torrent_id == Some(torrent_id)
+                        && (other.stream_lease_live(now)
+                            || (!other.kind.is_streaming()
+                                && other.state == DownloadState::Downloading))
+                });
+                (files, pause_engine)
+            };
+            let torrent = self.torrent.clone();
+            self.spawner.spawn(Box::pin(async move {
+                if pause_engine {
+                    if let Err(error) = torrent.pause(&torrent_id).await {
+                        tracing::warn!(
+                            torrent = torrent_id.raw(),
+                            "Could not pause expired stream torrent: {error:#}"
+                        );
+                    }
+                } else if let Err(error) = torrent.update_files(&torrent_id, &files).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not update selected files after lease expiry: {error:#}"
+                    );
+                }
+            }));
+        }
     }
 
     /// Recompute and apply the union of files each shared torrent should keep

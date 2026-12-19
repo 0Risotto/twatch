@@ -21,7 +21,8 @@ use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
+const SESSION_IDLE_TTL: Duration = Duration::from_secs(90);
+const CLIENT_LEASE_TTL: Duration = Duration::from_secs(45);
 const PROBE_TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_PROBE_CACHE: usize = 256;
 /// Keep the number of concurrent ffmpeg jobs bounded.  Multi-stream playback
@@ -67,6 +68,19 @@ struct Session {
     child: Child,
     duration: Option<f64>,
     last_access: Instant,
+    leases: HashMap<String, Instant>,
+}
+
+fn session_needs_reap(session: &mut Session) -> bool {
+    let had_leases = !session.leases.is_empty();
+    session.leases.retain(|_, seen| seen.elapsed() < CLIENT_LEASE_TTL);
+    (had_leases && session.leases.is_empty()) || session.last_access.elapsed() >= SESSION_IDLE_TTL
+}
+
+async fn terminate_session(mut session: Session) {
+    let _ = session.child.kill().await;
+    let _ = session.child.wait().await;
+    let _ = tokio::fs::remove_dir_all(&session.dir).await;
 }
 
 impl Drop for Session {
@@ -157,6 +171,7 @@ impl TranscodeService {
         key: &str,
         input_url: &str,
         token: Option<&str>,
+        client_id: Option<&str>,
     ) -> Result<PathBuf, String> {
         if !valid_key(key) {
             return Err("Invalid transcode key".into());
@@ -164,24 +179,25 @@ impl TranscodeService {
         let dir = self.root.join(key);
         let mut sessions = self.sessions.lock().await;
         let stale: Vec<String> = sessions
-            .iter()
-            .filter(|(_, session)| session.last_access.elapsed() >= SESSION_TTL)
-            .map(|(key, _)| key.clone())
+            .iter_mut()
+            .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
             .collect();
         for stale_key in stale {
-            if let Some(mut session) = sessions.remove(&stale_key) {
-                let _ = session.child.kill().await;
-                let _ = tokio::fs::remove_dir_all(&session.dir).await;
+            if let Some(session) = sessions.remove(&stale_key) {
+                terminate_session(session).await;
             }
         }
 
         if let Some(session) = sessions.get_mut(key) {
             if playlist_ready(&session.dir).await {
                 session.last_access = Instant::now();
+                if let Some(client_id) = client_id {
+                    session.leases.insert(client_id.to_owned(), Instant::now());
+                }
                 return Ok(session.dir.clone());
             }
-            if let Some(mut old) = sessions.remove(key) {
-                let _ = old.child.kill().await;
+            if let Some(old) = sessions.remove(key) {
+                terminate_session(old).await;
             }
             let _ = tokio::fs::remove_dir_all(&dir).await;
         }
@@ -194,9 +210,8 @@ impl TranscodeService {
             else {
                 break;
             };
-            if let Some(mut session) = sessions.remove(&oldest) {
-                let _ = session.child.kill().await;
-                let _ = tokio::fs::remove_dir_all(&session.dir).await;
+            if let Some(session) = sessions.remove(&oldest) {
+                terminate_session(session).await;
             }
         }
 
@@ -287,6 +302,10 @@ impl TranscodeService {
             format!("Could not launch ffmpeg: {error}")
         })?;
 
+        let mut leases = HashMap::new();
+        if let Some(client_id) = client_id {
+            leases.insert(client_id.to_owned(), Instant::now());
+        }
         sessions.insert(
             key.to_owned(),
             Session {
@@ -294,6 +313,7 @@ impl TranscodeService {
                 child,
                 duration: probe.duration,
                 last_access: Instant::now(),
+                leases,
             },
         );
 
@@ -305,6 +325,9 @@ impl TranscodeService {
                 }
                 if let Some(session) = sessions.get_mut(key) {
                     session.last_access = Instant::now();
+                    if let Some(client_id) = client_id {
+                        session.leases.insert(client_id.to_owned(), Instant::now());
+                    }
                 }
                 return Ok(dir);
             }
@@ -361,34 +384,70 @@ impl TranscodeService {
         tokio::fs::read(session.dir.join(file)).await.ok()
     }
 
-    /// Stop a session and remove its temporary segments.
+    /// Renew a client's ownership of an existing transcoder session.
+    pub async fn lease(&self, key: &str, client_id: &str) -> bool {
+        if !valid_key(key) || client_id.is_empty() {
+            return false;
+        }
+        let mut sessions = self.sessions.lock().await;
+        let Some(session) = sessions.get_mut(key) else {
+            return false;
+        };
+        let now = Instant::now();
+        session.leases.insert(client_id.to_owned(), now);
+        session.last_access = now;
+        true
+    }
+
+    /// Release one client. The ffmpeg process stops as soon as the last client leaves.
+    pub async fn release(&self, key: &str, client_id: &str) {
+        if !valid_key(key) || client_id.is_empty() {
+            return;
+        }
+        let mut sessions = self.sessions.lock().await;
+        let should_stop = if let Some(session) = sessions.get_mut(key) {
+            session.leases.remove(client_id);
+            session.leases.is_empty()
+        } else {
+            false
+        };
+        if should_stop && let Some(session) = sessions.remove(key) {
+            terminate_session(session).await;
+        }
+    }
+
+    /// Force-stop a session and remove its temporary segments.
     pub async fn stop(&self, key: &str) {
         if !valid_key(key) {
             return;
         }
         let mut sessions = self.sessions.lock().await;
-        if let Some(mut session) = sessions.remove(key) {
-            let _ = session.child.kill().await;
-            let _ = tokio::fs::remove_dir_all(&session.dir).await;
+        if let Some(session) = sessions.remove(key) {
+            terminate_session(session).await;
         }
     }
 
-    /// Kill transcodes that nobody has read from for a while. This keeps
-    /// abandoned ffmpeg jobs from consuming a core for the whole file.
+    /// Force-stop every active transcode session (used during daemon shutdown).
+    pub async fn stop_all(&self) {
+        let mut sessions = self.sessions.lock().await;
+        for (_, session) in sessions.drain() {
+            terminate_session(session).await;
+        }
+    }
+
+    /// Kill transcodes that nobody owns or has read from for a while.
     pub async fn reap_idle(&self) {
         let mut sessions = self.sessions.lock().await;
         for session in sessions.values_mut() {
             let _ = session.child.try_wait();
         }
         let stale: Vec<String> = sessions
-            .iter()
-            .filter(|(_, session)| session.last_access.elapsed() >= SESSION_TTL)
-            .map(|(key, _)| key.clone())
+            .iter_mut()
+            .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
             .collect();
         for key in stale {
-            if let Some(mut session) = sessions.remove(&key) {
-                let _ = session.child.kill().await;
-                let _ = tokio::fs::remove_dir_all(&session.dir).await;
+            if let Some(session) = sessions.remove(&key) {
+                terminate_session(session).await;
             }
         }
     }
@@ -573,7 +632,8 @@ mod tests {
         }
 
         let service = TranscodeService::new(scratch.join("hls"));
-        let result = service.ensure("fixture", source.to_str().expect("utf8 path"), None).await;
+        let result =
+            service.ensure("fixture", source.to_str().expect("utf8 path"), None, None).await;
         let dir = result.expect("transcode should produce HLS");
         let playlist = std::fs::read_to_string(dir.join("index.m3u8")).expect("playlist");
         assert!(playlist.contains("#EXTINF"));
@@ -581,6 +641,51 @@ mod tests {
         assert!(service.read("fixture", "seg00000.ts").await.is_some());
 
         service.stop("fixture").await;
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    #[tokio::test]
+    async fn releasing_the_last_client_stops_the_transcoder() {
+        if !ffmpeg_available().await {
+            return;
+        }
+        let scratch = scratch_dir();
+        std::fs::create_dir_all(&scratch).expect("create scratch");
+        let source = scratch.join("lease-sample.mka");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-t",
+                "2",
+                "-c:a",
+                "flac",
+            ])
+            .arg(&source)
+            .status()
+            .await
+            .expect("run ffmpeg fixture");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+
+        let service = TranscodeService::new(scratch.join("hls"));
+        service
+            .ensure("fixture-lease", source.to_str().expect("utf8 path"), None, Some("client-a"))
+            .await
+            .expect("transcode should start");
+        assert!(service.lease("fixture-lease", "client-b").await);
+        service.release("fixture-lease", "client-a").await;
+        assert!(service.read("fixture-lease", "index.m3u8").await.is_some());
+        service.release("fixture-lease", "client-b").await;
+        assert!(service.read("fixture-lease", "index.m3u8").await.is_none());
+
         let _ = std::fs::remove_dir_all(scratch);
     }
 
@@ -617,7 +722,7 @@ mod tests {
 
         let service = TranscodeService::new(scratch.join("hls"));
         let dir = service
-            .ensure("fixture-audio", source.to_str().expect("utf8 path"), None)
+            .ensure("fixture-audio", source.to_str().expect("utf8 path"), None, None)
             .await
             .expect("audio-only transcode should produce HLS");
         let playlist = std::fs::read_to_string(dir.join("index.m3u8")).expect("playlist");
@@ -722,7 +827,7 @@ mod tests {
 
         let service = TranscodeService::new(scratch.join("hls"));
         let dir = service
-            .ensure("fixture-multi", source.to_str().expect("utf8 path"), None)
+            .ensure("fixture-multi", source.to_str().expect("utf8 path"), None, None)
             .await
             .expect("multi-audio transcode should produce HLS");
 
@@ -854,7 +959,7 @@ seg00000.ts
         assert!(service.read("../escape", "seg00000.ts").await.is_none());
 
         let error = service
-            .ensure("missing", &scratch.join("does-not-exist.mkv").to_string_lossy(), None)
+            .ensure("missing", &scratch.join("does-not-exist.mkv").to_string_lossy(), None, None)
             .await
             .expect_err("missing input should fail");
         assert!(!error.is_empty());

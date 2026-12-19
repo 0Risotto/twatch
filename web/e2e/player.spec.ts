@@ -103,7 +103,7 @@ test('exposes audio and quality menus for HLS playback', async ({ page, isMobile
   await ensureFixtures()
   const entry = await libraryEntry(page, 'E2E.Multi.Audio.mkv')
 
-  await page.route('**/api/transcode/library/*/index.m3u8', async route => {
+  await page.route('**/api/transcode/library/*/index.m3u8*', async route => {
     const response = await route.fetch()
     let body = await response.text()
     const lines = body.split('\n')
