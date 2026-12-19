@@ -254,6 +254,38 @@ describe('useSubtitleTracks ASS rendering', () => {
     ).toBe('English')
   })
 
+  it('loads embedded ASS tracks through raw extraction so JASSUB keeps styling', async () => {
+    mockState.instances.length = 0
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 3,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'ass',
+        default: true,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('English'))
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    expect(mockState.instances[0].options.subUrl).toBe(
+      '/api/embedded-subtitles/download/1/3?format=raw',
+    )
+  })
+
   it('waits for a ready stream before loading embedded subtitles', async () => {
     const spy = vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
       {

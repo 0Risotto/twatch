@@ -119,7 +119,7 @@ export function PlayerSlot({
           </div>
         )}
 
-        {preparing && download && (
+        {preparing && !streamUrl && (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
             <div className="relative grid size-20 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--surface-2)]">
               <PreparingIcon className="size-8 text-[var(--accent)]" />
@@ -132,18 +132,22 @@ export function PlayerSlot({
               <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--muted)]">
                 {probingAudio
                   ? 'Checking the file for multiple audio tracks before playback starts.'
-                  : waitingForPeers
-                    ? 'Waiting for peers. The preview starts automatically once data starts moving.'
-                    : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'}
+                  : download
+                    ? waitingForPeers
+                      ? 'Waiting for peers. The preview starts automatically once data starts moving.'
+                      : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'
+                    : 'Preparing local playback…'}
               </p>
             </div>
-            <div className="w-56">
-              <ProgressBar progress={download.progress} tone="stream" />
-              <p className="mt-2 font-mono text-[10px] tabular text-[var(--muted)]">
-                {formatPercent(download.progress)} · {formatSpeed(download.speed)} ·{' '}
-                {download.peers} peers · {formatEta(download.etaSeconds)} left
-              </p>
-            </div>
+            {download && (
+              <div className="w-56">
+                <ProgressBar progress={download.progress} tone="stream" />
+                <p className="mt-2 font-mono text-[10px] tabular text-[var(--muted)]">
+                  {formatPercent(download.progress)} · {formatSpeed(download.speed)} ·{' '}
+                  {download.peers} peers · {formatEta(download.etaSeconds)} left
+                </p>
+              </div>
+            )}
           </div>
         )}
 

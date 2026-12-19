@@ -14,6 +14,8 @@ const BOOK_EXTENSIONS: &[&str] =
 const IMAGE_EXTENSIONS: &[&str] =
     &["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "tiff", "tif"];
 const DIRECT_VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "webm", "ogv"];
+const DIRECT_AUDIO_EXTENSIONS: &[&str] =
+    &["mp3", "flac", "wav", "aac", "m4a", "ogg", "oga", "opus"];
 
 fn extension(name: &str) -> String {
     name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase()
@@ -38,7 +40,10 @@ pub(crate) fn media_kind(name: &str) -> MediaKind {
 #[must_use]
 pub(crate) fn playback_mode(name: &str) -> PlaybackMode {
     let ext = extension(name);
-    if media_kind(name) == MediaKind::Video && !DIRECT_VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+    let kind = media_kind(name);
+    if (kind == MediaKind::Video && !DIRECT_VIDEO_EXTENSIONS.contains(&ext.as_str()))
+        || (kind == MediaKind::Audio && !DIRECT_AUDIO_EXTENSIONS.contains(&ext.as_str()))
+    {
         PlaybackMode::Hls
     } else {
         PlaybackMode::Direct
@@ -85,6 +90,8 @@ mod tests {
         assert_eq!(playback_mode("movie.mkv"), PlaybackMode::Hls);
         assert_eq!(playback_mode("movie.mp4"), PlaybackMode::Direct);
         assert_eq!(playback_mode("track.flac"), PlaybackMode::Direct);
+        assert_eq!(playback_mode("track.mka"), PlaybackMode::Hls);
+        assert_eq!(playback_mode("track.wma"), PlaybackMode::Hls);
         assert_eq!(playback_mode("book.pdf"), PlaybackMode::Direct);
         assert_eq!(media_kind("track.oga"), MediaKind::Audio);
     }

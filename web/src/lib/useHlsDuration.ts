@@ -7,11 +7,14 @@ function metaUrlFor(source: string): string | null {
 
 /** Probe the source duration so HLS event playlists do not report a growing total. */
 export function useHlsDuration(source: string | null): number | null {
-  const [duration, setDuration] = useState<number | null>(null)
+  const [state, setState] = useState<{ source: string | null; duration: number | null }>({
+    source: null,
+    duration: null,
+  })
 
   useEffect(() => {
-    setDuration(null)
-    if (!source?.endsWith('.m3u8')) return
+    setState({ source, duration: null })
+    if (!source) return
     const metaUrl = metaUrlFor(source)
     if (!metaUrl) return
     const controller = new AbortController()
@@ -21,7 +24,9 @@ export function useHlsDuration(source: string | null): number | null {
       .then((body: { duration?: unknown } | null) => {
         if (controller.signal.aborted || !body) return
         const value = body.duration
-        if (typeof value === 'number' && Number.isFinite(value) && value > 0) setDuration(value)
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          setState({ source, duration: value })
+        }
       })
       .catch(() => {
         // The player still works with the growing HLS duration when metadata fails.
@@ -30,5 +35,5 @@ export function useHlsDuration(source: string | null): number | null {
     return () => controller.abort()
   }, [source])
 
-  return duration
+  return state.source === source ? state.duration : null
 }

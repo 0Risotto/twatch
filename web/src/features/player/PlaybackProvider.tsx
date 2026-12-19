@@ -124,6 +124,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const mediaRef = useRef<HTMLMediaElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const subtitleCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const rawPlayerRef = useRef<ReturnType<typeof useMediaPlayer> | null>(null)
+  const requestSeekRef = useRef<(target: number) => void>(() => undefined)
+  const activeLibraryIdRef = useRef<string | null>(null)
 
   const storeDownload = activeId
     ? (downloads.find(download => download.id === activeId) ?? null)
@@ -284,16 +287,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const activate = useCallback((id: number | null, options?: { restored?: boolean }) => {
     if (id === null) {
       activeRef.current = null
+      activeLibraryIdRef.current = null
       setActiveId(null)
       setActiveLibrary(null)
       forgetActiveDownload()
       return
+    }
+    if (
+      activeRef.current !== id &&
+      (activeRef.current !== null || activeLibraryIdRef.current !== null)
+    ) {
+      rawPlayerRef.current?.saveProgress(true)
     }
     if (!options?.restored) setRestoredPause(false)
     if (activeRef.current !== id) {
       activeRef.current = id
       setFallback(null)
     }
+    activeLibraryIdRef.current = null
     setActiveLibrary(null)
     rememberActiveDownload(id)
     setActiveId(id)
@@ -310,11 +321,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const activateLibrary = useCallback((entry: LibraryEntry | null, entries?: LibraryEntry[]) => {
     if (!entry) {
+      activeLibraryIdRef.current = null
       setActiveLibrary(null)
       setActiveLibraryEntries([])
       return
     }
+    if (
+      activeLibraryIdRef.current !== entry.id &&
+      (activeRef.current !== null || activeLibraryIdRef.current !== null)
+    ) {
+      rawPlayerRef.current?.saveProgress(true)
+    }
     activeRef.current = null
+    activeLibraryIdRef.current = entry.id
     setRestoredPause(false)
     setFallback(null)
     setActiveId(null)
@@ -347,6 +366,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const switchTo = useCallback(
     async (index: number) => {
       setNextUpOpen(false)
+      rawPlayerRef.current?.saveProgress(true)
       if (track?.source === 'library' && track.libraryQueue.length > 0) {
         const nextEntry = track.libraryQueue.find((_, queueIndex) => queueIndex === index)
         if (!nextEntry) return
@@ -386,15 +406,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [hasNext, queue, queueIndex, switchTo])
 
   const dismissNextUp = useCallback(() => setNextUpOpen(false), [])
+  const playNextRef = useRef(playNext)
+  playNextRef.current = playNext
 
   useEffect(() => {
     if (!nextUpOpen) return
     const timer = window.setTimeout(() => {
       setNextUpOpen(false)
-      playNext()
+      playNextRef.current()
     }, NEXT_UP_SECONDS * 1_000)
     return () => window.clearTimeout(timer)
-  }, [nextUpOpen, playNext])
+  }, [nextUpOpen])
 
   useEffect(() => {
     setNextUpOpen(false)
@@ -411,10 +433,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     onEnded: handleEnded,
     onNext: playNext,
     onPrev: playPrev,
+    onSeek: target => requestSeekRef.current(target),
   })
-  const rawPlayerRef = useRef(player)
   rawPlayerRef.current = player
-  const pendingSeeks = useRef(new Map<string, (decision: SeekDecision) => void>())
+  const pendingSeeks = useRef(
+    new Map<string, { respond: (decision: SeekDecision) => void; cancel: () => void }>(),
+  )
 
   useEffect(() => {
     if (!player.state.error || !track || !video || hlsActive) return
@@ -426,26 +450,44 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [addToast, hlsActive, player.clock, player.state.error, track, video])
 
   const requestSeek = useCallback(
-    (target: number) => {
-      if (!track) return
-      const current =
-        mediaRef.current?.currentTime ?? rawPlayerRef.current.clock.getSnapshot().currentTime
+    (rawTarget: number) => {
+      const activePlayer = rawPlayerRef.current
+      if (!track || !activePlayer) return
+      const media = mediaRef.current
+      const current = media?.currentTime ?? activePlayer.clock.getSnapshot().currentTime
+      const mediaDuration = media && Number.isFinite(media.duration) ? media.duration : 0
+      const duration = Math.max(mediaDuration, activePlayer.state.duration)
+      const target = Number.isFinite(rawTarget)
+        ? Math.max(0, duration > 0 ? Math.min(rawTarget, duration) : rawTarget)
+        : current
+      // Latest seek wins: cancel older in-flight requests/timeouts.
+      for (const pending of pendingSeeks.current.values()) pending.cancel()
+      pendingSeeks.current.clear()
       const requestId = makeRequestId()
       let settled = false
       const fallback = window.setTimeout(() => {
         if (!pendingSeeks.current.delete(requestId) || settled) return
         settled = true
-        rawPlayerRef.current.seek(target)
+        activePlayer.seek(target)
       }, 800)
-      pendingSeeks.current.set(requestId, decision => {
+      const cancel = () => {
         if (settled) return
         settled = true
         window.clearTimeout(fallback)
-        if (decision.allow) {
-          rawPlayerRef.current.seek(decision.position ?? target)
-        } else {
-          addToast('warning', decision.reason ?? 'Seek blocked')
-        }
+        pendingSeeks.current.delete(requestId)
+      }
+      pendingSeeks.current.set(requestId, {
+        cancel,
+        respond: decision => {
+          if (settled) return
+          settled = true
+          window.clearTimeout(fallback)
+          if (decision.allow) {
+            activePlayer.seek(decision.position ?? target)
+          } else {
+            addToast('warning', decision.reason ?? 'Seek blocked')
+          }
+        },
       })
       const sent = sendLiveMessage({
         type: 'playback.seekRequest',
@@ -461,12 +503,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         pendingSeeks.current.delete(requestId)
         if (!settled) {
           settled = true
-          rawPlayerRef.current.seek(target)
+          activePlayer.seek(target)
         }
       }
     },
     [addToast, clientId, mediaRef, track],
   )
+  requestSeekRef.current = requestSeek
 
   const policyPlayer = useMemo<ReturnType<typeof useMediaPlayer>>(
     () => ({
@@ -474,7 +517,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       seek: (time: number) => requestSeek(time),
       skip: (delta: number) => {
         const current =
-          mediaRef.current?.currentTime ?? rawPlayerRef.current.clock.getSnapshot().currentTime
+          mediaRef.current?.currentTime ??
+          rawPlayerRef.current?.clock.getSnapshot().currentTime ??
+          0
         requestSeek(current + delta)
       },
     }),
@@ -510,24 +555,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           for (const command of frame.commands) {
             switch (command.command) {
               case 'seek':
-                rawPlayerRef.current.seek(command.position)
+                rawPlayerRef.current?.seek(command.position)
                 break
               case 'play':
-                rawPlayerRef.current.play()
+                rawPlayerRef.current?.play()
                 break
               case 'pause':
-                rawPlayerRef.current.pause()
+                rawPlayerRef.current?.pause()
                 break
               case 'setRate':
-                rawPlayerRef.current.setRate(command.rate)
+                rawPlayerRef.current?.setRate(command.rate)
                 break
             }
           }
         } else if (frame.type === 'playbackSeekDecision') {
-          const resolve = pendingSeeks.current.get(frame.requestId)
-          if (resolve) {
+          const pending = pendingSeeks.current.get(frame.requestId)
+          if (pending) {
             pendingSeeks.current.delete(frame.requestId)
-            resolve({
+            pending.respond({
               allow: frame.allow,
               position: frame.position,
               reason: frame.reason,
@@ -569,6 +614,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     saveProgress(true)
     mediaRef.current?.pause()
     activeRef.current = null
+    activeLibraryIdRef.current = null
     setRestoredPause(false)
     setActiveId(null)
     setActiveLibrary(null)
@@ -623,7 +669,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   liveSnapshotRef.current = liveSnapshot
 
   const buildLiveSnapshot = useCallback((): PlaybackSnapshot => {
-    const clock = rawPlayerRef.current.clock.getSnapshot()
+    const clock = rawPlayerRef.current?.clock.getSnapshot() ?? { currentTime: 0, buffered: [] }
     return {
       ...liveSnapshotRef.current,
       position: clock.currentTime,

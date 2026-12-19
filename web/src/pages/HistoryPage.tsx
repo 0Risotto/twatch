@@ -55,7 +55,9 @@ interface HistoryRowData {
 }
 
 function resumePoint(entry: HistoryEntry): ResumePoint | null {
-  const points = Object.entries(entry.progress ?? {})
+  const points = Object.entries(entry.progress ?? {}).filter(
+    ([, progress]) => progress.position > 0 && progress.duration > 0,
+  )
   if (points.length === 0) return null
   const [name, progress] = points.sort(([, left], [, right]) => right.updatedAt - left.updatedAt)[0]
   const fraction = progress.duration > 0 ? Math.min(1, progress.position / progress.duration) : 0

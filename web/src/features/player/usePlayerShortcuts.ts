@@ -20,7 +20,9 @@ interface ShortcutActions {
 function isInteractive(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return Boolean(
-    target.closest('input, textarea, select, [contenteditable="true"], [role="slider"]'),
+    target.closest(
+      'button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="slider"], [role="tab"]',
+    ),
   )
 }
 

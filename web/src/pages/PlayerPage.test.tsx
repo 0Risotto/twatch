@@ -76,9 +76,15 @@ describe('PlayerPage media modes', () => {
     expect(container.innerHTML).not.toContain('This video needs a native player')
   })
 
-  it('renders an audio element for an audio file', () => {
+  it('renders an audio element for a direct audio file', () => {
     const { container } = renderWith({ ...base, label: 'track.flac', fileNames: ['track.flac'] })
     expect(container.querySelector('audio')).not.toBeNull()
+  })
+
+  it('routes unsupported audio formats through HLS playback', () => {
+    const { container } = renderWith({ ...base, label: 'track.mka', fileNames: ['track.mka'] })
+    expect(container.querySelector('audio')).toBeNull()
+    expect(container.querySelector('video')).not.toBeNull()
   })
 
   it('attaches in-torrent subtitles to the video element', () => {

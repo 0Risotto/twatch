@@ -96,7 +96,7 @@ export function VideoSurface({
       </video>
 
       {hlsError && errorCopy && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/85 px-6 text-center text-white">
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-black/85 px-6 text-center text-white">
           <TriangleAlert className="size-6 text-[var(--warning)]" />
           <p className="text-sm font-semibold">{errorCopy.title}</p>
           <p className="max-w-md text-xs leading-relaxed text-white/60">{errorCopy.description}</p>

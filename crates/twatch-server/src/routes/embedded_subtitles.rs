@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,11 @@ pub struct EmbeddedSubtitle {
     default: bool,
     forced: bool,
     url: String,
+}
+
+#[derive(Deserialize)]
+pub struct EmbeddedSubtitleParams {
+    format: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -240,14 +245,20 @@ pub async fn embedded_subtitles(
 pub async fn embedded_subtitle(
     State(state): State<AppState>,
     Path((kind, id, stream_index)): Path<(String, String, usize)>,
+    Query(params): Query<EmbeddedSubtitleParams>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let input = input_url(&state, &kind, &id, &headers).await?;
+    let raw = params.format.as_deref() == Some("raw");
     let mut command = Command::new("ffmpeg");
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     command.args(["-headers", &format!("Authorization: Bearer {}\r\n", state.token)]);
     command.args(["-i", &input, "-map", &format!("0:{stream_index}")]);
-    command.args(["-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
+    if raw {
+        command.args(["-c:s", "copy", "-f", "ass", "pipe:1"]);
+    } else {
+        command.args(["-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
+    }
 
     let output = tokio::time::timeout(EXTRACT_TIMEOUT, command.output())
         .await
@@ -263,7 +274,14 @@ pub async fn embedded_subtitle(
 
     let mut response = output.stdout.into_response();
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(if raw {
+            "text/x-ssa; charset=utf-8"
+        } else {
+            "text/vtt; charset=utf-8"
+        }),
+    );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("inline"));
     Ok(response)

@@ -35,6 +35,7 @@ const AUDIO = [
 const BOOK = ['epub', 'pdf', 'mobi', 'azw', 'azw3', 'fb2', 'djvu', 'cbz', 'cbr', 'cb7']
 const IMAGE = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'tiff', 'tif']
 const DIRECT_VIDEO = ['mp4', 'm4v', 'webm', 'ogv']
+const DIRECT_AUDIO = ['mp3', 'flac', 'wav', 'aac', 'm4a', 'ogg', 'oga', 'opus']
 
 function extension(name: string): string {
   return name.split('.').pop()?.toLowerCase() ?? ''
@@ -57,7 +58,11 @@ export function mediaForFiles(
         : IMAGE.includes(ext)
           ? 'image'
           : 'other'
-  const playback: PlaybackMode = kind === 'video' && !DIRECT_VIDEO.includes(ext) ? 'hls' : 'direct'
+  const playback: PlaybackMode =
+    (kind === 'video' && !DIRECT_VIDEO.includes(ext)) ||
+    (kind === 'audio' && !DIRECT_AUDIO.includes(ext))
+      ? 'hls'
+      : 'direct'
   const resolvedStreamPath =
     streamPath && playback === 'hls'
       ? id.kind === 'download'

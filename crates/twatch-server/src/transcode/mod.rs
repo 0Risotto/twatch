@@ -206,7 +206,11 @@ impl TranscodeService {
 
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
         let probe = self.cached_probe(input_url, token).await;
-        let multi_audio = probe.audio.len() > 1;
+        let audio_only = probe.video_codec.is_none();
+        if audio_only && probe.audio.is_empty() {
+            return Err("Could not find an audio stream to transcode".into());
+        }
+        let multi_audio = !audio_only && probe.audio.len() > 1;
         let audio_labels = if multi_audio { hls_audio_labels(&probe.audio) } else { Vec::new() };
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
@@ -217,7 +221,9 @@ impl TranscodeService {
             command.args(["-headers", header]);
         }
         command.arg("-i").arg(input_url);
-        if multi_audio {
+        if audio_only {
+            command.args(["-map", "0:a:0"]);
+        } else if multi_audio {
             command.args(["-map", "0:v:0"]);
             for audio in &probe.audio {
                 command.args(["-map", &format!("0:a:{}", audio.index)]);
@@ -227,7 +233,9 @@ impl TranscodeService {
         }
         command.args(["-sn", "-dn"]);
 
-        if probe.video_codec.as_deref() == Some("h264") {
+        if audio_only {
+            command.args(["-vn"]);
+        } else if probe.video_codec.as_deref() == Some("h264") {
             command.args(["-c:v", "copy"]);
         } else {
             command.args([
@@ -569,6 +577,52 @@ mod tests {
         assert!(service.read("fixture", "seg00000.ts").await.is_some());
 
         service.stop("fixture").await;
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    #[tokio::test]
+    async fn produces_audio_only_hls_without_a_video_stream() {
+        if !ffmpeg_available().await {
+            return;
+        }
+        let scratch = scratch_dir();
+        std::fs::create_dir_all(&scratch).expect("create scratch");
+        let source = scratch.join("sample-audio.mka");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-t",
+                "2",
+                "-c:a",
+                "flac",
+            ])
+            .arg(&source)
+            .status()
+            .await
+            .expect("run ffmpeg fixture");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+
+        let service = TranscodeService::new(scratch.join("hls"));
+        let dir = service
+            .ensure("fixture-audio", source.to_str().expect("utf8 path"), None)
+            .await
+            .expect("audio-only transcode should produce HLS");
+        let playlist = std::fs::read_to_string(dir.join("index.m3u8")).expect("playlist");
+        assert!(playlist.contains("#EXTINF"));
+        assert!(!playlist.contains("#EXT-X-STREAM-INF"));
+        assert!(dir.join("seg00000.ts").is_file());
+        assert!(service.duration("fixture-audio").await.is_some_and(|duration| duration > 0.0));
+
+        service.stop("fixture-audio").await;
         let _ = std::fs::remove_dir_all(scratch);
     }
 

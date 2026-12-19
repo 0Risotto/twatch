@@ -205,9 +205,20 @@ export function useSubtitleTracks(
 
   const selectedTrack = tracks.find(track => track.name === selected) ?? null
   const selectedIndex = selectedTrack?.index ?? null
-  const selectedExtension = selectedTrack ? subtitleExtension(selectedTrack.name) : ''
+  const rawNameExtension = selectedTrack ? subtitleExtension(selectedTrack.name) : ''
+  const selectedNameExtension = ['srt', 'vtt', 'ass', 'ssa'].includes(rawNameExtension)
+    ? rawNameExtension
+    : ''
+  const selectedCodec = selectedTrack?.codec?.toLowerCase() ?? ''
+  const selectedExtension =
+    selectedNameExtension ||
+    (selectedCodec === 'ass' || selectedCodec === 'ssa' ? selectedCodec : '')
   const selectedIsAss = selectedExtension === 'ass' || selectedExtension === 'ssa'
   const selectedExternalContent = selectedTrack?.external ? (selectedTrack.content ?? '') : ''
+  const embeddedRawUrl =
+    selectedTrack?.embedded && selectedTrack.url
+      ? `${selectedTrack.url}${selectedTrack.url.includes('?') ? '&' : '?'}format=raw`
+      : null
   const nativeFallback = selectedIsAss && assFailed
 
   const nativeTracks = useMemo<NativeSubtitleTrack[]>(
@@ -358,7 +369,9 @@ export function useSubtitleTracks(
     if (selectedIndex === null || !selectedIsAss || !video || !canvas || assFailed) {
       return
     }
-    if (!selectedExternalContent && torrentId === null) return
+    const subUrl =
+      embeddedRawUrl ?? (torrentId !== null ? rawSubtitleUrl(torrentId, selectedIndex) : null)
+    if (!selectedExternalContent && !subUrl) return
 
     let instance: JASSUB | null = null
     let disposed = false
@@ -379,7 +392,7 @@ export function useSubtitleTracks(
         canvas,
         ...(selectedExternalContent
           ? { subContent: selectedExternalContent }
-          : { subUrl: rawSubtitleUrl(torrentId!, selectedIndex) }),
+          : { subUrl: subUrl! }),
         workerUrl: assetUrl(workerUrl),
         wasmUrl: assetUrl(wasmUrl),
         legacyWasmUrl: assetUrl(legacyWasmUrl),
@@ -441,6 +454,7 @@ export function useSubtitleTracks(
   }, [
     subtitleCanvasRef,
     assFailed,
+    embeddedRawUrl,
     mediaRef,
     selectedExternalContent,
     selectedIsAss,

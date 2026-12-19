@@ -29,6 +29,7 @@ export function PlayerPage() {
     player,
     activate,
     activateLibrary,
+    deactivate,
     registerSlot,
   } = usePlayback()
 
@@ -61,6 +62,17 @@ export function PlayerPage() {
   }, [activateLibrary, library.data, libraryEntry])
 
   useEffect(() => {
+    if (!requestedLibraryId || libraryEntry) return
+    const activeIsRequested =
+      activeTrack?.source === 'library' && activeTrack.library?.id === requestedLibraryId
+    if (activeIsRequested) {
+      if (!library.isLoading) deactivate()
+      return
+    }
+    if (activeTrack) deactivate()
+  }, [activeTrack, deactivate, library.isLoading, libraryEntry, requestedLibraryId])
+
+  useEffect(() => {
     if (autoId) activate(autoId)
   }, [activate, autoId])
 
@@ -85,7 +97,9 @@ export function PlayerPage() {
   const audio = track?.media.kind === 'audio'
   const image = track?.media.kind === 'image'
   const previewable = video || audio || image
-  const preparing = Boolean(download) && !streamUrl && download?.state !== 'failed'
+  const preparing =
+    Boolean(directAudio.pending) ||
+    (Boolean(download) && !streamUrl && download?.state !== 'failed')
   const probingAudio = directAudio.pending
   const waitingForPeers = Boolean(download) && download?.peers === 0 && download?.speed === 0
   const error = Boolean(track) && (player.state.error || download?.state === 'failed')

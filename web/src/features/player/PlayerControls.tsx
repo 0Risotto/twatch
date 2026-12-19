@@ -48,6 +48,8 @@ interface PlayerControlsProps {
   audio: HlsAudioController | null
   externalSubtitleName: string | null
   autoFullscreen: boolean
+  allowPip?: boolean
+  onMenuOpenChange?: (open: boolean) => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
@@ -118,6 +120,8 @@ export function PlayerControls({
   audio,
   externalSubtitleName,
   autoFullscreen,
+  allowPip = true,
+  onMenuOpenChange,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
@@ -145,6 +149,12 @@ export function PlayerControls({
   const subtitleInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    onMenuOpenChange?.(menu !== null)
+  }, [menu, onMenuOpenChange])
+
+  useEffect(() => () => onMenuOpenChange?.(false), [onMenuOpenChange])
+
+  useEffect(() => {
     if (!menu) return
     const onPointerDown = (event: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenu(null)
@@ -159,7 +169,10 @@ export function PlayerControls({
     state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
 
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-4 pt-20 text-white sm:px-6 sm:pb-5">
+    <div
+      data-player-controls
+      className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-4 pt-20 text-white sm:px-6 sm:pb-5"
+    >
       <Seekbar
         clock={clock}
         duration={state.duration}
@@ -251,7 +264,7 @@ export function PlayerControls({
               {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
             </button>
             {menu === 'captions' && (
-              <div className="absolute bottom-12 right-0 w-72 rounded-[14px] border border-white/15 bg-black p-3 shadow-2xl">
+              <div className="absolute bottom-12 right-0 max-h-[min(70vh,560px)] w-72 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-3 shadow-2xl">
                 <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   Subtitles
                 </p>
@@ -335,7 +348,7 @@ export function PlayerControls({
                   <AudioLines className="size-5" />
                 </button>
                 {menu === 'audio' && (
-                  <div className="absolute bottom-11 right-0 w-56 rounded-[3px] border border-white/15 bg-black p-2 shadow-2xl">
+                  <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-56 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
                     <p className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
                       <AudioLines className="size-3" />
                       Audio
@@ -382,7 +395,7 @@ export function PlayerControls({
               <Gauge className="size-5" />
             </button>
             {menu === 'settings' && (
-              <div className="absolute bottom-11 right-0 w-64 rounded-[3px] border border-white/15 bg-black p-2 shadow-2xl">
+              <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-64 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
                 {audio?.qualities && audio.qualities.length > 1 && audio.selectQuality && (
                   <>
                     <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
@@ -617,17 +630,19 @@ export function PlayerControls({
                   ))}
                 </div>
                 <div className="mt-2 border-t border-white/10 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onTogglePip()
-                      setMenu(null)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
-                  >
-                    <PictureInPicture2 className="size-4" />
-                    Picture in picture
-                  </button>
+                  {allowPip && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onTogglePip()
+                        setMenu(null)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
+                    >
+                      <PictureInPicture2 className="size-4" />
+                      Picture in picture
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onToggleAutoFullscreen}

@@ -103,26 +103,40 @@ export function Seekbar({
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault()
     barRef.current?.setPointerCapture(event.pointerId)
+    barRef.current?.focus({ preventScroll: true })
     const percent = percentAt(event.clientX)
     setSeeking(true)
     setHover(percent)
-    seekToPercent(percent)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const percent = percentAt(event.clientX)
     setHover(percent)
-    if (seeking) seekToPercent(percent)
   }
 
   const stopSeeking = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (seeking) {
+    if (!seeking) return
+    try {
       barRef.current?.releasePointerCapture(event.pointerId)
-      setSeeking(false)
+    } catch {
+      // Pointer capture may already be released by the browser.
     }
+    setSeeking(false)
     const percent = percentAt(event.clientX)
     seekToPercent(percent)
     prefetchAround(percent)
+  }
+
+  const cancelSeeking = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (seeking) {
+      try {
+        barRef.current?.releasePointerCapture(event.pointerId)
+      } catch {
+        // Pointer capture may already be released by the browser.
+      }
+      setSeeking(false)
+    }
+    setHover(null)
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -153,7 +167,7 @@ export function Seekbar({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={stopSeeking}
-      onPointerCancel={stopSeeking}
+      onPointerCancel={cancelSeeking}
       onPointerLeave={() => {
         if (!seeking) setHover(null)
       }}

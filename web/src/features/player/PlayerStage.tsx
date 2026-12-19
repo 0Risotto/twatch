@@ -116,7 +116,10 @@ function NextUpOverlay({
       : detail.title
     : file.name
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6">
+    <div
+      data-player-controls
+      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6"
+    >
       <div className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl">
         {detail?.thumbnail ? (
           <div className="relative aspect-video w-full overflow-hidden bg-black">
@@ -299,6 +302,7 @@ export function PlayerStage({
   const [controlsVisible, setControlsVisible] = useState(true)
   const [audioController, setAudioController] = useState<HlsAudioController | null>(null)
   const [playlistOpen, setPlaylistOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
@@ -325,10 +329,13 @@ export function PlayerStage({
   useEffect(() => {
     if (!playlistOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPlaylistOpen(false)
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setPlaylistOpen(false)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [playlistOpen])
 
   useEffect(() => {
@@ -374,7 +381,7 @@ export function PlayerStage({
     if (compact) return
     window.clearTimeout(hideTimer.current)
     hideTimer.current = window.setTimeout(function hide() {
-      if (state.paused) return
+      if (state.paused || menuOpen) return
       const controls = containerRef.current?.querySelector('.player-controls')
       if (controls?.matches(':hover')) {
         hideTimer.current = window.setTimeout(hide, 1_200)
@@ -387,9 +394,9 @@ export function PlayerStage({
   useEffect(() => {
     showControls()
     return () => window.clearTimeout(hideTimer.current)
-    // Controls stay visible while paused; re-arm whenever playback state changes.
+    // Controls stay visible while paused/menu open; re-arm whenever state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.paused])
+  }, [state.paused, menuOpen])
 
   useEffect(() => {
     if (!player.state.resumed) {
@@ -460,10 +467,17 @@ export function PlayerStage({
   }
 
   const toggleFullscreen = () => player.toggleFullscreen(containerRef.current)
-  const showOverlay = compact || controlsVisible || state.paused || playlistOpen
+  const showOverlay = compact || controlsVisible || state.paused || playlistOpen || menuOpen
   const chapters = useMediaChapters(track)
   const touchGestures = usePlayerTouchGestures({
-    enabled: !compact && kind === 'video' && Boolean(streamUrl) && !state.error,
+    enabled:
+      !compact &&
+      kind === 'video' &&
+      Boolean(streamUrl) &&
+      !state.error &&
+      !playlistOpen &&
+      !shortcutsOpen &&
+      !nextUpOpen,
     toggle: player.toggle,
     skip: player.skip,
     getVolume: () => mediaRef.current?.volume ?? player.state.volume,
@@ -561,7 +575,10 @@ export function PlayerStage({
               onClick={() => setPlaylistOpen(false)}
             />
           )}
-          <div className="absolute right-3 top-3 z-30">
+          <div
+            className="absolute right-4 top-[72px] z-30 sm:right-7 sm:top-[84px]"
+            data-player-controls
+          >
             <button
               type="button"
               aria-label="Playlist"
@@ -692,13 +709,30 @@ export function PlayerStage({
               {track.subtitle}
             </p>
           </div>
-          <audio
-            key={streamUrl}
-            ref={mediaRef as RefObject<HTMLAudioElement | null>}
-            src={streamUrl}
-            autoPlay={autoPlay}
-            className="hidden"
-          />
+          {track.media.playback === 'hls' ? (
+            <VideoSurface
+              source={streamUrl}
+              mediaRef={mediaRef}
+              autoPlay={autoPlay}
+              containerClassName="absolute inset-0"
+              className="h-full w-full pointer-events-none opacity-0"
+              onHlsAudioController={setAudioController}
+              preferenceKey={trackPreferenceKey(track)}
+              errorCopy={{
+                title: 'Could not prepare audio playback',
+                description: 'The local transcoder did not start. Retry after checking ffmpeg.',
+                retryLabel: 'Retry transcode',
+              }}
+            />
+          ) : (
+            <audio
+              key={streamUrl}
+              ref={mediaRef as RefObject<HTMLAudioElement | null>}
+              src={streamUrl}
+              autoPlay={autoPlay}
+              className="hidden"
+            />
+          )}
         </div>
       )}
 
@@ -846,6 +880,7 @@ export function PlayerStage({
 
       {shortcutsOpen && !compact && (
         <div
+          data-player-controls
           className="absolute inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"
           onClick={() => setShortcutsOpen(false)}
         >
@@ -962,6 +997,8 @@ export function PlayerStage({
                 audio={audioController}
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
+                allowPip={kind === 'video'}
+                onMenuOpenChange={setMenuOpen}
                 getThumbnail={getThumbnail}
                 getCachedThumbnail={getCachedThumbnail}
                 prefetchThumbnail={prefetchThumbnail}

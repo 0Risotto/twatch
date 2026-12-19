@@ -73,6 +73,7 @@ interface PlayerOptions {
   onEnded?: () => void
   onNext?: () => void
   onPrev?: () => void
+  onSeek?: (time: number) => void
 }
 
 function readBuffered(media: HTMLMediaElement) {
@@ -109,7 +110,7 @@ export function useMediaPlayer(
   mediaRef: RefObject<HTMLMediaElement | null>,
   options: PlayerOptions = {},
 ) {
-  const { artworkUrl, duration: advertisedDuration, onEnded, onNext, onPrev } = options
+  const { artworkUrl, duration: advertisedDuration, onEnded, onNext, onPrev, onSeek } = options
   const addToast = useAppStore(state => state.addToast)
   const [state, setState] = useState<MediaPlayerState>(initialState)
   const [diagnostics, setDiagnostics] = useState<PlaybackDiagnostics>(initialDiagnostics)
@@ -121,7 +122,10 @@ export function useMediaPlayer(
   const hasPlayed = useRef(false)
   const firstFrameRecorded = useRef(false)
   const seekStartedAt = useRef<number | null>(null)
+  const lastAudibleVolume = useRef(1)
   const onEndedRef = useRef(onEnded)
+  const onSeekRef = useRef(onSeek)
+  onSeekRef.current = onSeek
   onEndedRef.current = onEnded
   const onNextRef = useRef(onNext)
   onNextRef.current = onNext
@@ -133,11 +137,11 @@ export function useMediaPlayer(
   const label = track?.title ?? ''
   const torrentName = track?.torrentName ?? ''
   const resumePosition = track?.resumePosition ?? null
+  const isHlsSource = track?.media.playback === 'hls'
   const preferenceKey = trackPreferenceKey(track)
 
-  const saveProgress = useCallback(
-    (force = false) => {
-      const media = mediaRef.current
+  const persistProgress = useCallback(
+    (media: HTMLMediaElement | null, force = false) => {
       if (!media || !url || !label) return
       const { currentTime } = media
       const duration = Math.max(
@@ -145,7 +149,9 @@ export function useMediaPlayer(
         advertisedDuration ?? 0,
       )
       if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return
-      if (currentTime <= 0) return
+      if (currentTime < 0) return
+      // A fresh, never-played stream should not overwrite an existing resume point with 0.
+      if (currentTime === 0 && !hasPlayed.current) return
       const now = Date.now()
       if (!force && now - lastSaved.current < 5_000) return
       lastSaved.current = now
@@ -153,7 +159,11 @@ export function useMediaPlayer(
         // Progress is best-effort; a later tick will retry.
       })
     },
-    [advertisedDuration, label, mediaRef, url],
+    [advertisedDuration, label, url],
+  )
+  const saveProgress = useCallback(
+    (force = false) => persistProgress(mediaRef.current, force),
+    [mediaRef, persistProgress],
   )
 
   useEffect(() => {
@@ -184,7 +194,7 @@ export function useMediaPlayer(
     }
     const onPause = () => {
       sync()
-      saveProgress(true)
+      persistProgress(media, true)
     }
     const onTimeUpdate = () => {
       clock.setTime(media.currentTime)
@@ -227,14 +237,28 @@ export function useMediaPlayer(
     const applyResume = () => {
       if (resumeApplied.current) return
       if (!resumePosition || resumePosition <= 5) return
-      if (!Number.isFinite(media.duration) || media.duration <= 0) return
-      resumeApplied.current = true
-      if (resumePosition >= media.duration - 5) return
-      if (Math.abs(media.currentTime - resumePosition) < 2) return
-      media.currentTime = resumePosition
-      clock.setTime(resumePosition)
-      setState(previous => updateIfChanged(previous, { resumed: true }))
-      addToast('info', `Resuming at ${formatTime(resumePosition)}`)
+      const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0
+      const total = Math.max(mediaDuration, advertisedDuration ?? 0)
+      if (total <= 0) return
+      if (resumePosition >= total - 5) {
+        // HLS event playlists initially report only the generated prefix as duration.
+        // Wait for the probed total (or a growing duration) before deciding it is finished.
+        if (!isHlsSource || advertisedDuration != null) resumeApplied.current = true
+        return
+      }
+      if (Math.abs(media.currentTime - resumePosition) < 2) {
+        resumeApplied.current = true
+        return
+      }
+      try {
+        media.currentTime = resumePosition
+        resumeApplied.current = true
+        clock.setTime(resumePosition)
+        setState(previous => updateIfChanged(previous, { resumed: true }))
+        addToast('info', `Resuming at ${formatTime(resumePosition)}`)
+      } catch {
+        // Metadata/seekable range may still be settling; retry on the next event.
+      }
     }
     const onCanPlay = () => {
       applyResume()
@@ -243,7 +267,12 @@ export function useMediaPlayer(
         updateIfChanged(previous, { waiting: false, error: false, errorDetails: null }),
       )
     }
+    const onDuration = () => {
+      sync()
+      applyResume()
+    }
     const onVolume = () => {
+      if (media.volume > 0 && !media.muted) lastAudibleVolume.current = media.volume
       setState(previous => updateIfChanged(previous, { volume: media.volume, muted: media.muted }))
       writePlaybackPreferences(preferenceKey, { volume: media.volume, muted: media.muted })
     }
@@ -263,7 +292,7 @@ export function useMediaPlayer(
     }
     const onEnded = () => {
       sync()
-      saveProgress(true)
+      persistProgress(media, true)
       onEndedRef.current?.()
     }
     const onFullscreen = () =>
@@ -278,7 +307,7 @@ export function useMediaPlayer(
     media.addEventListener('timeupdate', onTimeUpdate)
     media.addEventListener('loadedmetadata', onLoaded)
     media.addEventListener('loadeddata', onLoaded)
-    media.addEventListener('durationchange', sync)
+    media.addEventListener('durationchange', onDuration)
     media.addEventListener('progress', onProgress)
     media.addEventListener('waiting', onWaiting)
     media.addEventListener('playing', onPlaying)
@@ -296,13 +325,13 @@ export function useMediaPlayer(
     if (media.readyState >= 1) applyResume()
 
     return () => {
-      saveProgress(true)
+      persistProgress(media, true)
       media.removeEventListener('play', onPlay)
       media.removeEventListener('pause', onPause)
       media.removeEventListener('timeupdate', onTimeUpdate)
       media.removeEventListener('loadedmetadata', onLoaded)
       media.removeEventListener('loadeddata', onLoaded)
-      media.removeEventListener('durationchange', sync)
+      media.removeEventListener('durationchange', onDuration)
       media.removeEventListener('progress', onProgress)
       media.removeEventListener('waiting', onWaiting)
       media.removeEventListener('playing', onPlaying)
@@ -320,10 +349,11 @@ export function useMediaPlayer(
     addToast,
     advertisedDuration,
     clock,
+    isHlsSource,
     mediaRef,
+    persistProgress,
     preferenceKey,
     resumePosition,
-    saveProgress,
     streamPath,
     track?.key,
   ])
@@ -363,20 +393,23 @@ export function useMediaPlayer(
     clock.reset()
     const saved = readPlaybackPreferences(preferenceKey)
     const media = mediaRef.current
+    const nextVolume =
+      typeof saved.volume === 'number' ? Math.max(0, Math.min(1, saved.volume)) : state.volume
+    const nextMuted = typeof saved.muted === 'boolean' ? saved.muted : state.muted
+    const nextRate = typeof saved.rate === 'number' ? Math.max(0.25, Math.min(4, saved.rate)) : 1
     if (media) {
-      if (typeof saved.volume === 'number') media.volume = Math.max(0, Math.min(1, saved.volume))
-      if (typeof saved.muted === 'boolean') media.muted = saved.muted
-      if (typeof saved.rate === 'number') {
-        media.playbackRate = Math.max(0.25, Math.min(4, saved.rate))
-      }
+      media.volume = nextVolume
+      media.muted = nextMuted
+      media.playbackRate = nextRate
     }
+    if (nextVolume > 0 && !nextMuted) lastAudibleVolume.current = nextVolume
     setState({
       ...initialState,
       paused: media?.paused ?? true,
       duration: advertisedDuration ?? 0,
-      volume: typeof saved.volume === 'number' ? saved.volume : state.volume,
-      muted: typeof saved.muted === 'boolean' ? saved.muted : state.muted,
-      rate: typeof saved.rate === 'number' ? saved.rate : 1,
+      volume: nextVolume,
+      muted: nextMuted,
+      rate: nextRate,
     })
     // Intentionally do not depend on volume; this must only run per stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -416,8 +449,14 @@ export function useMediaPlayer(
       artwork: artworkUrl ? [{ src: artworkUrl, sizes: '512x512' }] : [],
     })
     const seekTo = (time: number) => {
+      const target = Math.max(0, time)
+      if (onSeekRef.current) {
+        onSeekRef.current(target)
+        return
+      }
       if (!media) return
-      media.currentTime = Math.max(0, time)
+      seekStartedAt.current = performance.now()
+      media.currentTime = target
       clock.setTime(media.currentTime)
     }
     const skip = (delta: number) => {
@@ -507,6 +546,7 @@ export function useMediaPlayer(
       const media = mediaRef.current
       if (!media) return
       const next = Math.max(0, Math.min(1, volume))
+      if (next > 0) lastAudibleVolume.current = next
       media.volume = next
       media.muted = next === 0
     },
@@ -515,7 +555,15 @@ export function useMediaPlayer(
 
   const toggleMute = useCallback(() => {
     const media = mediaRef.current
-    if (media) media.muted = !media.muted
+    if (!media) return
+    if (media.volume === 0) {
+      const restored = lastAudibleVolume.current > 0.01 ? lastAudibleVolume.current : 0.5
+      media.volume = restored
+      media.muted = false
+      lastAudibleVolume.current = restored
+      return
+    }
+    media.muted = !media.muted
   }, [mediaRef])
 
   const setRate = useCallback(
