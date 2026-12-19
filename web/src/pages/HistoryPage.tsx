@@ -30,7 +30,10 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
 import { ProgressBar } from '@/components/ui/Progress'
+import { SearchInput } from '@/components/ui/SearchInput'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
+import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
@@ -111,21 +114,11 @@ function HistoryRow({
     >
       <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
         {selectMode && (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selected}
-            aria-label={`Select ${displayName(entry)}`}
-            onClick={onToggleSelect}
-            className={cn(
-              'grid size-5 shrink-0 place-items-center rounded-[4px] border transition-colors',
-              selected
-                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
-            )}
-          >
-            <Check className="size-3.5" />
-          </button>
+          <SelectionCheckbox
+            checked={selected}
+            label={`Select ${displayName(entry)}`}
+            onChange={onToggleSelect}
+          />
         )}
         <CoverArt
           title={displayName(entry)}
@@ -497,39 +490,34 @@ export function HistoryPage() {
       </div>
 
       <div className="panel flex flex-wrap items-center gap-4 p-4">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
-          <input
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Filter by title, file, or URL…"
-            aria-label="Filter history"
-            className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-          />
-        </div>
-        <select
+        <SearchInput
+          className="min-w-[240px] flex-1"
+          value={query}
+          onChange={setQuery}
+          placeholder="Filter by title, file, or URL…"
+          ariaLabel="Filter history"
+        />
+        <ToolbarSelect
           value={status}
           onChange={event => setStatus(event.target.value as StatusFilter)}
           aria-label="Filter by status"
-          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
         >
           <option value="all">All entries</option>
           <option value="in-progress">In progress</option>
           <option value="finished">Finished</option>
           <option value="watched">Watched</option>
           <option value="saved">Saved</option>
-        </select>
-        <select
+        </ToolbarSelect>
+        <ToolbarSelect
           value={sort}
           onChange={event => setSort(event.target.value as HistorySort)}
           aria-label="Sort history"
-          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
         >
           <option value="recent">Recent activity</option>
           <option value="oldest">Oldest activity</option>
           <option value="progress">Progress</option>
           <option value="name">Name A–Z</option>
-        </select>
+        </ToolbarSelect>
         <span className="text-xs text-[var(--muted)]">{visible.length} shown</span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}

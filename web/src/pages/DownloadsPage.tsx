@@ -32,10 +32,13 @@ import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ProgressBar } from '@/components/ui/Progress'
+import { SearchInput } from '@/components/ui/SearchInput'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
+import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
 import { CoverArt } from '@/components/CoverArt'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/PageHeader'
 
 type Tab = 'active' | 'completed' | 'failed'
 
@@ -180,21 +183,12 @@ function DownloadCard({
       <div className="flex flex-col gap-5 p-5 sm:flex-row">
         <div className="flex shrink-0 items-start gap-3">
           {selectMode && (
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={selected}
-              aria-label={`Select ${download.label}`}
-              onClick={onToggleSelect}
-              className={cn(
-                'mt-1 grid size-5 place-items-center rounded-[4px] border transition-colors',
-                selected
-                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
-              )}
-            >
-              <Check className="size-3.5" />
-            </button>
+            <SelectionCheckbox
+              className="mt-1"
+              checked={selected}
+              label={`Select ${download.label}`}
+              onChange={onToggleSelect}
+            />
           )}
           <CoverArt
             title={download.torrentName}
@@ -327,6 +321,7 @@ export function DownloadsPage() {
   const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const addToast = useAppStore(state => state.addToast)
   const [tab, setTab] = useState<Tab>('active')
+  const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('default')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
@@ -349,8 +344,20 @@ export function DownloadsPage() {
   )
   const totalSpeed = active.reduce((sum, download) => sum + download.speed, 0)
   const totalSize = downloads.reduce((sum, download) => sum + download.totalSize, 0)
+  const tabItems = useMemo(
+    () => (tab === 'active' ? active : tab === 'completed' ? completed : failed),
+    [active, completed, failed, tab],
+  )
   const visible = useMemo(() => {
-    const base = tab === 'active' ? active : tab === 'completed' ? completed : failed
+    const needle = query.trim().toLowerCase()
+    const base = needle
+      ? tabItems.filter(download =>
+          [download.label, download.torrentName, ...download.fileNames]
+            .join(' ')
+            .toLowerCase()
+            .includes(needle),
+        )
+      : tabItems
     if (sort === 'default') return base
     return [...base].sort((left, right) => {
       if (sort === 'largest') {
@@ -361,7 +368,7 @@ export function DownloadsPage() {
       }
       return left.label.localeCompare(right.label)
     })
-  }, [active, completed, failed, sort, tab])
+  }, [query, sort, tabItems])
 
   const toggleSelectMode = () => {
     setSelectMode(current => {
@@ -431,7 +438,7 @@ export function DownloadsPage() {
       <PageHeader
         title="Downloads"
         actions={
-          <Link to="/search" className="btn btn-primary">
+          <Link to="/search" className="btn btn-primary h-9 rounded-[10px] px-3.5 text-xs">
             <Search className="size-4" />
             Search
           </Link>
@@ -472,8 +479,9 @@ export function DownloadsPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="panel flex flex-wrap items-center gap-4 p-4">
         <SegmentedControl
+          className="max-w-full overflow-x-auto"
           options={[
             { value: 'active', label: `Active ${active.length}` },
             { value: 'completed', label: `Completed ${completed.length}` },
@@ -485,40 +493,41 @@ export function DownloadsPage() {
             setSelectedIds(new Set())
           }}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[var(--muted)]">
-            {active.length ? `${formatSpeed(totalSpeed)} total` : 'Idle'}
-          </span>
-          <select
-            value={sort}
-            onChange={event => setSort(event.target.value as SortMode)}
-            aria-label="Sort downloads"
-            className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
-          >
-            <option value="default">Default order</option>
-            <option value="largest">Largest first</option>
-            <option value="fastest">Fastest first</option>
-            <option value="name">Name A–Z</option>
-          </select>
+        <SearchInput
+          className="min-w-[220px] flex-1"
+          value={query}
+          onChange={setQuery}
+          placeholder="Filter downloads…"
+          ariaLabel="Filter downloads"
+        />
+        <span className="text-xs text-[var(--muted)]">
+          {visible.length} shown
+          {tab === 'active' && ` · ${active.length ? formatSpeed(totalSpeed) : 'Idle'}`}
+        </span>
+        <ToolbarSelect
+          value={sort}
+          onChange={event => setSort(event.target.value as SortMode)}
+          aria-label="Sort downloads"
+        >
+          <option value="default">Default order</option>
+          <option value="largest">Largest first</option>
+          <option value="fastest">Fastest first</option>
+          <option value="name">Name A–Z</option>
+        </ToolbarSelect>
+        <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
+          {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
+          {selectMode ? 'Done' : 'Select'}
+        </Button>
+        {(tab === 'completed' || tab === 'failed') && tabItems.length > 0 && (
           <Button
-            variant={selectMode ? 'primary' : 'secondary'}
+            variant="ghost"
             size="sm"
-            onClick={toggleSelectMode}
+            loading={bulkBusy}
+            onClick={() => void removeIds(tabItems.map(item => item.id))}
           >
-            {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
-            {selectMode ? 'Done' : 'Select'}
+            Clear {tab}
           </Button>
-          {(tab === 'completed' || tab === 'failed') && visible.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={bulkBusy}
-              onClick={() => void removeIds(visible.map(item => item.id))}
-            >
-              Clear {tab}
-            </Button>
-          )}
-        </div>
+        )}
       </div>
 
       {selectMode && (
@@ -548,41 +557,43 @@ export function DownloadsPage() {
         </div>
       )}
 
-      <SectionHeader
-        title={tab === 'active' ? 'Active transfers' : tab === 'completed' ? 'Completed' : 'Failed'}
-        hint={
-          tab === 'active'
-            ? 'Pause, resume, or open files while downloading.'
-            : tab === 'completed'
-              ? 'Completed files stay on disk.'
-              : 'Failed downloads can be removed.'
-        }
-      />
-
       {visible.length === 0 ? (
-        <EmptyState
-          icon={<ArrowDownToLine className="size-6" />}
-          title={
-            tab === 'active'
-              ? 'No active downloads'
-              : tab === 'completed'
-                ? 'No completed downloads'
-                : 'No failed downloads'
-          }
-          description={
-            tab === 'active'
-              ? 'Downloading and streaming files appear here.'
-              : tab === 'completed'
-                ? 'Completed downloads appear here.'
-                : 'Failed downloads appear here.'
-          }
-          action={
-            <Link to="/search" className="btn btn-secondary">
-              <Search className="size-4" />
-              Search
-            </Link>
-          }
-        />
+        tabItems.length > 0 && query.trim() ? (
+          <EmptyState
+            icon={<Search className="size-6" />}
+            title="No matching downloads"
+            description="Try a different search or clear the filter."
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                Clear filter
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<ArrowDownToLine className="size-6" />}
+            title={
+              tab === 'active'
+                ? 'No active downloads'
+                : tab === 'completed'
+                  ? 'No completed downloads'
+                  : 'No failed downloads'
+            }
+            description={
+              tab === 'active'
+                ? 'Downloading and streaming files appear here.'
+                : tab === 'completed'
+                  ? 'Completed downloads appear here.'
+                  : 'Failed downloads appear here.'
+            }
+            action={
+              <Link to="/search" className="btn btn-secondary h-9 rounded-[10px] px-3.5 text-xs">
+                <Search className="size-4" />
+                Search
+              </Link>
+            }
+          />
+        )
       ) : (
         <motion.div layout className={cn('grid gap-4', tab === 'active' && 'xl:grid-cols-2')}>
           {visible.map(download => (

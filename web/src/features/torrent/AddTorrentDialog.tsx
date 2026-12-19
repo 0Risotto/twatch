@@ -73,14 +73,14 @@ export function AddTorrentDialog() {
           className="space-y-4"
         >
           <div className="relative">
-            <Link2 className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
+            <Link2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
               ref={inputRef}
               value={value}
               onChange={event => setValue(event.target.value)}
               placeholder="magnet:?xt=... or https://example.com/file.torrent"
               aria-label="Magnet link, .torrent URL, or title"
-              className="input h-14 pl-12 pr-4 font-mono text-sm"
+              className="input h-11 rounded-[10px] pl-10 pr-4 font-mono text-[13px]"
             />
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--muted)]">

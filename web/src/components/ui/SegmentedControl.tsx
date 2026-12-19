@@ -16,6 +16,7 @@ interface SegmentedControlProps<T extends string> {
   value: T
   onChange: (value: T) => void
   className?: string
+  ariaLabel?: string
 }
 
 export function SegmentedControl<T extends string>({
@@ -23,6 +24,7 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   className,
+  ariaLabel,
 }: SegmentedControlProps<T>) {
   const id = useId()
   return (
@@ -32,6 +34,7 @@ export function SegmentedControl<T extends string>({
         className,
       )}
       role="tablist"
+      aria-label={ariaLabel}
     >
       {options.map(option => {
         const active = option.value === value

@@ -12,6 +12,7 @@ import { formatBytes, pluralize } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
 
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
@@ -146,10 +147,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
       title={title}
       description={description}
       maxWidth={780}
-      className="rounded-[10px]"
-      headerClassName="px-7 py-6"
-      titleClassName="text-[20px] leading-tight tracking-[-0.02em]"
-      bodyClassName="max-h-[min(82vh,860px)] px-7 py-7"
+      bodyClassName="max-h-[min(82vh,860px)]"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -185,13 +183,13 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
             </p>
           </div>
           {current && (
-            <div className="flex flex-wrap gap-2 text-[11px] text-[var(--muted)]">
-              <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="neutral" className="px-2 py-0.5 text-[10px]">
                 {pluralize(current.files.length, 'file')}
-              </span>
-              <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
+              </Badge>
+              <Badge tone="neutral" className="px-2 py-0.5 text-[10px]">
                 {formatBytes(current.totalSize)}
-              </span>
+              </Badge>
             </div>
           )}
           {!current && !error && (
@@ -271,9 +269,9 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
                   <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
                     Suggested file
                   </h4>
-                  <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                  <Badge tone="accent" className="px-2 py-0.5 text-[9px]">
                     Suggested
-                  </span>
+                  </Badge>
                 </div>
                 <div className="mt-3 flex items-center gap-3">
                   <FileTypeIcon name={suggested.name} className="size-5 shrink-0" />
@@ -328,9 +326,9 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
                         {file.name}
                       </span>
                       {isSuggested && (
-                        <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                        <Badge tone="accent" className="shrink-0 px-2 py-0.5 text-[9px]">
                           Suggested
-                        </span>
+                        </Badge>
                       )}
                       <span className="shrink-0 text-[10px] tabular-nums text-[var(--muted)]">
                         {formatBytes(file.size)}

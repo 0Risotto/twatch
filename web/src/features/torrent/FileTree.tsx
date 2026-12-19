@@ -1,23 +1,13 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Eye,
-  Folder,
-  FolderOpen,
-  Minus,
-  Pencil,
-  Play,
-} from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, Folder, FolderOpen, Pencil, Play } from 'lucide-react'
 
 import type { FileSnapshot } from '@/types/api'
 
-import { cn } from '@/lib/cn'
 import { canPreview, fileKind, FileTypeIcon, previewLabel } from '@/lib/fileIcons'
 import { formatBytes } from '@/lib/format'
 
 import { Badge } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 
 import type { FolderInfo, TreeRow } from '@/features/torrent/tree'
 
@@ -33,28 +23,12 @@ export function Checkbox({
   label: string
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={indeterminate ? 'mixed' : checked}
-      aria-label={label}
-      onClick={event => {
-        event.stopPropagation()
-        onChange()
-      }}
-      className={cn(
-        'grid size-[18px] shrink-0 place-items-center rounded-[1px] border transition-colors',
-        checked || indeterminate
-          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-          : 'border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--surface)_60%,transparent)] hover:border-[var(--accent)]',
-      )}
-    >
-      {indeterminate ? (
-        <Minus className="size-3" strokeWidth={3} />
-      ) : checked ? (
-        <Check className="size-3" strokeWidth={3} />
-      ) : null}
-    </button>
+    <SelectionCheckbox
+      checked={checked}
+      indeterminate={indeterminate}
+      onChange={onChange}
+      label={label}
+    />
   )
 }
 
@@ -98,7 +72,7 @@ export function TreeRowView({
     const some = folder.selected > 0 && !all
     return (
       <div
-        className="group flex h-[42px] items-center gap-2 rounded-[3px] px-2 hover:bg-[var(--hover)]"
+        className="group flex h-[42px] items-center gap-2 rounded-[6px] px-2 hover:bg-[var(--hover)]"
         style={{ paddingLeft: indent + 8 }}
         onClick={() => onToggleFolder(folder.path)}
         role="treeitem"
@@ -133,7 +107,7 @@ export function TreeRowView({
   const RowOpenIcon = kind === 'image' ? Eye : Play
   return (
     <div
-      className="group flex h-[42px] items-center gap-2 rounded-[3px] px-2 hover:bg-[var(--hover)]"
+      className="group flex h-[42px] items-center gap-2 rounded-[6px] px-2 hover:bg-[var(--hover)]"
       style={{ paddingLeft: indent + 30 }}
       onClick={() => onToggleFile(file)}
       role="treeitem"

@@ -126,6 +126,21 @@ describe('DownloadsPage', () => {
     await waitFor(() => expect(screen.queryByText('Failed.mp4')).not.toBeInTheDocument())
   })
 
+  it('filters downloads by title or file name', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    fireEvent.change(screen.getByLabelText('Filter downloads'), { target: { value: 'large' } })
+
+    await waitFor(() => {
+      const cards = [...document.querySelectorAll('[data-download-id]')]
+      expect(cards.map(card => card.getAttribute('data-download-id'))).toEqual(['2'])
+    })
+    fireEvent.change(screen.getByLabelText('Filter downloads'), { target: { value: 'missing' } })
+    expect(await screen.findByText('No matching downloads')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
+    await waitFor(() => expect(screen.getAllByText(/mp4/).length).toBeGreaterThan(0))
+  })
+
   it('opens the matching local library file', async () => {
     const entry: LibraryEntry = {
       id: 'downloads-large',

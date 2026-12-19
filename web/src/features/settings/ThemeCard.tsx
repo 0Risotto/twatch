@@ -27,7 +27,7 @@ export function ThemeCard({
       data-mode={mode}
       onClick={onSelect}
       className={cn(
-        'group relative overflow-hidden rounded-[12px] border p-3.5 text-left transition-all',
+        'group relative overflow-hidden rounded-[10px] border p-3.5 text-left transition-all',
         active
           ? 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-subtle)]'
           : 'border-[var(--border)] hover:-translate-y-0.5 hover:border-[var(--border-strong)]',

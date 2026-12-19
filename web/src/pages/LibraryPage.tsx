@@ -34,7 +34,10 @@ import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
+import { SearchInput } from '@/components/ui/SearchInput'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
+import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
 import { PageHeader } from '@/components/PageHeader'
 
@@ -68,21 +71,11 @@ function LibraryRow({
     >
       <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
         {selectMode && (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selected}
-            aria-label={`Select ${entry.name}`}
-            onClick={onToggleSelect}
-            className={cn(
-              'grid size-5 shrink-0 place-items-center rounded-[4px] border transition-colors',
-              selected
-                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
-            )}
-          >
-            <Check className="size-3.5" />
-          </button>
+          <SelectionCheckbox
+            checked={selected}
+            label={`Select ${entry.name}`}
+            onChange={onToggleSelect}
+          />
         )}
         <button
           type="button"
@@ -300,7 +293,7 @@ export function LibraryPage() {
       <PageHeader
         title="Library"
         actions={
-          <Button variant="secondary" loading={scanning} onClick={() => void rescan()}>
+          <Button variant="secondary" size="sm" loading={scanning} onClick={() => void rescan()}>
             <RefreshCw className={cn('size-4', scanning && 'animate-spin')} />
             Rescan
           </Button>
@@ -341,16 +334,13 @@ export function LibraryPage() {
       </div>
 
       <div className="panel flex flex-wrap items-center gap-4 p-4">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
-          <input
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Filter by title or folder…"
-            aria-label="Filter local library"
-            className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-          />
-        </div>
+        <SearchInput
+          className="min-w-[240px] flex-1"
+          value={query}
+          onChange={setQuery}
+          placeholder="Filter by title or folder…"
+          ariaLabel="Filter local library"
+        />
         <div className="flex items-center gap-1 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-1">
           {(['all', 'cache', 'downloads'] as const).map(value => (
             <button
@@ -368,26 +358,24 @@ export function LibraryPage() {
             </button>
           ))}
         </div>
-        <select
+        <ToolbarSelect
           value={linkFilter}
           onChange={event => setLinkFilter(event.target.value as LinkFilter)}
           aria-label="Catalog link filter"
-          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
         >
           <option value="all">All files</option>
           <option value="linked">Linked to catalog</option>
           <option value="unmatched">Unmatched</option>
-        </select>
-        <select
+        </ToolbarSelect>
+        <ToolbarSelect
           value={sort}
           onChange={event => setSort(event.target.value as typeof sort)}
           aria-label="Sort library"
-          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
         >
           <option value="largest">Largest first</option>
           <option value="recent">Recently modified</option>
           <option value="name">Name A–Z</option>
-        </select>
+        </ToolbarSelect>
         <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}

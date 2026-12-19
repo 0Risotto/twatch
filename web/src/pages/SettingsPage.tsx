@@ -24,16 +24,17 @@ import type {
 } from '@/types/api'
 
 import { api } from '@/lib/api'
-import { cn } from '@/lib/cn'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
 import { type MotionPreference, useUiStore } from '@/store/ui'
 
+import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Field, Label, Select, Switch, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { PageHeader } from '@/components/PageHeader'
@@ -269,33 +270,20 @@ export function SettingsPage() {
     <div className="space-y-8">
       <PageHeader title="Settings" />
 
-      <div
-        className="panel flex flex-wrap items-center gap-1.5 p-1.5"
-        role="tablist"
-        aria-label="Settings sections"
-      >
-        {SETTINGS_TABS.map(tab => {
-          const Icon = tab.icon
-          const active = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => selectTab(tab.id)}
-              className={cn(
-                'inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-[13px] font-semibold transition-colors',
-                active
-                  ? 'bg-[var(--surface-2)] text-[var(--fg)] shadow-[var(--shadow-sm)]'
-                  : 'text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--fg)]',
-              )}
-            >
-              <Icon className="size-4" />
-              {tab.label}
-            </button>
-          )
-        })}
+      <div className="overflow-x-auto pb-1">
+        <SegmentedControl
+          ariaLabel="Settings sections"
+          options={SETTINGS_TABS.map(tab => {
+            const Icon = tab.icon
+            return {
+              value: tab.id,
+              label: tab.label,
+              icon: <Icon className="size-4" />,
+            }
+          })}
+          value={activeTab}
+          onChange={value => selectTab(value as SettingsTab)}
+        />
       </div>
 
       {activeTab === 'appearance' && (
@@ -403,7 +391,7 @@ export function SettingsPage() {
             </Button>
           }
         >
-          <div className="mb-5 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
+          <div className="mb-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
             <p className="text-sm font-semibold text-[var(--fg)]">Install from repository</p>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">
               Use a local repository directory or an HTTPS{' '}
@@ -447,19 +435,19 @@ export function SettingsPage() {
                   </Button>
                 </div>
                 {repositoryPreview.plugins.map(entry => (
-                  <label
+                  <div
                     key={entry.plugin.id}
-                    className="flex cursor-pointer gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface)] px-3.5 py-3"
+                    className="flex gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface)] px-3.5 py-3"
                   >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                    <SelectionCheckbox
+                      className="mt-0.5"
                       checked={selectedRepositoryPlugins.includes(entry.plugin.id)}
                       disabled={entry.installed || Boolean(entry.error)}
+                      label={`Select ${entry.plugin.name}`}
                       onChange={() => toggleRepositoryPlugin(entry.plugin.id)}
                     />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-medium text-[var(--fg)]">
                           {entry.plugin.name}
                         </span>
@@ -467,49 +455,38 @@ export function SettingsPage() {
                           {entry.plugin.id} · v{entry.plugin.version}
                         </span>
                         {entry.installed && (
-                          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success)]">
+                          <Badge tone="success" className="px-2 py-0.5 text-[9px]">
                             installed
-                          </span>
+                          </Badge>
                         )}
-                      </span>
+                      </div>
                       {entry.plugin.description && (
-                        <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
                           {entry.plugin.description}
-                        </span>
+                        </p>
                       )}
-                      <span className="mt-2 flex flex-wrap gap-1.5">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         {entry.plugin.types.map(type => (
-                          <span
-                            key={type}
-                            className="rounded-full border border-[var(--border-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
-                          >
+                          <Badge key={type} tone="neutral" className="px-2 py-0.5 text-[9px]">
                             {type}
-                          </span>
+                          </Badge>
                         ))}
                         {(entry.plugin.releaseSources ?? []).map(source => (
-                          <span
-                            key={source}
-                            className="rounded-full bg-[var(--success-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--success)]"
-                          >
+                          <Badge key={source} tone="success" className="px-2 py-0.5 text-[9px]">
                             {source}
-                          </span>
+                          </Badge>
                         ))}
                         {entry.plugin.permissions.map(permission => (
-                          <span
-                            key={permission}
-                            className="rounded-full bg-[var(--warning-soft)] px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.05em] text-[var(--warning)]"
-                          >
+                          <Badge key={permission} tone="warning" className="px-2 py-0.5 text-[9px]">
                             {permission}
-                          </span>
+                          </Badge>
                         ))}
-                      </span>
+                      </div>
                       {entry.error && (
-                        <span className="mt-1 block text-[11px] text-[var(--danger)]">
-                          {entry.error}
-                        </span>
+                        <p className="mt-1 text-[11px] text-[var(--danger)]">{entry.error}</p>
                       )}
-                    </span>
-                  </label>
+                    </div>
+                  </div>
                 ))}
                 {repositoryPreview.failures.map(failure => (
                   <p key={failure.reference} className="text-[11px] text-[var(--danger)]">
@@ -535,7 +512,7 @@ export function SettingsPage() {
               ))}
             </div>
           ) : (
-            <div className="rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] leading-relaxed text-[var(--muted)]">
+            <div className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] leading-relaxed text-[var(--muted)]">
               No plugins installed. Add a plugin folder under{' '}
               <span className="break-all font-mono text-[var(--fg)]">
                 {config?.pluginsDir ?? 'the twatch config directory'}
@@ -685,7 +662,7 @@ function PluginRow({
 }) {
   return (
     <div
-      className={`rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5 ${
+      className={`rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-4 ${
         plugin.enabled ? '' : 'opacity-70'
       }`}
     >
@@ -721,28 +698,19 @@ function PluginRow({
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {plugin.types.map(type => (
-          <span
-            key={type}
-            className="rounded-full border border-[var(--border-soft)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--muted)]"
-          >
+          <Badge key={type} tone="neutral" className="px-2 py-0.5 text-[10px]">
             {type}
-          </span>
+          </Badge>
         ))}
         {plugin.resources.map(resource => (
-          <span
-            key={resource}
-            className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent)]"
-          >
+          <Badge key={resource} tone="accent" className="px-2 py-0.5 text-[10px]">
             {resource}
-          </span>
+          </Badge>
         ))}
         {(plugin.releaseSources ?? []).map(source => (
-          <span
-            key={source}
-            className="rounded-full bg-[var(--success-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--success)]"
-          >
+          <Badge key={source} tone="success" className="px-2 py-0.5 text-[10px]">
             {source}
-          </span>
+          </Badge>
         ))}
       </div>
       {plugin.error && <p className="mt-2.5 text-xs text-[var(--danger)]">{plugin.error}</p>}

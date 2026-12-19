@@ -441,8 +441,7 @@ export function CatalogItemDialog({
         title={activeItem?.title ?? 'Catalog item'}
         description={activeItem ? `${typeLabel(activeItem.type)} · ${pluginLabel}` : undefined}
         maxWidth={1120}
-        className="rounded-[10px]"
-        bodyClassName="max-h-[min(88vh,940px)] px-7 py-7 sm:px-8 sm:py-8"
+        bodyClassName="max-h-[min(88vh,940px)] px-6 py-6 sm:px-7 sm:py-7"
         headless
       >
         {activeItem && (

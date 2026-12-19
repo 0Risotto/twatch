@@ -26,7 +26,7 @@ export function SettingsSection({
   const [open, setOpen] = useState(defaultOpen)
   const bodyId = id ? `${id}-body` : undefined
   const iconBadge = (
-    <span className="grid size-10 shrink-0 place-items-center rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
+    <span className="grid size-10 shrink-0 place-items-center rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
       {icon}
     </span>
   )

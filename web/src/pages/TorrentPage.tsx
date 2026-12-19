@@ -17,6 +17,7 @@ import { useAppStore } from '@/store/app'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
+import { SearchInput } from '@/components/ui/SearchInput'
 
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
@@ -254,15 +255,13 @@ export function TorrentPage() {
             onChange={toggleAll}
             label="Select all files"
           />
-          <div className="relative min-w-[180px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[var(--muted)]" />
-            <input
-              value={filter}
-              onChange={event => setFilter(event.target.value)}
-              placeholder="Filter files…"
-              className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-            />
-          </div>
+          <SearchInput
+            className="min-w-[180px] flex-1"
+            value={filter}
+            onChange={setFilter}
+            placeholder="Filter files…"
+            ariaLabel="Filter files"
+          />
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="sm" onClick={expandAll}>
               Expand all

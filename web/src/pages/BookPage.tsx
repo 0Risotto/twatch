@@ -388,7 +388,7 @@ export function BookPage() {
 
   return (
     <div className="flex h-[calc(100dvh-112px)] min-h-0 flex-col gap-3 overflow-hidden max-md:h-[calc(100dvh-176px)]">
-      <div className="panel relative flex flex-wrap items-center gap-2 px-3 py-2">
+      <div className="panel relative flex flex-wrap items-center gap-2 px-4 py-2.5">
         <Button variant="ghost" size="sm" onClick={back} aria-label="Back">
           <ArrowLeft className="size-4" />
           <span className="hidden sm:inline">Back</span>
@@ -424,7 +424,7 @@ export function BookPage() {
           </IconButton>
         )}
         {isEpub && (
-          <div className="flex items-center gap-1 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-0.5">
+          <div className="flex items-center gap-1 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-0.5">
             <IconButton
               label="Decrease font size"
               variant="ghost"
@@ -458,7 +458,7 @@ export function BookPage() {
               <div
                 key={id}
                 className={cn(
-                  'flex shrink-0 items-center gap-0.5 rounded-[3px] border px-1 text-[10px]',
+                  'flex shrink-0 items-center gap-0.5 rounded-[6px] border px-1 text-[10px]',
                   id === entry?.id
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]'
                     : 'border-[var(--border-soft)] text-[var(--muted)]',
@@ -476,7 +476,7 @@ export function BookPage() {
                   type="button"
                   onClick={() => closeBook(id)}
                   aria-label={`Close ${bookName(id)}`}
-                  className="grid size-5 place-items-center rounded-[2px] text-[var(--faint)] hover:bg-[var(--surface-2)] hover:text-[var(--fg)]"
+                  className="grid size-5 place-items-center rounded-[4px] text-[var(--faint)] hover:bg-[var(--surface-2)] hover:text-[var(--fg)]"
                 >
                   <X className="size-3" />
                 </button>
@@ -526,7 +526,7 @@ export function BookPage() {
                   type="button"
                   onClick={() => setTab('contents')}
                   className={cn(
-                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-semibold transition-colors',
                     tab === 'contents'
                       ? 'bg-[var(--surface-2)] text-[var(--fg)]'
                       : 'text-[var(--muted)] hover:text-[var(--fg)]',
@@ -539,7 +539,7 @@ export function BookPage() {
                   type="button"
                   onClick={() => setTab('notes')}
                   className={cn(
-                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-semibold transition-colors',
                     tab === 'notes'
                       ? 'bg-[var(--surface-2)] text-[var(--fg)]'
                       : 'text-[var(--muted)] hover:text-[var(--fg)]',
@@ -557,7 +557,7 @@ export function BookPage() {
                   type="button"
                   onClick={() => setTab('bookmarks')}
                   className={cn(
-                    'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] text-[11px] font-semibold transition-colors',
+                    'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-semibold transition-colors',
                     tab === 'bookmarks'
                       ? 'bg-[var(--surface-2)] text-[var(--fg)]'
                       : 'text-[var(--muted)] hover:text-[var(--fg)]',
@@ -603,7 +603,7 @@ export function BookPage() {
                       bookmarks.map(bookmark => (
                         <div
                           key={bookmark.id}
-                          className="group flex items-start gap-1 rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
+                          className="group flex items-start gap-1 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
                         >
                           <button
                             type="button"
@@ -637,7 +637,7 @@ export function BookPage() {
                 ) : (
                   <div className="space-y-2">
                     {isPdf && (
-                      <div className="rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2">
+                      <div className="rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2">
                         <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
                           Page note · {progress.label}
                         </p>
@@ -668,7 +668,7 @@ export function BookPage() {
                       notes.map(annotation => (
                         <div
                           key={annotation.id}
-                          className="group rounded-[3px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
+                          className="group rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-2"
                         >
                           <button
                             type="button"
@@ -776,7 +776,7 @@ export function BookPage() {
                   href={entry.streamPath}
                   target="_blank"
                   rel="noreferrer"
-                  className="btn btn-primary h-9 px-3 text-xs"
+                  className="btn btn-primary h-9 rounded-[10px] px-3.5 text-xs"
                 >
                   <ExternalLink className="size-4" />
                   Open file
