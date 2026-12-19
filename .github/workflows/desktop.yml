@@ -119,6 +119,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release
@@ -129,7 +130,24 @@ jobs:
             | sort -z \
             | xargs -0 sha256sum \
             | sed -E 's#  \./[^/]+/#  #' > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      - name: Find release notes
+        id: notes
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish release with notes
+        if: steps.notes.outputs.path != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: twatch ${{ github.ref_name }}
+          body_path: ${{ steps.notes.outputs.path }}
+          files: release/**/*
+      - name: Publish release with generated notes
+        if: steps.notes.outputs.path == ''
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: twatch ${{ github.ref_name }}

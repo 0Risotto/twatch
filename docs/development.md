@@ -154,5 +154,8 @@ python3 scripts/check-versions.py
 ```
 
 When bumping, update the four Cargo crates, `electron/package.json`,
-`web/package.json`, and the two Nix files. Tag releases as `vX.Y.Z`; the Desktop workflow builds the artifacts and
-publishes the GitHub release.
+`web/package.json`, the npm lockfiles, `Cargo.lock`, and the two Nix files. Add
+hand-written release notes at `docs/releases/vX.Y.Z.md` (the Desktop workflow
+uses that file as the GitHub release body and falls back to generated notes when
+it is missing). Tag releases as `vX.Y.Z`; the Desktop workflow builds the
+artifacts and publishes the GitHub release.
