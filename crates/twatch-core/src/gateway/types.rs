@@ -25,6 +25,10 @@ pub struct LibraryCatalogLink {
     pub episode: Option<u16>,
     #[serde(default)]
     pub episode_title: Option<String>,
+    #[serde(default)]
+    pub episode_description: Option<String>,
+    #[serde(default)]
+    pub episode_thumbnail: Option<String>,
 }
 
 /// Lifecycle state shown in the downloads UI.

@@ -6,6 +6,15 @@ import type {
   SubtitleTrack,
 } from '@/types/api'
 
+export interface PlaybackQueueDetail {
+  index: number
+  code: string | null
+  title: string
+  subtitle: string
+  description: string | null
+  thumbnail: string | null
+}
+
 export interface PlaybackTrack {
   source: 'download' | 'library'
   key: string
@@ -21,19 +30,70 @@ export interface PlaybackTrack {
   torrentName: string
   subtitles: SubtitleTrack[]
   queue: QueueFile[]
+  queueDetails: PlaybackQueueDetail[]
   fileIndex: number
   download: DownloadSnapshot | null
   library: LibraryEntry | null
   libraryQueue: LibraryEntry[]
 }
 
+function episodeCode(season?: number | null, episode?: number | null): string | null {
+  if (season == null || episode == null) return null
+  return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+}
+
+function stripExtension(name: string): string {
+  return name.replace(/\.[a-z0-9]{2,5}$/i, '')
+}
+
+function queueDetailForFile(file: QueueFile): PlaybackQueueDetail {
+  const base = file.name.split(/[\\/]/).pop() ?? file.name
+  const stem = stripExtension(base)
+  const sxe = stem.match(/(?:^|[\s._-])s(\d{1,2})[\s._-]*e(\d{1,3})(?=$|[\s._-])/i)
+  const nx = sxe ? null : stem.match(/(?:^|[\s._-])(\d{1,2})x(\d{1,3})(?=$|[\s._-])/i)
+  const match = sxe ?? nx
+  if (!match) {
+    return {
+      index: file.index,
+      code: null,
+      title: base,
+      subtitle: base,
+      description: null,
+      thumbnail: null,
+    }
+  }
+  const code = episodeCode(Number(match[1]), Number(match[2]))
+  const before = stem
+    .slice(0, match.index ?? 0)
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return {
+    index: file.index,
+    code,
+    title: before || base,
+    subtitle: base,
+    description: null,
+    thumbnail: null,
+  }
+}
+
+function queueDetailForLibrary(entry: LibraryEntry, index: number): PlaybackQueueDetail {
+  const link = entry.catalogLink
+  return {
+    index,
+    code: episodeCode(link?.season, link?.episode),
+    title: link?.episodeTitle ?? entry.name,
+    subtitle: entry.name,
+    description: link?.episodeDescription ?? null,
+    thumbnail: link?.episodeThumbnail ?? null,
+  }
+}
+
 function episodeLabel(entry: LibraryEntry): string {
   const link = entry.catalogLink
   if (!link) return entry.name
-  const code =
-    link.season != null && link.episode != null
-      ? `S${String(link.season).padStart(2, '0')}E${String(link.episode).padStart(2, '0')}`
-      : null
+  const code = episodeCode(link.season, link.episode)
   const title = link.episodeTitle ?? entry.name
   return code ? `${code} · ${title}` : title
 }
@@ -81,6 +141,7 @@ export function downloadTrack(download: DownloadSnapshot): PlaybackTrack {
     torrentName: download.torrentName,
     subtitles: download.subtitles,
     queue: download.queue,
+    queueDetails: download.queue.map(queueDetailForFile),
     fileIndex: download.fileIndex,
     download,
     library: null,
@@ -94,6 +155,11 @@ export function libraryTrack(entry: LibraryEntry, entries?: LibraryEntry[]): Pla
     0,
     queueEntries.findIndex(item => item.id === entry.id),
   )
+  const queue = queueEntries.map((item, index) => ({
+    index,
+    name: episodeLabel(item),
+    size: item.size,
+  }))
   return {
     source: 'library',
     key: `library:${entry.id}`,
@@ -108,11 +174,8 @@ export function libraryTrack(entry: LibraryEntry, entries?: LibraryEntry[]): Pla
     torrentId: null,
     torrentName: entry.catalogLink?.title ?? entry.relativePath,
     subtitles: [],
-    queue: queueEntries.map((item, index) => ({
-      index,
-      name: episodeLabel(item),
-      size: item.size,
-    })),
+    queue,
+    queueDetails: queueEntries.map(queueDetailForLibrary),
     fileIndex: queueIndex,
     download: null,
     library: entry,

@@ -11,10 +11,20 @@ export interface HlsAudioTrack {
   channels?: string
 }
 
+export interface HlsQualityLevel {
+  id: number
+  label: string
+  height: number | null
+  bitrate: number
+}
+
 export interface HlsAudioController {
   tracks: HlsAudioTrack[]
   selected: number | null
   select: (id: number) => void
+  qualities?: HlsQualityLevel[]
+  selectedQuality?: number | null
+  selectQuality?: (id: number | null) => void
 }
 
 interface HlsPlaybackOptions {
@@ -43,6 +53,12 @@ export function useHlsPlayback(
     hls.audioTrack = id
   }, [])
 
+  const selectQuality = useCallback((id: number | null) => {
+    const hls = hlsRef.current
+    if (!hls) return
+    hls.currentLevel = id === null ? -1 : id
+  }, [])
+
   const publishAudio = useCallback(() => {
     const hls = hlsRef.current
     if (!hls) {
@@ -56,13 +72,31 @@ export function useHlsPlayback(
       default: Boolean(track.default),
       channels: track.channels,
     }))
-    if (tracks.length < 2) {
+    const qualities: HlsQualityLevel[] = (hls.levels ?? []).map((level, index) => {
+      const height = typeof level.height === 'number' && level.height > 0 ? level.height : null
+      const bitrate = typeof level.bitrate === 'number' ? level.bitrate : 0
+      const label = height
+        ? `${height}p`
+        : bitrate > 0
+          ? `${Math.round(bitrate / 1_000)} kbps`
+          : `Quality ${index + 1}`
+      return { id: index, label, height, bitrate }
+    })
+    if (tracks.length < 2 && qualities.length < 2) {
       audioCallbackRef.current?.(null)
       return
     }
     const selected = hls.audioTrack >= 0 ? hls.audioTrack : null
-    audioCallbackRef.current?.({ tracks, selected, select: selectAudio })
-  }, [selectAudio])
+    const selectedQuality = hls.currentLevel >= 0 ? hls.currentLevel : null
+    audioCallbackRef.current?.({
+      tracks,
+      selected,
+      select: selectAudio,
+      qualities,
+      selectedQuality,
+      selectQuality,
+    })
+  }, [selectAudio, selectQuality])
 
   useEffect(() => {
     setHlsError(false)
@@ -111,11 +145,13 @@ export function useHlsPlayback(
     hls.on(Hls.Events.MANIFEST_PARSED, onAudio)
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
     hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
+    hls.on(Hls.Events.LEVEL_SWITCHED, onAudio)
     return () => {
       hls.off(Hls.Events.ERROR, onError)
       hls.off(Hls.Events.MANIFEST_PARSED, onAudio)
       hls.off(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
       hls.off(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
+      hls.off(Hls.Events.LEVEL_SWITCHED, onAudio)
       hlsRef.current = null
       audioCallbackRef.current?.(null)
       hls.destroy()

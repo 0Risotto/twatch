@@ -4,4 +4,4 @@ import type { MediaType } from "./MediaType";
 /**
  * Catalog context recorded for a local file downloaded or played from an item.
  */
-export type LibraryCatalogLink = { pluginId: string, itemId: string, mediaType: MediaType, title: string, year: number | null, episodeId: string | null, season: number | null, episode: number | null, episodeTitle: string | null, };
+export type LibraryCatalogLink = { pluginId: string, itemId: string, mediaType: MediaType, title: string, year: number | null, episodeId: string | null, season: number | null, episode: number | null, episodeTitle: string | null, episodeDescription: string | null, episodeThumbnail: string | null, };

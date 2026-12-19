@@ -167,6 +167,8 @@ describe('LibraryPage', () => {
         season: 1,
         episode: 2,
         episodeTitle: 'Second Episode',
+        episodeDescription: null,
+        episodeThumbnail: null,
       },
     }
     vi.mocked(api.library).mockResolvedValue([linked])

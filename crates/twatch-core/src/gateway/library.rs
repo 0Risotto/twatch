@@ -100,7 +100,13 @@ impl Gateway {
                     episode_id: origin.episode_id,
                     season: episode.as_ref().and_then(|episode| episode.season),
                     episode: episode.as_ref().and_then(|episode| episode.episode),
-                    episode_title: episode.map(|episode| episode.title),
+                    episode_title: episode.as_ref().map(|episode| episode.title.clone()),
+                    episode_description: episode
+                        .as_ref()
+                        .and_then(|episode| episode.description.clone()),
+                    episode_thumbnail: episode
+                        .as_ref()
+                        .and_then(|episode| episode.thumbnail.clone()),
                 });
             }
         }

@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LibraryEntry } from '@/types/api'
@@ -69,6 +69,8 @@ describe('PlayerPage library playback', () => {
       season,
       episode,
       episodeTitle,
+      episodeDescription: null,
+      episodeThumbnail: null,
     })
     const first: LibraryEntry = {
       ...entry,
@@ -91,7 +93,11 @@ describe('PlayerPage library playback', () => {
       name: 'Episode2.mkv',
       relativePath: 'Show/Episode2.mkv',
       streamPath: '/api/library/cache-ep2/stream',
-      catalogLink: link('ep-2', 1, 2, 'Second Episode'),
+      catalogLink: {
+        ...link('ep-2', 1, 2, 'Second Episode'),
+        episodeDescription: 'Episode two overview.',
+        episodeThumbnail: 'https://example.test/ep2.jpg',
+      },
       media: mediaForFiles(
         { kind: 'library', value: 'cache-ep2' },
         'Episode2.mkv',
@@ -115,6 +121,8 @@ describe('PlayerPage library playback', () => {
     const playlist = container.querySelector('[aria-label="Playlist"]')
     expect(playlist).not.toBeNull()
     fireEvent.click(playlist!)
+    expect(await screen.findByText('Episode two overview.')).toBeInTheDocument()
+    expect(container.querySelector('img[src="https://example.test/ep2.jpg"]')).toBeTruthy()
     const secondEpisode = await waitFor(() => {
       const node = [...container.querySelectorAll('button')].find(button =>
         button.textContent?.includes('S01E02 · Second Episode'),

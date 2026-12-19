@@ -907,6 +907,57 @@ async fn recorded_catalog_origin_merges_custom_local_filenames() {
 }
 
 #[tokio::test]
+async fn recorded_episode_origin_exposes_episode_metadata_on_library_entries() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Episode2.mkv"), b"episode bytes").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/catalog/origin",
+            serde_json::json!({
+                "url": "magnet:test-episode",
+                "filename": "Episode2.mkv",
+                "episodeId": "ep-2",
+                "item": {
+                    "id": "demo-show",
+                    "pluginId": "demo.catalog",
+                    "type": "series",
+                    "title": "Demo Show",
+                    "year": 2026,
+                    "episodes": [{
+                        "id": "ep-2",
+                        "title": "Second Episode",
+                        "season": 1,
+                        "episode": 2,
+                        "description": "Second overview",
+                        "thumbnail": "https://example.test/ep2.jpg"
+                    }]
+                }
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app.oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let link = &entries[0]["catalogLink"];
+    assert_eq!(link["title"], "Demo Show");
+    assert_eq!(link["season"], 1);
+    assert_eq!(link["episode"], 2);
+    assert_eq!(link["episodeTitle"], "Second Episode");
+    assert_eq!(link["episodeDescription"], "Second overview");
+    assert_eq!(link["episodeThumbnail"], "https://example.test/ep2.jpg");
+}
+
+#[tokio::test]
 async fn local_progress_feeds_continue_watching_and_resume_positions() {
     let dir = temp_dir();
     let cache = dir.join("cache");

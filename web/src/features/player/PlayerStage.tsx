@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { ListVideo, Loader2, Maximize2, Pause, Play, TriangleAlert, X } from 'lucide-react'
 import type { RefObject } from 'react'
@@ -11,12 +11,14 @@ import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { VideoSurface } from '@/components/media/VideoSurface'
 
-import type { PlaybackTrack } from './playbackTrack'
+import { NEXT_UP_SECONDS } from './playbackContext'
+import type { PlaybackQueueDetail, PlaybackTrack } from './playbackTrack'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
 import { PluginOverlay } from './PluginOverlay'
 import type { useMediaPlayer } from './useMediaPlayer'
+import { usePlayerTouchGestures } from './usePlayerTouchGestures'
 import type { useSubtitleTracks } from './useSubtitleTracks'
 
 type Player = ReturnType<typeof useMediaPlayer>
@@ -38,6 +40,83 @@ function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration:
   )
 }
 
+function NextUpOverlay({
+  file,
+  detail,
+  onPlayNow,
+  onCancel,
+}: {
+  file: QueueFile
+  detail: PlaybackQueueDetail | undefined
+  onPlayNow: () => void
+  onCancel: () => void
+}) {
+  const [remaining, setRemaining] = useState(NEXT_UP_SECONDS)
+  useEffect(() => {
+    setRemaining(NEXT_UP_SECONDS)
+    const timer = window.setInterval(() => {
+      setRemaining(value => Math.max(0, value - 1))
+    }, 1_000)
+    return () => window.clearInterval(timer)
+  }, [file.index])
+  const label = detail
+    ? detail.code
+      ? `${detail.code} · ${detail.title}`
+      : detail.title
+    : file.name
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6">
+      <div className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl">
+        {detail?.thumbnail ? (
+          <div className="relative aspect-video w-full overflow-hidden bg-black">
+            <img
+              src={detail.thumbnail}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+          </div>
+        ) : (
+          <div className="grid aspect-video w-full place-items-center bg-white/5 text-white/25">
+            <ListVideo className="size-8" />
+          </div>
+        )}
+        <div className="space-y-3 p-5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+            Up next · playing in {remaining}s
+          </p>
+          <h3 className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">{label}</h3>
+          {detail?.description && (
+            <p className="line-clamp-3 text-[13px] leading-relaxed text-white/55">
+              {detail.description}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onPlayNow}
+              className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:brightness-110"
+            >
+              <Play className="size-3.5 fill-current" />
+              Play now
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex h-9 items-center rounded-[8px] border border-white/15 px-4 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 interface PlayerStageProps {
   track: PlaybackTrack
   kind: 'video' | 'audio' | 'image'
@@ -52,10 +131,13 @@ interface PlayerStageProps {
   hasNext: boolean
   onPrev: () => void
   onNext: () => void
+  nextUpOpen: boolean
+  onDismissNextUp: () => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
   queue: QueueFile[]
+  queueDetails: PlaybackQueueDetail[]
   queueIndex: number
   onSwitch: (index: number) => void
   externalSubtitleName: string | null
@@ -83,10 +165,13 @@ export function PlayerStage({
   hasNext,
   onPrev,
   onNext,
+  nextUpOpen,
+  onDismissNextUp,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
   queue,
+  queueDetails,
   queueIndex,
   onSwitch,
   externalSubtitleName,
@@ -105,6 +190,15 @@ export function PlayerStage({
   const [playlistOpen, setPlaylistOpen] = useState(false)
   const hideTimer = useRef(0)
   const streamUrlRef = useRef(streamUrl)
+  const lastTouchAt = useRef(0)
+  const detailByIndex = useMemo(
+    () => new Map(queueDetails.map(detail => [detail.index, detail])),
+    [queueDetails],
+  )
+  const nextQueueFile = queueIndex >= 0 ? (queue[queueIndex + 1] ?? null) : null
+  const nextThumbnail = nextQueueFile
+    ? (detailByIndex.get(nextQueueFile.index)?.thumbnail ?? null)
+    : null
 
   useEffect(() => {
     setPlaylistOpen(false)
@@ -124,6 +218,16 @@ export function PlayerStage({
     streamUrlRef.current = streamUrl
     setAudioController(null)
   }, [streamUrl])
+
+  useEffect(() => {
+    if (!nextThumbnail) return
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = nextThumbnail
+    return () => {
+      image.src = ''
+    }
+  }, [nextThumbnail])
 
   const showControls = () => {
     setControlsVisible(true)
@@ -149,6 +253,15 @@ export function PlayerStage({
 
   const toggleFullscreen = () => player.toggleFullscreen(containerRef.current)
   const showOverlay = compact || controlsVisible || state.paused || playlistOpen
+  const touchGestures = usePlayerTouchGestures({
+    enabled: !compact && kind === 'video' && Boolean(streamUrl) && !state.error,
+    toggle: player.toggle,
+    skip: player.skip,
+    getVolume: () => mediaRef.current?.volume ?? player.state.volume,
+    setVolume: player.setVolume,
+    getRate: () => mediaRef.current?.playbackRate ?? player.state.rate,
+    setRate: player.setRate,
+  })
 
   return (
     <div
@@ -159,7 +272,14 @@ export function PlayerStage({
       )}
       onPointerMove={showControls}
       onPointerDown={showControls}
-      onTouchStart={showControls}
+      onTouchStart={event => {
+        lastTouchAt.current = Date.now()
+        showControls()
+        touchGestures.handlers.onTouchStart(event)
+      }}
+      onTouchMove={touchGestures.handlers.onTouchMove}
+      onTouchEnd={touchGestures.handlers.onTouchEnd}
+      onTouchCancel={touchGestures.handlers.onTouchCancel}
     >
       {kind === 'video' && streamUrl && !state.error && (
         <VideoSurface
@@ -169,7 +289,10 @@ export function PlayerStage({
           autoPlay={autoPlay}
           containerClassName="h-full w-full"
           className="h-full w-full bg-black object-contain"
-          onClick={() => player.toggle()}
+          onClick={() => {
+            if (Date.now() - lastTouchAt.current < 600) return
+            player.toggle()
+          }}
           onDoubleClick={toggleFullscreen}
           onHlsAudioController={setAudioController}
           errorCopy={{
@@ -224,39 +347,75 @@ export function PlayerStage({
               </span>
             </button>
             {playlistOpen && (
-              <div className="absolute right-0 mt-3 w-80 max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black p-3 shadow-2xl">
-                <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
+              <div className="absolute right-0 mt-3 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-[12px] border border-white/15 bg-black p-2.5 shadow-2xl">
+                <div className="flex items-center justify-between px-2.5 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   <span>Episodes</span>
                   <span>
                     {Math.max(1, queueIndex + 1)} / {queue.length}
                   </span>
                 </div>
-                <div className="max-h-80 overflow-y-auto">
-                  {queue.map((file, index) => (
-                    <button
-                      key={file.index}
-                      type="button"
-                      onClick={() => {
-                        onSwitch(file.index)
-                        setPlaylistOpen(false)
-                      }}
-                      aria-current={index === queueIndex ? 'true' : undefined}
-                      className={cn(
-                        'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-white/10',
-                        index === queueIndex
-                          ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
-                          : 'text-white/70 hover:text-white',
-                      )}
-                    >
-                      <span className="w-6 shrink-0 font-mono text-[11px] tabular text-white/40">
-                        {index + 1}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                      <span className="shrink-0 font-mono text-[10px] tabular text-white/35">
-                        {formatBytes(file.size)}
-                      </span>
-                    </button>
-                  ))}
+                <div className="max-h-[420px] overflow-y-auto">
+                  {queue.map((file, index) => {
+                    const detail = detailByIndex.get(file.index)
+                    const label = detail
+                      ? detail.code
+                        ? `${detail.code} · ${detail.title}`
+                        : detail.title
+                      : file.name
+                    const showSubtitle = Boolean(detail && detail.subtitle !== label)
+                    return (
+                      <button
+                        key={file.index}
+                        type="button"
+                        onClick={() => {
+                          onSwitch(file.index)
+                          setPlaylistOpen(false)
+                        }}
+                        aria-current={index === queueIndex ? 'true' : undefined}
+                        className={cn(
+                          'flex w-full items-start gap-3 rounded-[8px] p-2.5 text-left transition-colors hover:bg-white/10',
+                          index === queueIndex
+                            ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
+                            : 'text-white/70 hover:text-white',
+                        )}
+                      >
+                        <span className="relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[4px] border border-white/10 bg-white/5">
+                          {detail?.thumbnail ? (
+                            <img
+                              src={detail.thumbnail}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="grid h-full w-full place-items-center text-white/25">
+                              <ListVideo className="size-4" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1 py-0.5">
+                          <span className="block truncate text-[12.5px] font-semibold leading-snug">
+                            {label}
+                          </span>
+                          {showSubtitle && detail && (
+                            <span className="mt-1 block truncate font-mono text-[10px] text-white/40">
+                              {detail.subtitle}
+                            </span>
+                          )}
+                          {detail?.description && (
+                            <span className="mt-1 line-clamp-2 block text-[10px] leading-relaxed text-white/35">
+                              {detail.description}
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 pt-0.5 font-mono text-[10px] tabular text-white/35">
+                          {formatBytes(file.size)}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -379,6 +538,21 @@ export function PlayerStage({
       )}
 
       <PluginOverlay compact={compact} />
+
+      {touchGestures.feedback && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-white/15 bg-black/80 px-4 py-2.5 text-[15px] font-semibold text-white shadow-xl">
+          {touchGestures.feedback}
+        </div>
+      )}
+
+      {!compact && nextUpOpen && hasNext && nextQueueFile && (
+        <NextUpOverlay
+          file={nextQueueFile}
+          detail={detailByIndex.get(nextQueueFile.index)}
+          onPlayNow={onNext}
+          onCancel={onDismissNextUp}
+        />
+      )}
 
       {showOverlay && kind !== 'image' && streamUrl && !state.error && (
         <>

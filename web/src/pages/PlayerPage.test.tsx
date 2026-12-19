@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
@@ -131,6 +131,27 @@ describe('PlayerPage media modes', () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     expect(container.textContent).not.toContain('Stream health')
     expect(container.textContent).not.toContain('Playback queue')
+  })
+
+  it('shows a next-up overlay at the end of an episode and lets the user cancel it', async () => {
+    const { container } = renderWith({
+      ...base,
+      label: 'episode-1.mp4',
+      fileNames: ['episode-1.mp4'],
+      queue: [
+        { index: 0, name: 'episode-1.mp4', size: 100 },
+        { index: 1, name: 'Show.S01E02.1080p.mp4', size: 200 },
+      ],
+    })
+    const video = container.querySelector('video')
+    expect(video).not.toBeNull()
+    fireEvent(video!, new Event('ended'))
+
+    expect(await screen.findByText(/Up next/)).toBeInTheDocument()
+    expect(screen.getByText('Play now')).toBeInTheDocument()
+    expect(screen.getByText('Cancel')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Cancel'))
+    await waitFor(() => expect(screen.queryByText(/Up next/)).not.toBeInTheDocument())
   })
 
   it('switches direct playback to compatibility mode when the video errors', async () => {

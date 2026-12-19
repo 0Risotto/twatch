@@ -16,6 +16,7 @@ const mockHls = vi.hoisted(() => {
       MANIFEST_PARSED: 'manifestParsed',
       AUDIO_TRACKS_UPDATED: 'audioTracksUpdated',
       AUDIO_TRACK_SWITCHED: 'audioTrackSwitched',
+      LEVEL_SWITCHED: 'levelSwitched',
     }
 
     static isSupported = () => true
@@ -23,6 +24,8 @@ const mockHls = vi.hoisted(() => {
 
     audioTracks: MockAudioTrack[] = []
     audioTrack = 0
+    levels: Array<{ height?: number; width?: number; bitrate?: number }> = []
+    currentLevel = -1
     handlers = new Map<string, Set<(event: string, data?: unknown) => void>>()
     loadSource = vi.fn()
     attachMedia = vi.fn()
@@ -100,7 +103,7 @@ describe('useHlsPlayback audio tracks', () => {
     })
   })
 
-  it('does not expose a controller for a single audio rendition', async () => {
+  it('does not expose a controller for a single audio rendition and no quality options', async () => {
     const mediaRef = videoRef()
     const onAudioController = vi.fn()
     renderHook(() =>
@@ -114,5 +117,38 @@ describe('useHlsPlayback audio tracks', () => {
     act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
 
     await waitFor(() => expect(onAudioController).toHaveBeenCalledWith(null))
+  })
+
+  it('exposes quality levels and switches between auto and manual', async () => {
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        onAudioController,
+      }),
+    )
+
+    const instance = mockHls.instances[0]
+    instance.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+
+    await waitFor(() => expect(onAudioController).toHaveBeenCalled())
+    let controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    expect(controller?.qualities?.map(level => level.label)).toEqual(['720p', '1080p'])
+    expect(controller?.selectedQuality).toBeNull()
+
+    act(() => controller?.selectQuality?.(1))
+    expect(instance.currentLevel).toBe(1)
+    act(() => instance.emit(mockHls.MockHls.Events.LEVEL_SWITCHED))
+    await waitFor(() => {
+      controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+      expect(controller?.selectedQuality).toBe(1)
+    })
+
+    act(() => controller?.selectQuality?.(null))
+    expect(instance.currentLevel).toBe(-1)
   })
 })

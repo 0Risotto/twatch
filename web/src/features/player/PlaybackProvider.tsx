@@ -14,7 +14,7 @@ import { useHlsDuration } from '@/lib/useHlsDuration'
 import { useAppStore } from '@/store/app'
 
 import type { PlaybackContextValue } from './playbackContext'
-import { PlaybackContext } from './playbackContext'
+import { NEXT_UP_SECONDS, PlaybackContext } from './playbackContext'
 import { downloadTrack, libraryTrack } from './playbackTrack'
 import { PlayerDock } from './PlayerDock'
 import { hlsUrlFor, useDirectAudioProbe } from './useDirectAudioProbe'
@@ -115,6 +115,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [restoredPause, setRestoredPause] = useState(false)
   const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
   const [hlsFallback, setHlsFallback] = useState<{ key: string; resumeAt: number } | null>(null)
+  const [nextUpOpen, setNextUpOpen] = useState(false)
   const activeRef = useRef<number | null>(null)
   const autoFullscreenTried = useRef(false)
   const restoreId = useRef<number | null>(readActiveDownload())
@@ -345,6 +346,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const switchTo = useCallback(
     async (index: number) => {
+      setNextUpOpen(false)
       if (track?.source === 'library' && track.libraryQueue.length > 0) {
         const nextEntry = track.libraryQueue.find((_, queueIndex) => queueIndex === index)
         if (!nextEntry) return
@@ -383,9 +385,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (hasNext) void switchTo(queue[queueIndex + 1].index)
   }, [hasNext, queue, queueIndex, switchTo])
 
+  const dismissNextUp = useCallback(() => setNextUpOpen(false), [])
+
+  useEffect(() => {
+    if (!nextUpOpen) return
+    const timer = window.setTimeout(() => {
+      setNextUpOpen(false)
+      playNext()
+    }, NEXT_UP_SECONDS * 1_000)
+    return () => window.clearTimeout(timer)
+  }, [nextUpOpen, playNext])
+
+  useEffect(() => {
+    setNextUpOpen(false)
+  }, [track?.key])
+
   const handleEnded = useCallback(() => {
-    if (hasNext) playNext()
-  }, [hasNext, playNext])
+    if (hasNext) setNextUpOpen(true)
+  }, [hasNext])
 
   const hlsDuration = useHlsDuration(hlsActive ? streamUrl : null)
   const player = useMediaPlayer(playbackTrack, mediaRef, {
@@ -681,6 +698,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       hasNext,
       playPrev,
       playNext,
+      nextUpOpen,
+      dismissNextUp,
       switchTo,
       activate,
       activateLibrary,
@@ -713,6 +732,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       loadExternalSubtitle,
       mediaRef,
       mode,
+      nextUpOpen,
+      dismissNextUp,
       removeExternalSubtitle,
       streamUrl,
       playNext,

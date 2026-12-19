@@ -11,6 +11,8 @@ import type { ExternalSubtitle, useSubtitleTracks } from './useSubtitleTracks'
 type MediaPlayer = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
 
+export const NEXT_UP_SECONDS = 10
+
 export interface PlaybackContextValue {
   track: PlaybackTrack | null
   cover: CoverInfo | null
@@ -26,6 +28,8 @@ export interface PlaybackContextValue {
   hasNext: boolean
   playPrev: () => void
   playNext: () => void
+  nextUpOpen: boolean
+  dismissNextUp: () => void
   switchTo: (index: number) => void
   activate: (id: number | null) => void
   activateLibrary: (entry: LibraryEntry | null, entries?: LibraryEntry[]) => void

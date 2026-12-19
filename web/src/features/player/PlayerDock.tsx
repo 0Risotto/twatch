@@ -64,6 +64,8 @@ export function PlayerDock({
     hasNext,
     playPrev,
     playNext,
+    nextUpOpen,
+    dismissNextUp,
     switchTo,
     externalSubtitle,
     loadExternalSubtitle,
@@ -260,12 +262,21 @@ export function PlayerDock({
         subtitles={subtitles}
         hasPrev={hasPrev}
         hasNext={hasNext}
-        onPrev={playPrev}
-        onNext={playNext}
+        onPrev={() => {
+          dismissNextUp()
+          playPrev()
+        }}
+        onNext={() => {
+          dismissNextUp()
+          playNext()
+        }}
+        nextUpOpen={nextUpOpen}
+        onDismissNextUp={dismissNextUp}
         getThumbnail={getThumbnail}
         getCachedThumbnail={getCachedThumbnail}
         prefetchThumbnail={prefetchThumbnail}
         queue={queue}
+        queueDetails={track.queueDetails}
         queueIndex={queueIndex}
         onSwitch={switchTo}
         externalSubtitleName={externalSubtitle?.name ?? null}
