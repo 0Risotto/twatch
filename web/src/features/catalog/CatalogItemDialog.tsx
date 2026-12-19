@@ -526,17 +526,19 @@ export function CatalogItemDialog({
             Sort
           </span>
           <ToolbarSelect
-            aria-label="Sort releases"
+            ariaLabel="Sort releases"
             value={releaseSort}
-            onChange={event => setReleaseSort(event.target.value as ReleaseSort)}
-          >
-            <option value="default">Default order</option>
-            <option value="seeders">Most seeders</option>
-            <option value="size-desc">Largest size</option>
-            <option value="size-asc">Smallest size</option>
-            <option value="quality">Highest quality</option>
-            <option value="name">Name A–Z</option>
-          </ToolbarSelect>
+            onChange={value => setReleaseSort(value as ReleaseSort)}
+            align="end"
+            options={[
+              { value: 'default', label: 'Default order' },
+              { value: 'seeders', label: 'Most seeders' },
+              { value: 'size-desc', label: 'Largest size' },
+              { value: 'size-asc', label: 'Smallest size' },
+              { value: 'quality', label: 'Highest quality' },
+              { value: 'name', label: 'Name A–Z' },
+            ]}
+          />
         </div>
       )}
     </div>

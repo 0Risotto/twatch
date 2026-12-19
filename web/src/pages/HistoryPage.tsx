@@ -569,25 +569,27 @@ export function HistoryPage() {
         />
         <ToolbarSelect
           value={status}
-          onChange={event => setStatus(event.target.value as StatusFilter)}
-          aria-label="Filter by status"
-        >
-          <option value="all">All entries</option>
-          <option value="in-progress">In progress</option>
-          <option value="finished">Finished</option>
-          <option value="watched">Watched</option>
-          <option value="saved">Saved</option>
-        </ToolbarSelect>
+          onChange={value => setStatus(value as StatusFilter)}
+          ariaLabel="Filter by status"
+          options={[
+            { value: 'all', label: 'All entries' },
+            { value: 'in-progress', label: 'In progress' },
+            { value: 'finished', label: 'Finished' },
+            { value: 'watched', label: 'Watched' },
+            { value: 'saved', label: 'Saved' },
+          ]}
+        />
         <ToolbarSelect
           value={sort}
-          onChange={event => setSort(event.target.value as HistorySort)}
-          aria-label="Sort history"
-        >
-          <option value="recent">Recent activity</option>
-          <option value="oldest">Oldest activity</option>
-          <option value="progress">Progress</option>
-          <option value="name">Name A–Z</option>
-        </ToolbarSelect>
+          onChange={value => setSort(value as HistorySort)}
+          ariaLabel="Sort history"
+          options={[
+            { value: 'recent', label: 'Recent activity' },
+            { value: 'oldest', label: 'Oldest activity' },
+            { value: 'progress', label: 'Progress' },
+            { value: 'name', label: 'Name A–Z' },
+          ]}
+        />
         <span className="text-xs text-[var(--muted)]">{visible.length} shown</span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}

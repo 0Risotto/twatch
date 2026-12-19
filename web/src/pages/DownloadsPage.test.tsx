@@ -47,6 +47,11 @@ function download(overrides: Partial<DownloadSnapshot>): DownloadSnapshot {
   })
 }
 
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/downloads']}>
@@ -94,7 +99,7 @@ describe('DownloadsPage', () => {
   it('sorts completed downloads and summarizes total size', async () => {
     renderPage()
     fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
-    fireEvent.change(screen.getByLabelText('Sort downloads'), { target: { value: 'largest' } })
+    chooseOption('Sort downloads', 'Largest first')
 
     await waitFor(() => {
       const cards = [...document.querySelectorAll('[data-download-id]')]

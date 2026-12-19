@@ -4,6 +4,8 @@ import * as SwitchPrimitive from '@radix-ui/react-switch'
 
 import { cn } from '@/lib/cn'
 
+import { type SelectOption, ToolbarSelect } from './ToolbarSelect'
+
 export function Label({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <span
@@ -41,15 +43,38 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   )
 })
 
-interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
-  children: React.ReactNode
+interface SelectProps {
+  value: string
+  onChange: (value: string) => void
+  options: SelectOption[]
+  ariaLabel: string
+  placeholder?: string
+  disabled?: boolean
+  className?: string
 }
 
-export function Select({ children, className, ...props }: SelectProps) {
+export function Select({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  placeholder,
+  disabled,
+  className,
+}: SelectProps) {
   return (
-    <select className={cn('input cursor-pointer appearance-none pr-8', className)} {...props}>
-      {children}
-    </select>
+    <ToolbarSelect
+      variant="field"
+      value={value}
+      onChange={onChange}
+      options={options}
+      ariaLabel={ariaLabel}
+      placeholder={placeholder}
+      disabled={disabled}
+      className={className}
+      align="start"
+      menuClassName="w-full"
+    />
   )
 }
 

@@ -94,6 +94,11 @@ const release: CatalogRelease = {
   filename: null,
 }
 
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 function renderPage(initialEntry = '/?q=demo') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -199,19 +204,19 @@ describe('HomePage', () => {
       )
     expect(order()).toEqual(['release-small', 'release-large', 'release-4k'])
 
-    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'seeders' } })
+    chooseOption('Sort releases', 'Most seeders')
     expect(order()).toEqual(['release-small', 'release-4k', 'release-large'])
 
-    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'size-desc' } })
+    chooseOption('Sort releases', 'Largest size')
     expect(order()).toEqual(['release-large', 'release-4k', 'release-small'])
 
-    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'size-asc' } })
+    chooseOption('Sort releases', 'Smallest size')
     expect(order()).toEqual(['release-small', 'release-4k', 'release-large'])
 
-    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'quality' } })
+    chooseOption('Sort releases', 'Highest quality')
     expect(order()).toEqual(['release-4k', 'release-large', 'release-small'])
 
-    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'name' } })
+    chooseOption('Sort releases', 'Name A–Z')
     expect(order()).toEqual(['release-large', 'release-small', 'release-4k'])
   })
 

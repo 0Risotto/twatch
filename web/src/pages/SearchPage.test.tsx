@@ -50,6 +50,11 @@ const secondItem: CatalogItem = {
   genres: ['Action'],
 }
 
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 function renderPage(entry = '/search?q=demo') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -181,21 +186,19 @@ describe('SearchPage', () => {
     expect(screen.getByText(/Demo catalog · 120 ms/)).toBeInTheDocument()
     expect(screen.getByText(/Broken plugin · timed out/)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by source'), {
-      target: { value: 'demo.catalog' },
-    })
+    chooseOption('Filter by source', 'Demo catalog')
     expect(screen.queryByText('Older Movie')).not.toBeInTheDocument()
     expect(screen.getByText('Demo Movie')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by year'), { target: { value: '2020' } })
+    chooseOption('Filter by year', '2020')
     expect(screen.getByText(/No matching results/)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'all' } })
+    chooseOption('Filter by source', 'All sources')
     expect(screen.getByText('Older Movie')).toBeInTheDocument()
     expect(screen.queryByText('Demo Movie')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by year'), { target: { value: 'all' } })
-    fireEvent.change(screen.getByLabelText('Sort results'), { target: { value: 'newest' } })
+    chooseOption('Filter by year', 'All years')
+    chooseOption('Sort results', 'Newest')
     const titles = screen
       .getAllByRole('button')
       .filter(button => /Demo Movie|Older Movie/.test(button.textContent ?? ''))

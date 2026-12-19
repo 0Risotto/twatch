@@ -360,22 +360,24 @@ export function LibraryPage() {
         </div>
         <ToolbarSelect
           value={linkFilter}
-          onChange={event => setLinkFilter(event.target.value as LinkFilter)}
-          aria-label="Catalog link filter"
-        >
-          <option value="all">All files</option>
-          <option value="linked">Linked to catalog</option>
-          <option value="unmatched">Unmatched</option>
-        </ToolbarSelect>
+          onChange={value => setLinkFilter(value as LinkFilter)}
+          ariaLabel="Catalog link filter"
+          options={[
+            { value: 'all', label: 'All files' },
+            { value: 'linked', label: 'Linked to catalog' },
+            { value: 'unmatched', label: 'Unmatched' },
+          ]}
+        />
         <ToolbarSelect
           value={sort}
-          onChange={event => setSort(event.target.value as typeof sort)}
-          aria-label="Sort library"
-        >
-          <option value="largest">Largest first</option>
-          <option value="recent">Recently modified</option>
-          <option value="name">Name A–Z</option>
-        </ToolbarSelect>
+          onChange={value => setSort(value as typeof sort)}
+          ariaLabel="Sort library"
+          options={[
+            { value: 'largest', label: 'Largest first' },
+            { value: 'recent', label: 'Recently modified' },
+            { value: 'name', label: 'Name A–Z' },
+          ]}
+        />
         <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}

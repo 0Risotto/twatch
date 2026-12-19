@@ -67,6 +67,11 @@ function PlayerRoute() {
   return <div>Player route {location.search}</div>
 }
 
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -221,15 +226,11 @@ describe('LibraryPage', () => {
     renderPage()
 
     await screen.findByText('Movie.mkv')
-    fireEvent.change(screen.getByLabelText('Catalog link filter'), {
-      target: { value: 'linked' },
-    })
+    chooseOption('Catalog link filter', 'Linked to catalog')
     await waitFor(() => expect(screen.queryByText('Show.mp4')).not.toBeInTheDocument())
     expect(screen.getByText('Movie.mkv')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Catalog link filter'), {
-      target: { value: 'unmatched' },
-    })
+    chooseOption('Catalog link filter', 'Unmatched')
     await waitFor(() => expect(screen.queryByText('Movie.mkv')).not.toBeInTheDocument())
     expect(screen.getByText('Show.mp4')).toBeInTheDocument()
   })

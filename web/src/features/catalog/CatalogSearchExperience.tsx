@@ -296,52 +296,44 @@ export function CatalogSearchExperience({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ToolbarSelect
-              aria-label="Filter by source"
+              ariaLabel="Filter by source"
               value={pluginId}
-              onChange={event => setPluginId(event.target.value)}
-            >
-              <option value="all">All sources</option>
-              <option value="local">Local library</option>
-              {plugins.data?.map(plugin => (
-                <option key={plugin.id} value={plugin.id}>
-                  {plugin.name}
-                </option>
-              ))}
-            </ToolbarSelect>
+              onChange={setPluginId}
+              options={[
+                { value: 'all', label: 'All sources' },
+                { value: 'local', label: 'Local library' },
+                ...(plugins.data?.map(plugin => ({ value: plugin.id, label: plugin.name })) ?? []),
+              ]}
+            />
             <ToolbarSelect
-              aria-label="Filter by year"
+              ariaLabel="Filter by year"
               value={year}
-              onChange={event => setYear(event.target.value)}
-            >
-              <option value="all">All years</option>
-              {years.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </ToolbarSelect>
+              onChange={setYear}
+              options={[
+                { value: 'all', label: 'All years' },
+                ...years.map(value => ({ value, label: value })),
+              ]}
+            />
             <ToolbarSelect
-              aria-label="Filter by genre"
+              ariaLabel="Filter by genre"
               value={genre}
-              onChange={event => setGenre(event.target.value)}
-            >
-              <option value="all">All genres</option>
-              {genres.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </ToolbarSelect>
+              onChange={setGenre}
+              options={[
+                { value: 'all', label: 'All genres' },
+                ...genres.map(value => ({ value, label: value })),
+              ]}
+            />
             <ToolbarSelect
-              aria-label="Sort results"
+              ariaLabel="Sort results"
               value={sort}
-              onChange={event => setSort(event.target.value as SortMode)}
-            >
-              <option value="relevance">Relevance</option>
-              <option value="title">Title A–Z</option>
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-            </ToolbarSelect>
+              onChange={value => setSort(value as SortMode)}
+              options={[
+                { value: 'relevance', label: 'Relevance' },
+                { value: 'title', label: 'Title A–Z' },
+                { value: 'newest', label: 'Newest' },
+                { value: 'oldest', label: 'Oldest' },
+              ]}
+            />
             {hasActiveFilters && (
               <Button size="sm" variant="ghost" onClick={clearFilters}>
                 <X className="size-3.5" />

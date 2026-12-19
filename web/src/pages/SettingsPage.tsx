@@ -758,16 +758,14 @@ function PluginSettingField({
     return (
       <Field label={setting.label} hint={setting.description ?? undefined}>
         <Select
-          aria-label={setting.label}
+          ariaLabel={setting.label}
           value={typeof value === 'string' ? value : (setting.default ?? '')}
-          onChange={event => onChange(event.target.value)}
-        >
-          {setting.options.map(option => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+          onChange={onChange}
+          options={setting.options.map(option => ({
+            value: option.value,
+            label: option.label,
+          }))}
+        />
       </Field>
     )
   }

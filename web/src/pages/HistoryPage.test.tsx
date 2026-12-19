@@ -85,6 +85,11 @@ function renderPage() {
   )
 }
 
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 let entries: HistoryEntry[] = []
 
 beforeEach(() => {
@@ -130,22 +135,18 @@ describe('HistoryPage', () => {
     expect(screen.getByText('Saved Movie')).toBeInTheDocument()
     expect(screen.getByText('Old Torrent')).toBeInTheDocument()
     expect(screen.getByText(/In progress · 50%/)).toBeInTheDocument()
-    expect(screen.getAllByText('Finished').length).toBeGreaterThan(1)
+    expect(screen.getAllByText('Finished').length).toBeGreaterThan(0)
 
-    fireEvent.change(screen.getByLabelText('Filter by status'), {
-      target: { value: 'in-progress' },
-    })
+    chooseOption('Filter by status', 'In progress')
     await waitFor(() => expect(screen.queryByText('Saved Movie')).not.toBeInTheDocument())
     expect(screen.getByText('Show Torrent')).toBeInTheDocument()
     expect(screen.queryByText('Old Torrent')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by status'), {
-      target: { value: 'finished' },
-    })
+    chooseOption('Filter by status', 'Finished')
     await waitFor(() => expect(screen.getByText('Saved Movie')).toBeInTheDocument())
     expect(screen.queryByText('Show Torrent')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'all' } })
+    chooseOption('Filter by status', 'All entries')
     fireEvent.change(screen.getByLabelText('Filter history'), {
       target: { value: 'S01E02' },
     })
@@ -153,7 +154,7 @@ describe('HistoryPage', () => {
     expect(screen.getByText('Show Torrent')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Filter history'), { target: { value: '' } })
-    fireEvent.change(screen.getByLabelText('Sort history'), { target: { value: 'name' } })
+    chooseOption('Sort history', 'Name A–Z')
     await waitFor(() => {
       const articles = screen.getAllByRole('article')
       expect(articles[0].textContent).toContain('Old Torrent')

@@ -506,14 +506,15 @@ export function DownloadsPage() {
         </span>
         <ToolbarSelect
           value={sort}
-          onChange={event => setSort(event.target.value as SortMode)}
-          aria-label="Sort downloads"
-        >
-          <option value="default">Default order</option>
-          <option value="largest">Largest first</option>
-          <option value="fastest">Fastest first</option>
-          <option value="name">Name A–Z</option>
-        </ToolbarSelect>
+          onChange={value => setSort(value as SortMode)}
+          ariaLabel="Sort downloads"
+          options={[
+            { value: 'default', label: 'Default order' },
+            { value: 'largest', label: 'Largest first' },
+            { value: 'fastest', label: 'Fastest first' },
+            { value: 'name', label: 'Name A–Z' },
+          ]}
+        />
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
