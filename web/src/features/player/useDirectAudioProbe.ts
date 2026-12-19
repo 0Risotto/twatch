@@ -52,6 +52,7 @@ function metaUrl(track: PlaybackTrack): string | null {
 }
 
 export function hlsUrlFor(track: PlaybackTrack, clientId?: string): string | null {
+  if (!track.streamPath) return null
   const base =
     track.source === 'download' && track.download
       ? `/api/transcode/download/${track.download.id}/index.m3u8`

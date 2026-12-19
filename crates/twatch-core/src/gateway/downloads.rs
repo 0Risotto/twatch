@@ -324,7 +324,10 @@ impl Gateway {
                             && entry.file_indices != indices
                     },
                 );
-            let recheck = !shares_with_other && !output_path.exists();
+            // librqbit verifies existing files during the initial add. When
+            // this selection is the only consumer of an already-managed
+            // handle, ask it to reset and recheck too, without deleting data.
+            let recheck = !shares_with_other;
             let url = url.clone();
             let output_dir = output_dir.clone();
             self.spawner.spawn(Box::pin(async move {

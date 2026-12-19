@@ -16,6 +16,7 @@ import { mediaForFiles, withMedia } from '@/test/fixtures'
 vi.mock('@/lib/api', () => ({
   api: {
     removeDownload: vi.fn(),
+    setDownloadSeeding: vi.fn(),
     library: vi.fn(),
   },
 }))
@@ -62,6 +63,7 @@ function renderPage() {
 
 beforeEach(() => {
   vi.mocked(api.removeDownload).mockResolvedValue({ ok: true })
+  vi.mocked(api.setDownloadSeeding).mockResolvedValue({ ok: true })
   useAppStore.setState({
     downloads: [
       download({
@@ -144,6 +146,26 @@ describe('DownloadsPage', () => {
     expect(await screen.findByText('No matching downloads')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
     await waitFor(() => expect(screen.getAllByText(/mp4/).length).toBeGreaterThan(0))
+  })
+
+  it('starts seeding for a restored completed download without an active torrent handle', async () => {
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 7,
+          torrentId: null,
+          label: 'Restored.mp4',
+          fileNames: ['Restored.mp4'],
+          progress: 1,
+          downloaded: 1024,
+          state: 'completed',
+        }),
+      ],
+    })
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Seed$/ }))
+    await waitFor(() => expect(api.setDownloadSeeding).toHaveBeenCalledWith(7, true))
   })
 
   it('opens the matching local library file', async () => {

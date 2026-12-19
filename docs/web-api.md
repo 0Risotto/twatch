@@ -204,12 +204,18 @@ pause/resume, seeding, and removal, even when multiple files share one torrent
 inside the engine. Before adding a torrent, `POST /api/session/files/download`
 checks the downloads root and session cache for a complete file of the expected
 size; a match is recorded as completed and opened through the local library
-without re-adding the torrent. Partial files are left in place and rechecked.
+without re-adding the torrent. Partial files are left in place. Newly added torrents run librqbit's initial
+integrity check over the existing data; when the engine already manages the
+torrent and this selection is its only consumer, twatch resets the torrent
+record without deleting files so those pieces are verified and reused.
 
 Completed downloads seed by default. `Config.seedAfterCompletion` toggles
 seeding globally, `Config.uploadLimitKib` sets librqbit's global upload rate
 limiter, and `POST /api/downloads/{id}/seeding` starts or stops seeding for one
-entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`.
+entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`. Entries
+that were seeding when the daemon stopped are automatically re-added on startup
+when global seeding is enabled; restored completed entries can also be seeded on
+demand (the torrent is re-added and existing files are verified).
 
 The SPA separately stores the active player download in
 `localStorage["twatch.active-download"]`. After a page reload it restores that

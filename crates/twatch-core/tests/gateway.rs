@@ -21,6 +21,7 @@ use twatch_core::gateway::{DownloadId, DownloadState, Gateway, GatewayEvent};
 
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
+    started: Mutex<Vec<Vec<usize>>>,
     removed: Mutex<bool>,
     updated: Mutex<Vec<Vec<usize>>>,
     pauses: Mutex<usize>,
@@ -39,6 +40,7 @@ impl MockTorrent {
                 downloaded: 1_000,
                 uploaded: 0,
             }),
+            started: Mutex::new(Vec::new()),
             removed: Mutex::new(false),
             updated: Mutex::new(Vec::new()),
             pauses: Mutex::new(0),
@@ -66,9 +68,10 @@ impl TorrentPort for MockTorrent {
     async fn download_to_folder(
         &self,
         _url: &str,
-        _indices: &[usize],
+        indices: &[usize],
         _dir: &Path,
     ) -> Result<TorrentId> {
+        self.started.lock().unwrap().push(indices.to_vec());
         Ok(TorrentId::new(7))
     }
 
@@ -841,7 +844,7 @@ async fn removing_before_ready_removes_the_engine_torrent() {
 }
 
 #[tokio::test]
-async fn retry_rechecks_only_when_the_file_is_missing() {
+async fn retry_requests_verification_for_partial_and_missing_files() {
     let dir = temp_dir();
     let torrent = Arc::new(RecheckTorrent::default());
     let gateway = gateway_with_torrent(&dir, torrent.clone());
@@ -859,7 +862,7 @@ async fn retry_rechecks_only_when_the_file_is_missing() {
     tokio::time::sleep(Duration::from_millis(20)).await;
     gateway.tick();
 
-    assert_eq!(*torrent.rechecks.lock().unwrap(), vec![false, true]);
+    assert_eq!(*torrent.rechecks.lock().unwrap(), vec![true, true]);
 }
 
 #[tokio::test]
@@ -995,4 +998,95 @@ async fn selecting_multiple_files_creates_one_entry_per_file() {
     assert_eq!(entries[1].file_names, vec!["two.bin"]);
     assert_eq!(entries[0].total_size, 1_000);
     assert_eq!(entries[1].total_size, 1_000);
+}
+
+fn persisted_download_json(seeding: bool) -> serde_json::Value {
+    json!([{
+        "id": 2,
+        "url": "magnet:test",
+        "torrent_name": "Mock Torrent",
+        "label": "one.bin",
+        "file_names": ["one.bin"],
+        "total_size": 1_000,
+        "downloaded": 1_000,
+        "progress": 1.0,
+        "is_streaming": false,
+        "state": "completed",
+        "seeding": seeding,
+        "uploaded": 250,
+        "file_index": 0,
+        "file_indices": [0],
+        "output_subfolder": "Mock Torrent",
+        "queue": [],
+        "subtitles": []
+    }])
+}
+
+#[tokio::test]
+async fn restored_seeding_downloads_re_add_the_torrent_automatically() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(true).to_string(),
+    )
+    .unwrap();
+
+    gateway.restore_downloads();
+    let restored = gateway.downloads();
+    assert_eq!(restored.len(), 1);
+    assert!(restored[0].seeding);
+    assert_eq!(restored[0].state, DownloadState::Starting);
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(*torrent.started.lock().unwrap(), vec![vec![0]]);
+    gateway.tick();
+    let entry = &gateway.downloads()[0];
+    assert!(entry.seeding);
+    assert_eq!(entry.torrent_id, Some(7));
+}
+
+#[tokio::test]
+async fn disabled_global_seeding_prevents_restored_seeding() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.update_torrent_settings(Some(false), None).unwrap();
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(true).to_string(),
+    )
+    .unwrap();
+
+    gateway.restore_downloads();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(torrent.started.lock().unwrap().is_empty());
+    let entry = &gateway.downloads()[0];
+    assert!(!entry.seeding);
+    assert_eq!(entry.state, DownloadState::Completed);
+}
+
+#[tokio::test]
+async fn restored_completed_download_can_be_seeded_on_demand() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(false).to_string(),
+    )
+    .unwrap();
+
+    gateway.restore_downloads();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(torrent.started.lock().unwrap().is_empty());
+
+    gateway.set_seeding(DownloadId::new(2), true).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(*torrent.started.lock().unwrap(), vec![vec![0]]);
+    gateway.tick();
+    let entry = &gateway.downloads()[0];
+    assert!(entry.seeding);
+    assert_eq!(entry.torrent_id, Some(7));
 }

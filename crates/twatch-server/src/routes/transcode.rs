@@ -1,4 +1,5 @@
 use std::hash::{Hash, Hasher};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -69,15 +70,29 @@ async fn download_input(
     id: u64,
     headers: &HeaderMap,
 ) -> Result<(String, String), ApiError> {
-    let stream_path = state
-        .gateway
-        .downloads()
-        .into_iter()
-        .find(|download| download.id == id)
-        .and_then(|download| download.stream_path)
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "Stream is not ready"))?;
-    let key = stream_key(&stream_path);
-    Ok((key, source_url(&base_url(headers), &stream_path)))
+    use twatch_core::gateway::DownloadState;
+
+    const READY_TIMEOUT: Duration = Duration::from_secs(8);
+    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    loop {
+        let download = state.gateway.downloads().into_iter().find(|download| download.id == id);
+        let Some(download) = download else {
+            return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
+        };
+        if let Some(stream_path) = download.stream_path {
+            let key = stream_key(&stream_path);
+            return Ok((key, source_url(&base_url(headers), &stream_path)));
+        }
+        let preparing = download.is_streaming
+            && matches!(
+                download.state,
+                DownloadState::Starting | DownloadState::Downloading | DownloadState::Streaming
+            );
+        if !preparing || tokio::time::Instant::now() >= deadline {
+            return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 async fn library_input(

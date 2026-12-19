@@ -275,7 +275,7 @@ export function ToolbarSelect({
               zIndex: 90,
             }}
             className={cn(
-              'glass-strong flex flex-col overflow-hidden rounded-[12px] p-1.5',
+              'glass-strong pointer-events-auto flex flex-col overflow-hidden rounded-[12px] p-1.5',
               menuClassName,
             )}
           >

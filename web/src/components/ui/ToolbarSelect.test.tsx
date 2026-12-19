@@ -28,6 +28,7 @@ describe('ToolbarSelect', () => {
     fireEvent.click(trigger)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('listbox', { name: 'Sort demo' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox').parentElement).toHaveClass('pointer-events-auto')
 
     fireEvent.click(screen.getByRole('option', { name: 'Recent activity' }))
     expect(trigger).toHaveTextContent('Recent activity')

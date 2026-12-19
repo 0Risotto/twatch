@@ -72,6 +72,15 @@ describe('useDirectAudioProbe', () => {
     )
   })
 
+  it('does not fabricate an HLS URL before the stream is ready', () => {
+    const pending = {
+      ...stream(104),
+      media: { ...stream(104).media, streamPath: null },
+    }
+    const track = downloadTrack(pending)
+    expect(hlsUrlFor(track, 'client-1')).toBeNull()
+  })
+
   it('keeps single-audio MP4 files on direct playback', async () => {
     vi.stubGlobal(
       'fetch',

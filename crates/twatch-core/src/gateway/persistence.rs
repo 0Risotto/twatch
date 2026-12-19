@@ -58,6 +58,7 @@ impl Gateway {
 
         let history = self.history.history();
         let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+        let mut resume_seeding = Vec::new();
         for entry in deduped {
             if downloads.iter().any(|download| download.id == DownloadId::new(entry.id)) {
                 continue;
@@ -73,6 +74,11 @@ impl Gateway {
                 .is_streaming
                 .then(|| super::next_queue_file_index(&entry.queue, entry.file_index))
                 .flatten();
+            let restore_seeding =
+                !entry.is_streaming && entry.seeding && config.seed_after_completion;
+            let seed_task = restore_seeding.then(|| {
+                (id, entry.url.clone(), entry.file_indices.clone(), entry.output_subfolder.clone())
+            });
             downloads.push(DownloadEntry {
                 id,
                 torrent_id: None,
@@ -80,12 +86,16 @@ impl Gateway {
                 label: entry.label,
                 file_names: entry.file_names,
                 url: entry.url,
-                progress: if completed { 1.0 } else { entry.progress.clamp(0.0, 1.0) },
+                progress: if completed || restore_seeding {
+                    1.0
+                } else {
+                    entry.progress.clamp(0.0, 1.0)
+                },
                 speed: 0,
                 upload_speed: 0,
                 peers: 0,
                 total_size: entry.total_size,
-                downloaded: if completed {
+                downloaded: if completed || restore_seeding {
                     entry.total_size
                 } else {
                     entry.downloaded.min(entry.total_size)
@@ -96,8 +106,14 @@ impl Gateway {
                 } else {
                     TransferKind::Download
                 },
-                state: if completed { DownloadState::Completed } else { DownloadState::Paused },
-                seeding: false,
+                state: if restore_seeding {
+                    DownloadState::Starting
+                } else if completed {
+                    DownloadState::Completed
+                } else {
+                    DownloadState::Paused
+                },
+                seeding: restore_seeding,
                 uploaded: entry.uploaded,
                 stream_lease: None,
                 stream_path: None,
@@ -110,9 +126,15 @@ impl Gateway {
                 resume_position,
                 lookahead_file_index,
             });
+            if let Some(task) = seed_task {
+                resume_seeding.push(task);
+            }
             self.next_download_id.fetch_max(id.raw().saturating_add(1), Ordering::SeqCst);
         }
         drop(downloads);
         self.emit(GatewayEvent::DownloadsChanged);
+        for (id, url, file_indices, output_subfolder) in resume_seeding {
+            self.spawn_seeding_add(id, url, file_indices, output_subfolder);
+        }
     }
 }

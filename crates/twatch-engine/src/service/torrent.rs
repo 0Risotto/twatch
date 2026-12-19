@@ -124,6 +124,10 @@ impl TorrentPort for TorrentEngineImpl {
     ) -> Result<TorrentId> {
         let (id, already_managed) =
             self.add_torrent_with_managed(url, indices.to_vec(), Some(dir)).await?;
+        // Fresh adds always run librqbit's initial integrity check over any
+        // existing files. For an already-managed handle, deleting the torrent
+        // record (not the files) and re-adding forces that same check so valid
+        // partial pieces are reused instead of downloaded again.
         if recheck && already_managed {
             self.session
                 .delete(librqbit::api::TorrentIdOrHash::Id(id.raw()), false)

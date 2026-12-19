@@ -313,7 +313,7 @@ function DownloadCard({
             {download.state === 'paused' ? 'Resume' : 'Pause'}
           </Button>
         )}
-        {(download.seeding || (download.state === 'completed' && download.torrentId != null)) && (
+        {(download.seeding || (download.state === 'completed' && !download.isStreaming)) && (
           <Button
             variant="ghost"
             size="sm"

@@ -276,6 +276,35 @@ impl Gateway {
         self.persist_downloads();
     }
 
+    pub(super) fn spawn_seeding_add(
+        &self,
+        id: DownloadId,
+        url: String,
+        file_indices: Vec<usize>,
+        output_subfolder: Option<String>,
+    ) {
+        let config = self.config();
+        let output_dir = match output_subfolder {
+            Some(folder) => config.download_dir.join(folder),
+            None => config.download_dir.clone(),
+        };
+        let torrent = self.torrent.clone();
+        let tx = self.internal_tx.clone();
+        self.spawner.spawn(Box::pin(async move {
+            match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
+                Ok(torrent_id) => {
+                    let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
+                }
+                Err(error) => {
+                    let _ = tx.send(InternalEvent::Failed {
+                        id,
+                        message: format!("Seeding failed: {error}"),
+                    });
+                }
+            }
+        }));
+    }
+
     pub async fn set_seeding(&self, id: DownloadId, enabled: bool) -> GatewayResult<()> {
         let (torrent_id, files, url, file_indices, output_subfolder) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -347,26 +376,7 @@ impl Gateway {
         }
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
-        let config = self.config();
-        let output_dir = match output_subfolder {
-            Some(folder) => config.download_dir.join(folder),
-            None => config.download_dir.clone(),
-        };
-        let torrent = self.torrent.clone();
-        let tx = self.internal_tx.clone();
-        self.spawner.spawn(Box::pin(async move {
-            match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
-                Ok(torrent_id) => {
-                    let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
-                }
-                Err(error) => {
-                    let _ = tx.send(InternalEvent::Failed {
-                        id,
-                        message: format!("Seeding failed: {error}"),
-                    });
-                }
-            }
-        }));
+        self.spawn_seeding_add(id, url, file_indices, output_subfolder);
         Ok(())
     }
 
