@@ -19,6 +19,13 @@ fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
     (components > 0).then_some(path)
 }
 
+fn renamed_relative_path(old_name: &str, new_name: &str) -> String {
+    match old_name.rsplit_once('/') {
+        Some((parent, _)) if !parent.is_empty() => format!("{parent}/{new_name}"),
+        _ => new_name.to_owned(),
+    }
+}
+
 fn valid_rename_component(name: &str) -> bool {
     if name.is_empty() || name.len() > 256 || name.contains(['/', '\\', '\0']) {
         return false;
@@ -120,22 +127,24 @@ impl Gateway {
         }
 
         let download_dir = self.config().download_dir;
-        let (url, old_name, old_path, new_path, root) = {
+        let (url, old_name, target_name, old_path, new_path, root) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let old = session.files.get(index).ok_or(GatewayError::FileNotFound)?.clone();
             let root = session.download_root_dir(&download_dir);
             let old_path =
                 safe_child_path(&root, &old.name).ok_or(GatewayError::InvalidFileName)?;
-            let new_path = safe_child_path(&root, new_name).ok_or(GatewayError::InvalidFileName)?;
-            (session.url.clone(), old.name, old_path, new_path, root)
+            let target_name = renamed_relative_path(&old.name, new_name);
+            let new_path =
+                safe_child_path(&root, &target_name).ok_or(GatewayError::InvalidFileName)?;
+            (session.url.clone(), old.name, target_name, old_path, new_path, root)
         };
 
         if !new_path.starts_with(&root) {
             return Err(GatewayError::InvalidFileName);
         }
         if old_path == new_path {
-            return Ok(format!("Renamed to: {new_name}"));
+            return Ok(format!("Renamed to: {target_name}"));
         }
         if new_path.exists() {
             return Err(GatewayError::InvalidFileName);
@@ -152,7 +161,7 @@ impl Gateway {
             let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_mut().ok_or(GatewayError::NoSession)?;
             if let Some(file) = session.files.iter_mut().find(|file| file.index == index) {
-                file.name = new_name.to_owned();
+                file.name = target_name.clone();
             }
             for list in [
                 &mut session.watched_files,
@@ -161,7 +170,7 @@ impl Gateway {
             ] {
                 for name in list.iter_mut() {
                     if *name == old_name {
-                        *name = new_name.to_owned();
+                        *name = target_name.clone();
                     }
                 }
             }
@@ -173,15 +182,18 @@ impl Gateway {
                 if !same_torrent(&entry.url, &url) {
                     continue;
                 }
+                let mut touched = false;
                 for name in &mut entry.file_names {
                     if *name == old_name {
-                        *name = new_name.to_owned();
+                        *name = target_name.clone();
+                        touched = true;
                     }
                 }
                 if entry.label == old_name {
-                    entry.label = new_name.to_owned();
+                    entry.label = target_name.clone();
+                    touched = true;
                 }
-                if entry.file_names.contains(&new_name.to_owned())
+                if touched
                     && entry
                         .stream_path
                         .as_deref()
@@ -191,11 +203,23 @@ impl Gateway {
                 }
             }
         }
-        self.history.rename_file(&url, &old_name, new_name);
+        self.history.rename_file(&url, &old_name, &target_name);
         *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
         self.persist_downloads();
         self.emit(GatewayEvent::SessionChanged);
         self.emit(GatewayEvent::DownloadsChanged);
-        Ok(format!("Renamed to: {new_name}"))
+        Ok(format!("Renamed to: {target_name}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::renamed_relative_path;
+
+    #[test]
+    fn rename_preserves_the_parent_folder() {
+        assert_eq!(renamed_relative_path("one.bin", "two.bin"), "two.bin");
+        assert_eq!(renamed_relative_path("Season 1/ep.mkv", "new.mkv"), "Season 1/new.mkv");
+        assert_eq!(renamed_relative_path("a/b/ep.mkv", "new.mkv"), "a/b/new.mkv");
     }
 }

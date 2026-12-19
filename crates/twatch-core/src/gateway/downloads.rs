@@ -275,7 +275,7 @@ impl Gateway {
                         {
                             return false;
                         }
-                        if entry.state == DownloadState::Starting {
+                        if matches!(entry.state, DownloadState::Starting | DownloadState::Paused) {
                             return true;
                         }
                         let output_root = match &entry.output_subfolder {
