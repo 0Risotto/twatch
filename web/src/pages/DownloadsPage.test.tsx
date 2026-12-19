@@ -148,6 +148,25 @@ describe('DownloadsPage', () => {
     await waitFor(() => expect(screen.getAllByText(/mp4/).length).toBeGreaterThan(0))
   })
 
+  it('keeps a restoring seeding entry out of the active tab', async () => {
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 9,
+          label: 'Seeding.mp4',
+          fileNames: ['Seeding.mp4'],
+          state: 'starting',
+          seeding: true,
+          totalSize: 1024,
+        }),
+      ],
+    })
+    renderPage()
+    expect(screen.getByRole('tab', { name: /Active 0/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Seeding 1/ }))
+    expect(await screen.findByText('Seeding.mp4')).toBeInTheDocument()
+  })
+
   it('starts seeding for a restored completed download without an active torrent handle', async () => {
     useAppStore.setState({
       downloads: [

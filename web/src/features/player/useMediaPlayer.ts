@@ -467,7 +467,12 @@ export function useMediaPlayer(
       }
       if (!media) return
       seekStartedAt.current = performance.now()
-      media.currentTime = target
+      try {
+        media.currentTime = target
+      } catch {
+        seekStartedAt.current = null
+        return
+      }
       clock.setTime(media.currentTime)
     }
     const skip = (delta: number) => {
@@ -556,8 +561,15 @@ export function useMediaPlayer(
         Number.isFinite(media.duration) ? media.duration : 0,
         advertisedDuration ?? 0,
       )
+      const target = Math.max(0, duration ? Math.min(time, duration) : time)
+      if (!Number.isFinite(target)) return
       seekStartedAt.current = performance.now()
-      media.currentTime = Math.max(0, duration ? Math.min(time, duration) : time)
+      try {
+        media.currentTime = target
+      } catch {
+        seekStartedAt.current = null
+        return
+      }
       clock.setTime(media.currentTime)
     },
     [advertisedDuration, clock, mediaRef],

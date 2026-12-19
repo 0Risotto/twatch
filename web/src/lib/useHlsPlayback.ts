@@ -151,6 +151,60 @@ export function useHlsPlayback(
         maxBufferSize: 45 * 1024 * 1024,
         maxMaxBufferLength: 120,
         capLevelToPlayerSize: true,
+        manifestLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 90_000,
+            maxLoadTimeMs: 120_000,
+            timeoutRetry: {
+              maxNumRetry: 2,
+              retryDelayMs: 500,
+              maxRetryDelayMs: 4_000,
+              backoff: 'linear',
+            },
+            errorRetry: {
+              maxNumRetry: 3,
+              retryDelayMs: 1_000,
+              maxRetryDelayMs: 8_000,
+              backoff: 'linear',
+            },
+          },
+        },
+        playlistLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 60_000,
+            maxLoadTimeMs: 90_000,
+            timeoutRetry: {
+              maxNumRetry: 2,
+              retryDelayMs: 500,
+              maxRetryDelayMs: 4_000,
+              backoff: 'linear',
+            },
+            errorRetry: {
+              maxNumRetry: 3,
+              retryDelayMs: 1_000,
+              maxRetryDelayMs: 8_000,
+              backoff: 'linear',
+            },
+          },
+        },
+        fragLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 60_000,
+            maxLoadTimeMs: 180_000,
+            timeoutRetry: {
+              maxNumRetry: 4,
+              retryDelayMs: 500,
+              maxRetryDelayMs: 4_000,
+              backoff: 'linear',
+            },
+            errorRetry: {
+              maxNumRetry: 6,
+              retryDelayMs: 1_000,
+              maxRetryDelayMs: 8_000,
+              backoff: 'linear',
+            },
+          },
+        },
       })
       hlsRef.current = hls
       hls.loadSource(source)

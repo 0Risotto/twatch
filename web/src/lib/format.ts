@@ -21,9 +21,10 @@ export function formatSpeed(bytesPerSecond: number): string {
 
 export function formatEta(seconds: number | null): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—'
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = Math.round(seconds % 60)
+  const total = Math.max(1, Math.round(seconds))
+  if (total < 60) return `${total}s`
+  const minutes = Math.floor(total / 60)
+  const rest = total % 60
   if (minutes < 60) return `${minutes}m ${rest}s`
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours}h ${minutes % 60}m`

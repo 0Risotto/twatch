@@ -28,11 +28,13 @@ impl Gateway {
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
             }) {
                 let was_paused = downloads[index].state == DownloadState::Paused;
-                let needs_torrent = downloads[index].torrent_id.is_none();
+                let needs_torrent =
+                    downloads[index].torrent_id.is_none() && !downloads[index].pending_add;
                 downloads[index].touch_stream();
                 downloads[index].error = None;
                 if needs_torrent {
                     downloads[index].state = DownloadState::Starting;
+                    downloads[index].pending_add = true;
                     downloads[index].subtitles = subtitles.clone();
                     downloads[index].queue = queue.clone();
                     downloads[index].lookahead_file_index = next_index;
@@ -121,12 +123,20 @@ impl Gateway {
                 output_root.join(&file.name).is_file() || cache_root.join(&file.name).is_file();
             if local_exists {
                 let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
-                let library_entry = self.rescan_library().into_iter().find(|entry| {
-                    entry.size == file.size
-                        && (entry.name == base
-                            || entry.relative_path == file.name
-                            || entry.relative_path.ends_with(&format!("/{base}")))
-                });
+                let library_entries = self.rescan_library();
+                let library_entry = library_entries
+                    .iter()
+                    .find(|entry| {
+                        entry.size == file.size
+                            && (entry.relative_path == file.name
+                                || entry.relative_path.ends_with(&format!("/{}", file.name)))
+                    })
+                    .or_else(|| {
+                        library_entries
+                            .iter()
+                            .find(|entry| entry.size == file.size && entry.name == base)
+                    })
+                    .cloned();
                 if let Some(library_entry) = library_entry {
                     let snapshot = {
                         let mut downloads =
@@ -139,6 +149,17 @@ impl Gateway {
                         }
                     };
                     if let Some(snapshot) = snapshot {
+                        if let Some(name) = snapshot.file_names.first() {
+                            self.history.mark_watched(&url, name);
+                            let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                            if let Some(session) = guard.as_mut()
+                                && same_torrent(&session.url, &url)
+                            {
+                                session.mark_watched(name);
+                                drop(guard);
+                                self.emit(GatewayEvent::SessionChanged);
+                            }
+                        }
                         self.emit(GatewayEvent::DownloadsChanged);
                         self.persist_downloads();
                         return Ok(snapshot);
@@ -181,6 +202,7 @@ impl Gateway {
             kind: TransferKind::Stream,
             state: DownloadState::Starting,
             seeding: false,
+            pending_add: true,
             uploaded: 0,
             stream_lease: Some(Instant::now()),
             stream_path: None,
@@ -287,12 +309,20 @@ impl Gateway {
             });
             if let Some(_path) = local_complete {
                 let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
-                let library_entry = self.rescan_library().into_iter().find(|entry| {
-                    entry.size == file.size
-                        && (entry.name == base
-                            || entry.relative_path == file.name
-                            || entry.relative_path.ends_with(&format!("/{base}")))
-                });
+                let library_entries = self.rescan_library();
+                let library_entry = library_entries
+                    .iter()
+                    .find(|entry| {
+                        entry.size == file.size
+                            && (entry.relative_path == file.name
+                                || entry.relative_path.ends_with(&format!("/{}", file.name)))
+                    })
+                    .or_else(|| {
+                        library_entries
+                            .iter()
+                            .find(|entry| entry.size == file.size && entry.name == base)
+                    })
+                    .cloned();
                 let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
                 let entry = DownloadEntry {
                     id,
@@ -311,6 +341,7 @@ impl Gateway {
                     kind: TransferKind::Download,
                     state: DownloadState::Completed,
                     seeding: false,
+                    pending_add: false,
                     uploaded: 0,
                     stream_lease: None,
                     stream_path: library_entry.as_ref().map(|entry| entry.stream_path.clone()),
@@ -349,6 +380,7 @@ impl Gateway {
                 kind: TransferKind::Download,
                 state: DownloadState::Starting,
                 seeding: false,
+                pending_add: true,
                 uploaded: 0,
                 stream_lease: None,
                 stream_path: None,

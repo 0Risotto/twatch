@@ -5,7 +5,7 @@
 //! local library, and the event stream.  It has no HTTP or UI types in it;
 //! `twatch-server` turns these snapshots into JSON and WebSocket frames.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -228,6 +228,8 @@ struct DownloadEntry {
     kind: TransferKind,
     state: DownloadState,
     seeding: bool,
+    /// Whether a background add/resume task is currently in flight for this entry.
+    pending_add: bool,
     uploaded: u64,
     /// Last player heartbeat for this stream.  Multiple streams from the same
     /// torrent can hold live leases at once; stale leases let their files leave
@@ -324,6 +326,7 @@ impl DownloadEntry {
     fn mark_ready(&mut self, torrent_id: TorrentId, stream_path: Option<String>) {
         self.torrent_id = Some(torrent_id);
         self.stream_path = stream_path;
+        self.pending_add = false;
         self.state = if self.kind.is_streaming() {
             DownloadState::Streaming
         } else {
@@ -370,6 +373,7 @@ impl DownloadEntry {
         self.state = DownloadState::Failed;
         self.error = Some(message);
         self.seeding = false;
+        self.pending_add = false;
         self.speed = 0;
         self.upload_speed = 0;
         self.speed_ema = 0.0;
@@ -725,6 +729,7 @@ mod lease_tests {
             kind,
             state,
             seeding: false,
+            pending_add: false,
             uploaded: 0,
             stream_lease,
             stream_path: None,

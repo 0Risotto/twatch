@@ -79,6 +79,17 @@ export function PlayerPage() {
   }, [activate, autoId])
 
   const requestedDownload = useStableDownload(requestedId)
+  const resumeRequestedStream =
+    requestedDownload?.isStreaming === true && requestedDownload.state === 'paused'
+      ? requestedDownload.id
+      : null
+  useEffect(() => {
+    if (resumeRequestedStream === null) return
+    void api.resumeDownload(resumeRequestedStream).catch(error => {
+      addToast('error', error instanceof Error ? error.message : 'Could not resume stream')
+    })
+  }, [addToast, resumeRequestedStream])
+
   const track = requestedLibraryId
     ? activeTrack?.source === 'library' && activeTrack.library?.id === requestedLibraryId
       ? activeTrack

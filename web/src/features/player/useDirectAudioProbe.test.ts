@@ -72,6 +72,34 @@ describe('useDirectAudioProbe', () => {
     )
   })
 
+  it('does not cache transient probe failures', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          duration: 15,
+          audioTracks: [
+            { index: 0, language: 'eng', title: null, default: true },
+            { index: 1, language: 'jpn', title: null, default: false },
+          ],
+        }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    const track = downloadTrack(stream(105))
+
+    const first = renderHook(() => useDirectAudioProbe(track))
+    await waitFor(() => expect(first.result.current.pending).toBe(false))
+    expect(first.result.current.useHls).toBe(false)
+    first.unmount()
+
+    const second = renderHook(() => useDirectAudioProbe(track))
+    await waitFor(() => expect(second.result.current.pending).toBe(false))
+    expect(second.result.current.useHls).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('does not fabricate an HLS URL before the stream is ready', () => {
     const pending = {
       ...stream(104),

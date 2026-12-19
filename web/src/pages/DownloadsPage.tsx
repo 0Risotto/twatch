@@ -139,9 +139,11 @@ function DownloadCard({
     void call('library', async () => {
       const entries = await api.library()
       const names = new Set(download.fileNames.map(name => name.split(/[\\/]/).pop() ?? name))
+      const matches = (item: { name: string; relativePath: string; size: number }) =>
+        names.has(item.name) || item.relativePath.endsWith(download.label)
       const entry =
-        entries.find(item => names.has(item.name)) ??
-        entries.find(item => item.relativePath.endsWith(download.label))
+        entries.find(item => matches(item) && item.size === download.totalSize) ??
+        entries.find(matches)
       if (!entry) {
         addToast('warning', 'No matching file in the local library yet')
         return
@@ -349,8 +351,10 @@ export function DownloadsPage() {
 
   const active = useMemo(
     () =>
-      downloads.filter(download =>
-        ['starting', 'downloading', 'streaming', 'paused'].includes(download.state),
+      downloads.filter(
+        download =>
+          !download.seeding &&
+          ['starting', 'downloading', 'streaming', 'paused'].includes(download.state),
       ),
     [downloads],
   )
@@ -364,7 +368,7 @@ export function DownloadsPage() {
     [downloads],
   )
   const totalSpeed = active.reduce((sum, download) => sum + download.speed, 0)
-  const totalUpload = seeding.reduce((sum, download) => sum + download.uploadSpeed, 0)
+  const totalUpload = downloads.reduce((sum, download) => sum + download.uploadSpeed, 0)
   const totalSize = downloads.reduce((sum, download) => sum + download.totalSize, 0)
   const tabItems = useMemo(
     () =>

@@ -268,7 +268,11 @@ impl TranscodeService {
             .map_err(|error| format!("Could not create transcode directory: {error}"))?;
 
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        let probe = self.cached_probe(input_url, token).await;
+        let mut probe = self.cached_probe(input_url, token).await;
+        if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            probe = self.cached_probe(input_url, token).await;
+        }
         let audio_only = probe.video_codec.is_none();
         if audio_only && probe.audio.is_empty() {
             let _ = tokio::fs::remove_dir_all(&dir).await;

@@ -22,7 +22,7 @@ interface ProbeState extends ProbeResult {
 }
 
 const EMPTY: ProbeResult = { tracks: [], useHls: false }
-const PROBE_TIMEOUT_MS = 4_000
+const PROBE_TIMEOUT_MS = 10_000
 
 /**
  * Chrome/Chromium do not expose multiple audio tracks for native MP4 playback.
@@ -63,7 +63,7 @@ export function hlsUrlFor(track: PlaybackTrack, clientId?: string): string | nul
   return clientId ? `${base}?clientId=${encodeURIComponent(clientId)}` : base
 }
 
-async function probe(track: PlaybackTrack): Promise<ProbeResult> {
+async function probe(track: PlaybackTrack): Promise<ProbeResult | null> {
   const url = metaUrl(track)
   if (!url) return EMPTY
 
@@ -71,9 +71,9 @@ async function probe(track: PlaybackTrack): Promise<ProbeResult> {
   const timeout = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
   try {
     const response = await fetch(url, { signal: controller.signal })
-    if (!response.ok) return EMPTY
+    if (!response.ok) return null
     const body = (await response.json()) as { audioTracks?: unknown }
-    if (!Array.isArray(body.audioTracks)) return EMPTY
+    if (!Array.isArray(body.audioTracks)) return null
     const tracks: DirectAudioTrack[] = body.audioTracks.flatMap(value => {
       if (!value || typeof value !== 'object') return []
       const candidate = value as Record<string, unknown>
@@ -89,7 +89,7 @@ async function probe(track: PlaybackTrack): Promise<ProbeResult> {
     })
     return { tracks, useHls: tracks.length > 1 && !NATIVE_AUDIO_TRACKS }
   } catch {
-    return EMPTY
+    return null
   } finally {
     window.clearTimeout(timeout)
   }
@@ -114,8 +114,8 @@ function loadProbe(track: PlaybackTrack): Promise<ProbeResult> {
 
   const request = probe(track)
     .then(result => {
-      results.set(key, result)
-      return result
+      if (result) results.set(key, result)
+      return result ?? EMPTY
     })
     .finally(() => inflight.delete(key))
   inflight.set(key, request)

@@ -24,7 +24,7 @@ fn source_url(base_url: &str, path: &str) -> String {
     format!("{}{}", base_url.trim_end_matches('/'), path)
 }
 
-fn library_key(id: &str) -> String {
+pub(super) fn library_key(id: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     id.hash(&mut hasher);
     format!("library-{:016x}", hasher.finish())

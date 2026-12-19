@@ -24,6 +24,9 @@ describe('format helpers', () => {
     expect(formatEta(125)).toBe('2m 5s')
     expect(formatEta(3725)).toBe('1h 2m')
     expect(formatEta(90000)).toBe('1d 1h')
+    expect(formatEta(59.6)).toBe('1m 0s')
+    expect(formatEta(3599.6)).toBe('1h 0m')
+    expect(formatEta(0)).toBe('1s')
   })
 
   it('clamps progress percentages', () => {

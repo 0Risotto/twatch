@@ -53,33 +53,30 @@ pub(crate) async fn open_stream(
             return Err((StatusCode::SERVICE_UNAVAILABLE, "Torrent is still initializing"));
         }
 
-        if let Some(status) = stream_service.status(torrent, file_idx) {
-            match status.phase {
-                StreamPhase::Error => {
-                    tracing::warn!(
-                        "Torrent failed while opening stream {}/{file_idx}",
-                        torrent.raw()
-                    );
-                    return Err((StatusCode::SERVICE_UNAVAILABLE, "Torrent failed to initialize"));
-                }
-                StreamPhase::Paused => {
-                    return Err((StatusCode::CONFLICT, "Torrent is paused"));
-                }
-                StreamPhase::Initializing | StreamPhase::Live => {}
+        let Some(status) = stream_service.status(torrent, file_idx) else {
+            return Err((StatusCode::NOT_FOUND, "Torrent file not found"));
+        };
+        match status.phase {
+            StreamPhase::Error => {
+                tracing::warn!("Torrent failed while opening stream {}/{file_idx}", torrent.raw());
+                return Err((StatusCode::SERVICE_UNAVAILABLE, "Torrent failed to initialize"));
             }
+            StreamPhase::Paused => {
+                return Err((StatusCode::CONFLICT, "Torrent is paused"));
+            }
+            StreamPhase::Initializing | StreamPhase::Live => {}
+        }
 
-            if status.progress_bytes > last_progress {
-                last_progress = status.progress_bytes;
-                last_progress_at = now;
-            } else if now.duration_since(last_progress_at) >= STREAM_STALL_WAIT && status.peers == 0
-            {
-                tracing::warn!(
-                    "Stream is waiting for peers for {}/{file_idx} after {:.1}s",
-                    torrent.raw(),
-                    now.duration_since(started).as_secs_f32()
-                );
-                return Err((StatusCode::SERVICE_UNAVAILABLE, "Waiting for peers"));
-            }
+        if status.progress_bytes > last_progress {
+            last_progress = status.progress_bytes;
+            last_progress_at = now;
+        } else if now.duration_since(last_progress_at) >= STREAM_STALL_WAIT && status.peers == 0 {
+            tracing::warn!(
+                "Stream is waiting for peers for {}/{file_idx} after {:.1}s",
+                torrent.raw(),
+                now.duration_since(started).as_secs_f32()
+            );
+            return Err((StatusCode::SERVICE_UNAVAILABLE, "Waiting for peers"));
         }
 
         sleep(STREAM_POLL).await;

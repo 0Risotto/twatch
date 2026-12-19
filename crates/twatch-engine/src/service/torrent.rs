@@ -373,10 +373,19 @@ impl TorrentEngineImpl {
         // If this torrent was already managed, `only_files` in the add call may
         // be ignored. Newly added torrents already received it and cannot be
         // updated until initialization completes.
-        if already_managed
-            && let Err(error) = self.session.update_only_files(&handle, &only_files).await
-        {
-            tracing::warn!("Could not update only_files for torrent {id}: {error:#}");
+        if already_managed {
+            if let Err(error) = self.session.update_only_files(&handle, &only_files).await {
+                tracing::warn!("Could not update only_files for torrent {id}: {error:#}");
+            }
+            // A paused handle is not resumed by `add_torrent`. When a new
+            // transfer joins it, make sure the engine starts processing the
+            // combined file selection instead of leaving it stuck paused.
+            if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                self.session
+                    .unpause(&handle)
+                    .await
+                    .context("Failed to resume existing paused torrent")?;
+            }
         }
 
         Ok((TorrentId::new(id), already_managed))

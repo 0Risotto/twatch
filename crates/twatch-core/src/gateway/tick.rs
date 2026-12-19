@@ -9,7 +9,7 @@ impl Gateway {
 
         let mut changed = false;
         let mut completed: Vec<(String, Vec<String>, String)> = Vec::new();
-        let mut unseeded_completed = Vec::new();
+        let mut unseeded_completed: Vec<(TorrentId, String)> = Vec::new();
 
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -58,16 +58,19 @@ impl Gateway {
                     && entry.progress >= 1.0
                     && entry.state != DownloadState::Completed
                 {
-                    let seed = entry.seeding || self.config().seed_after_completion;
+                    let was_seeding = entry.seeding;
+                    let seed = was_seeding || self.config().seed_after_completion;
                     entry.mark_completed(seed);
                     if !entry.seeding {
-                        unseeded_completed.push(torrent_id);
+                        unseeded_completed.push((torrent_id, entry.url.clone()));
                     }
-                    completed.push((
-                        entry.url.clone(),
-                        entry.file_names.clone(),
-                        entry.label.clone(),
-                    ));
+                    if !was_seeding {
+                        completed.push((
+                            entry.url.clone(),
+                            entry.file_names.clone(),
+                            entry.label.clone(),
+                        ));
+                    }
                 }
             }
         }
@@ -78,22 +81,27 @@ impl Gateway {
                 let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
                 let now = Instant::now();
                 let mut seen = HashSet::new();
-                for torrent_id in unseeded_completed {
+                for (torrent_id, url) in unseeded_completed {
                     if !seen.insert(torrent_id) {
                         continue;
                     }
+                    let has_pending = downloads.iter().any(|entry| {
+                        entry.torrent_id.is_none()
+                            && entry.state == DownloadState::Starting
+                            && same_torrent(&entry.url, &url)
+                    });
                     if torrent_needs_handle(&downloads, torrent_id, now) {
-                        actions.push((torrent_id, desired_files(&downloads, torrent_id)));
+                        actions.push((torrent_id, desired_files(&downloads, torrent_id), true));
                     } else {
-                        actions.push((torrent_id, Vec::new()));
+                        actions.push((torrent_id, Vec::new(), !has_pending));
                     }
                 }
             }
-            for (torrent_id, files) in actions {
+            for (torrent_id, files, can_pause) in actions {
                 let torrent = self.torrent.clone();
                 self.spawner.spawn(Box::pin(async move {
                     let result = if files.is_empty() {
-                        torrent.pause(&torrent_id).await
+                        if can_pause { torrent.pause(&torrent_id).await } else { Ok(()) }
                     } else {
                         torrent.update_files(&torrent_id, &files).await
                     };
@@ -233,13 +241,16 @@ impl Gateway {
         }
 
         for (id, message) in failed {
-            self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            let was_cancelled =
+                self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             let mut failed_files = Vec::new();
-            {
+            let mut marked = false;
+            if !was_cancelled {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
                 if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                     entry.mark_failed(message.clone());
                     dirty = true;
+                    marked = true;
                     if !entry.kind.is_streaming() {
                         failed_files = entry.file_names.clone();
                     }
@@ -255,7 +266,9 @@ impl Gateway {
                     }
                 }
             }
-            toasts.push((ToastLevel::Error, message));
+            if marked {
+                toasts.push((ToastLevel::Error, message));
+            }
         }
 
         for torrent_id in orphaned {
@@ -284,10 +297,10 @@ impl Gateway {
     /// their files leave the shared selection.
     fn expire_stream_leases(&self) {
         let now = Instant::now();
-        let mut torrents = HashSet::new();
         let mut changed = false;
-        {
+        let torrents: Vec<(TorrentId, String)> = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            let mut expired = Vec::new();
             for entry in downloads.iter_mut() {
                 if entry.kind.is_streaming()
                     && entry.state != DownloadState::Paused
@@ -298,22 +311,32 @@ impl Gateway {
                     entry.mark_paused();
                     changed = true;
                     if let Some(torrent_id) = entry.torrent_id {
-                        torrents.insert(torrent_id);
+                        expired.push((torrent_id, entry.url.clone()));
                     }
                 }
             }
-        }
+            expired
+        };
         if changed {
             self.emit(GatewayEvent::DownloadsChanged);
             self.persist_downloads();
         }
-        for torrent_id in torrents {
+        for (torrent_id, url) in torrents {
             let (files, pause_engine) = {
                 let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
                 let files = desired_files(&downloads, torrent_id);
-                let pause_engine = !torrent_needs_handle(&downloads, torrent_id, now);
+                let has_pending = downloads.iter().any(|entry| {
+                    entry.torrent_id.is_none()
+                        && entry.state == DownloadState::Starting
+                        && same_torrent(&entry.url, &url)
+                });
+                let pause_engine =
+                    !torrent_needs_handle(&downloads, torrent_id, now) && !has_pending;
                 (files, pause_engine)
             };
+            if files.is_empty() && !pause_engine {
+                continue;
+            }
             let torrent = self.torrent.clone();
             self.spawner.spawn(Box::pin(async move {
                 if pause_engine {

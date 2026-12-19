@@ -22,6 +22,7 @@ use twatch_core::gateway::{DownloadId, DownloadState, Gateway, GatewayEvent};
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
     completed: Mutex<bool>,
+    stream_adds: Mutex<Vec<usize>>,
     started: Mutex<Vec<Vec<usize>>>,
     removed: Mutex<bool>,
     updated: Mutex<Vec<Vec<usize>>>,
@@ -42,6 +43,7 @@ impl MockTorrent {
                 uploaded: 0,
             }),
             completed: Mutex::new(false),
+            stream_adds: Mutex::new(Vec::new()),
             started: Mutex::new(Vec::new()),
             removed: Mutex::new(false),
             updated: Mutex::new(Vec::new()),
@@ -64,6 +66,16 @@ impl TorrentPort for MockTorrent {
     }
 
     async fn download(&self, _url: &str, _file_idx: usize) -> Result<TorrentId> {
+        Ok(TorrentId::new(7))
+    }
+
+    async fn download_with_extra(
+        &self,
+        _url: &str,
+        file_idx: usize,
+        _extra_indices: &[usize],
+    ) -> Result<TorrentId> {
+        self.stream_adds.lock().unwrap().push(file_idx);
         Ok(TorrentId::new(7))
     }
 
@@ -1198,4 +1210,20 @@ async fn stopping_restored_seeding_before_ready_removes_the_torrent() {
     assert_eq!(entry.state, DownloadState::Completed);
     assert_eq!(entry.torrent_id, None);
     assert!(*torrent.removed.lock().unwrap());
+}
+
+#[tokio::test]
+async fn repeated_watch_while_starting_does_not_add_duplicate_stream_tasks() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    let first = gateway.watch_file(0).unwrap();
+    let second = gateway.watch_file(0).unwrap();
+    assert_eq!(first.id, second.id);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(*torrent.stream_adds.lock().unwrap(), vec![0]);
+    gateway.tick();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Streaming);
 }

@@ -98,6 +98,7 @@ impl Gateway {
             output_subfolder,
             was_paused,
             lookahead_file_index,
+            pending_add,
         ) = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let entry = downloads
@@ -115,8 +116,26 @@ impl Gateway {
                 entry.output_subfolder.clone(),
                 entry.state == DownloadState::Paused,
                 entry.lookahead_file_index,
+                entry.pending_add,
             )
         };
+        if torrent_id.is_none() && pending_add {
+            if was_paused {
+                {
+                    let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                    if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
+                        entry.state = DownloadState::Starting;
+                        entry.error = None;
+                        if kind.is_streaming() {
+                            entry.touch_stream();
+                        }
+                    }
+                }
+                self.emit(GatewayEvent::DownloadsChanged);
+                self.persist_downloads();
+            }
+            return Ok(());
+        }
 
         if let Some(torrent_id) = torrent_id {
             let (files, needs_resume) = {
@@ -164,6 +183,7 @@ impl Gateway {
             if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                 entry.state = DownloadState::Starting;
                 entry.error = None;
+                entry.pending_add = true;
             }
         }
         self.emit(GatewayEvent::DownloadsChanged);
@@ -216,28 +236,34 @@ impl Gateway {
     }
 
     pub(super) fn stop_all_seeding(&self) {
-        let mut updates: Vec<(TorrentId, Vec<usize>)> = Vec::new();
+        let mut updates: Vec<(TorrentId, Vec<usize>, bool)> = Vec::new();
         let mut pending_cancels = Vec::new();
         let mut changed = false;
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-            let mut affected = HashSet::new();
+            let mut affected = HashMap::new();
             for entry in downloads.iter_mut() {
                 if entry.seeding {
                     if entry.torrent_id.is_none() && entry.state == DownloadState::Starting {
                         pending_cancels.push(entry.id);
+                        entry.pending_add = false;
                     }
                     entry.seeding = false;
                     entry.state = DownloadState::Completed;
                     entry.upload_speed = 0;
                     changed = true;
                     if let Some(torrent_id) = entry.torrent_id {
-                        affected.insert(torrent_id);
+                        affected.entry(torrent_id).or_insert_with(|| entry.url.clone());
                     }
                 }
             }
-            for torrent_id in affected {
-                updates.push((torrent_id, desired_files(&downloads, torrent_id)));
+            for (torrent_id, url) in affected {
+                let has_pending = downloads.iter().any(|entry| {
+                    entry.torrent_id.is_none()
+                        && entry.state == DownloadState::Starting
+                        && same_torrent(&entry.url, &url)
+                });
+                updates.push((torrent_id, desired_files(&downloads, torrent_id), !has_pending));
             }
         }
         if !changed {
@@ -249,11 +275,11 @@ impl Gateway {
                 cancelled.insert(id);
             }
         }
-        for (torrent_id, files) in updates {
+        for (torrent_id, files, can_pause) in updates {
             let torrent = self.torrent.clone();
             self.spawner.spawn(Box::pin(async move {
                 let result = if files.is_empty() {
-                    torrent.pause(&torrent_id).await
+                    if can_pause { torrent.pause(&torrent_id).await } else { Ok(()) }
                 } else {
                     torrent.update_files(&torrent_id, &files).await
                 };
@@ -325,7 +351,7 @@ impl Gateway {
     }
 
     pub async fn set_seeding(&self, id: DownloadId, enabled: bool) -> GatewayResult<()> {
-        let (torrent_id, files, url, file_indices, output_subfolder, cancel_pending) = {
+        let (torrent_id, files, url, file_indices, output_subfolder, cancel_pending, can_pause) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let index = downloads
                 .iter()
@@ -348,6 +374,7 @@ impl Gateway {
                     entry.seeding = false;
                     entry.state = DownloadState::Completed;
                     entry.upload_speed = 0;
+                    entry.pending_add = false;
                     cancel_pending = true;
                 } else {
                     entry.seeding = enabled;
@@ -357,6 +384,7 @@ impl Gateway {
                 }
             }
             let torrent_id = downloads[index].torrent_id;
+            let url = downloads[index].url.clone();
             let files = if cancel_pending {
                 Vec::new()
             } else {
@@ -364,13 +392,20 @@ impl Gateway {
                     .map(|torrent_id| desired_files(&downloads, torrent_id))
                     .unwrap_or_default()
             };
+            let can_pause = !downloads.iter().any(|entry| {
+                entry.id != id
+                    && entry.torrent_id.is_none()
+                    && entry.state == DownloadState::Starting
+                    && same_torrent(&entry.url, &url)
+            });
             (
                 torrent_id,
                 files,
-                downloads[index].url.clone(),
+                url,
                 downloads[index].file_indices.clone(),
                 downloads[index].output_subfolder.clone(),
                 cancel_pending,
+                can_pause,
             )
         };
         if cancel_pending {
@@ -381,7 +416,7 @@ impl Gateway {
         }
         if let Some(torrent_id) = torrent_id {
             if files.is_empty() {
-                if let Err(error) = self.torrent.pause(&torrent_id).await {
+                if can_pause && let Err(error) = self.torrent.pause(&torrent_id).await {
                     tracing::warn!(
                         torrent = torrent_id.raw(),
                         "Could not pause seeding torrent: {error:#}"
@@ -416,6 +451,7 @@ impl Gateway {
             if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                 entry.state = DownloadState::Starting;
                 entry.seeding = true;
+                entry.pending_add = true;
                 entry.error = None;
             }
         }
@@ -428,12 +464,11 @@ impl Gateway {
     pub async fn remove_download(&self, id: DownloadId) -> GatewayResult<()> {
         let entry = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
-            downloads
-                .iter()
-                .find(|entry| entry.id == id)
-                .map(|entry| (entry.torrent_id, entry.url.clone(), entry.file_names.clone()))
+            downloads.iter().find(|entry| entry.id == id).map(|entry| {
+                (entry.torrent_id, entry.url.clone(), entry.file_names.clone(), entry.pending_add)
+            })
         };
-        let Some((torrent_id, url, file_names)) = entry else {
+        let Some((torrent_id, url, file_names, pending_add)) = entry else {
             return Ok(());
         };
 
@@ -460,7 +495,9 @@ impl Gateway {
         } else {
             // The add task may still be running. Remember the id so the
             // eventual Ready event can remove the engine torrent.
-            self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            if pending_add {
+                self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            }
             self.downloads
                 .write()
                 .unwrap_or_else(|e| e.into_inner())

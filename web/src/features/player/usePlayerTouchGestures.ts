@@ -96,6 +96,8 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
       return
     }
 
+    window.clearTimeout(tapTimer.current)
+    tapTimer.current = 0
     lastTap.current = { time: now, x: touch.clientX, y: touch.clientY }
     const rect = event.currentTarget.getBoundingClientRect()
     const next: GestureState = {

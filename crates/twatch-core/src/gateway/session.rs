@@ -32,6 +32,19 @@ impl Gateway {
         );
         let download_dir = self.config().download_dir;
         session.prune_missing(&download_dir);
+        let downloading: Vec<String> = self
+            .downloads()
+            .into_iter()
+            .filter(|download| {
+                same_torrent(&download.url, url)
+                    && matches!(
+                        download.state,
+                        DownloadState::Starting | DownloadState::Downloading
+                    )
+            })
+            .flat_map(|download| download.file_names)
+            .collect();
+        session.mark_downloading(&downloading);
         let snapshot = session.snapshot();
 
         *self.session.write().unwrap_or_else(|e| e.into_inner()) = Some(session);

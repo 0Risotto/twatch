@@ -33,6 +33,10 @@ pub async fn subtitles(
         return (StatusCode::SERVICE_UNAVAILABLE, "Stream engine unavailable").into_response();
     };
     let torrent = TorrentId::new(torrent_id);
+    let stream = match crate::stream::open_stream(stream_service, torrent, file_idx).await {
+        Ok(stream) => stream,
+        Err((status, message)) => return (status, message).into_response(),
+    };
     let Some(name) = stream_service.file_name(torrent, file_idx) else {
         return (StatusCode::NOT_FOUND, "Subtitle file not found").into_response();
     };
@@ -44,10 +48,6 @@ pub async fn subtitles(
         )
             .into_response();
     }
-    let stream = match crate::stream::open_stream(stream_service, torrent, file_idx).await {
-        Ok(stream) => stream,
-        Err((status, message)) => return (status, message).into_response(),
-    };
 
     let mut data = Vec::new();
     if let Err(error) = stream.take(MAX_SUBTITLE_BYTES + 1).read_to_end(&mut data).await {

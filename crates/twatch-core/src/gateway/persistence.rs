@@ -114,6 +114,7 @@ impl Gateway {
                     DownloadState::Paused
                 },
                 seeding: restore_seeding,
+                pending_add: restore_seeding,
                 uploaded: entry.uploaded,
                 stream_lease: None,
                 stream_path: None,
