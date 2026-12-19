@@ -64,6 +64,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/catalog/search", get(routes::catalog_search))
         .route("/api/catalog/item", get(routes::catalog_item))
         .route("/api/catalog/releases", get(routes::catalog_releases))
+        .route("/api/catalog/origin", post(routes::record_catalog_origin))
+        .route("/api/continue-watching", get(routes::continue_watching))
         .route("/api/history", get(routes::history))
         .route("/api/history", patch(routes::rename_history))
         .route("/api/history", delete(routes::delete_history))

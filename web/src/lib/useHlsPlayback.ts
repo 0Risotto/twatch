@@ -88,12 +88,23 @@ export function useHlsPlayback(
       lowLatencyMode: false,
       backBufferLength: 30,
       maxBufferLength: 30,
+      capLevelToPlayerSize: true,
     })
     hlsRef.current = hls
     hls.loadSource(source)
     hls.attachMedia(media)
-    const onError = (_event: string, data: { fatal?: boolean }) => {
-      if (data.fatal) setHlsError(true)
+    let lastMediaRecovery = 0
+    const onError = (_event: string, data: { fatal?: boolean; type?: string }) => {
+      if (!data.fatal) return
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        const now = Date.now()
+        if (now - lastMediaRecovery > 5_000) {
+          lastMediaRecovery = now
+          hls.recoverMediaError()
+          return
+        }
+      }
+      setHlsError(true)
     }
     const onAudio = () => publishAudio()
     hls.on(Hls.Events.ERROR, onError)

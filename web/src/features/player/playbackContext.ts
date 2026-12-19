@@ -28,7 +28,7 @@ export interface PlaybackContextValue {
   playNext: () => void
   switchTo: (index: number) => void
   activate: (id: number | null) => void
-  activateLibrary: (entry: LibraryEntry | null) => void
+  activateLibrary: (entry: LibraryEntry | null, entries?: LibraryEntry[]) => void
   deactivate: () => void
   registerSlot: (node: HTMLDivElement | null) => void
   mode: 'full' | 'mini'

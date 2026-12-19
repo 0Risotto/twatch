@@ -93,19 +93,30 @@ async function probe(track: PlaybackTrack): Promise<ProbeResult> {
   }
 }
 
+function signature(track: PlaybackTrack): string {
+  return [
+    track.source,
+    track.source === 'library' ? track.library?.id : track.torrentName,
+    track.fileIndex,
+    track.media.filename,
+    track.size,
+  ].join(':')
+}
+
 function loadProbe(track: PlaybackTrack): Promise<ProbeResult> {
-  const cached = results.get(track.key)
+  const key = signature(track)
+  const cached = results.get(key)
   if (cached) return Promise.resolve(cached)
-  const pending = inflight.get(track.key)
+  const pending = inflight.get(key)
   if (pending) return pending
 
   const request = probe(track)
     .then(result => {
-      results.set(track.key, result)
+      results.set(key, result)
       return result
     })
-    .finally(() => inflight.delete(track.key))
-  inflight.set(track.key, request)
+    .finally(() => inflight.delete(key))
+  inflight.set(key, request)
   return request
 }
 
@@ -117,7 +128,7 @@ function loadProbe(track: PlaybackTrack): Promise<ProbeResult> {
  */
 export function useDirectAudioProbe(track: PlaybackTrack | null): ProbeState {
   const eligible = needsProbe(track)
-  const key = track?.key ?? ''
+  const key = track ? signature(track) : ''
   const trackRef = useRef(track)
   trackRef.current = track
   const cached = eligible ? results.get(key) : undefined

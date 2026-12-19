@@ -31,6 +31,8 @@ const book: LibraryEntry = {
   size: 1024,
   modifiedMs: null,
   streamPath: '/api/library/downloads-book/stream',
+  resumePosition: null,
+  catalogLink: null,
   media: mediaForFiles(
     { kind: 'library', value: 'downloads-book' },
     'Book.pdf',

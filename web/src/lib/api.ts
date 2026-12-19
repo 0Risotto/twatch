@@ -6,6 +6,7 @@ import type {
   CatalogRow,
   CatalogSearchResponse,
   ConfigView,
+  ContinueWatchingItem,
   CoverInfo,
   DeleteReport,
   DownloadSnapshot,
@@ -141,6 +142,14 @@ export const api = {
     if (episodeId) params.set('episodeId', episodeId)
     return request<CatalogReleasePage>(`/api/catalog/releases?${params.toString()}`)
   },
+  recordCatalogOrigin: (body: {
+    url: string
+    filename: string
+    item: CatalogItem
+    episodeId?: string | null
+  }) => post<{ ok: boolean }>('/api/catalog/origin', body),
+
+  continueWatching: () => request<ContinueWatchingItem[]>('/api/continue-watching'),
 
   embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>
     request<EmbeddedSubtitle[]>(

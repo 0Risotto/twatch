@@ -3,7 +3,29 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::domain::catalog::MediaType;
 use crate::theme::ThemeSpec;
+
+/// Catalog context recorded for a local file downloaded or played from an item.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryCatalogLink {
+    pub plugin_id: String,
+    pub item_id: String,
+    pub media_type: MediaType,
+    pub title: String,
+    #[serde(default)]
+    pub year: Option<u16>,
+    #[serde(default)]
+    pub episode_id: Option<String>,
+    #[serde(default)]
+    pub season: Option<u16>,
+    #[serde(default)]
+    pub episode: Option<u16>,
+    #[serde(default)]
+    pub episode_title: Option<String>,
+}
 
 /// Lifecycle state shown in the downloads UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -103,6 +125,10 @@ pub struct LibraryEntry {
     /// Direct byte stream for the raw file. Playback uses [`Self::media`].
     pub stream_path: String,
     pub media: MediaDescriptor,
+    /// Saved resume position for local playback, when available.
+    pub resume_position: Option<f64>,
+    /// Linked catalog item when this file's origin is known.
+    pub catalog_link: Option<LibraryCatalogLink>,
 }
 
 /// A live or recently completed download.

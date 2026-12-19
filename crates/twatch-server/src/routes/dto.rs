@@ -91,6 +91,23 @@ impl From<HistoryEntry> for HistoryEntryDto {
     }
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ContinueWatchingItem {
+    pub id: String,
+    pub source: String,
+    pub title: String,
+    pub subtitle: String,
+    pub position: f64,
+    pub duration: f64,
+    pub progress: f64,
+    #[ts(type = "number")]
+    pub updated_at: u64,
+    pub url: Option<String>,
+    pub library_id: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CoverBatchRequest {
     pub items: Vec<CoverItem>,

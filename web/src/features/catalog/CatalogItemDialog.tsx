@@ -328,6 +328,16 @@ export function CatalogItemDialog({
     setImportingRelease(release.id)
     try {
       const entry = await api.importBook(release.url)
+      if (activeItem) {
+        await api
+          .recordCatalogOrigin({
+            url: release.url,
+            filename: entry.name,
+            item: activeItem,
+            episodeId: null,
+          })
+          .catch(() => undefined)
+      }
       onClose()
       addToast('success', 'Book imported into the local library')
       navigate(`/book?library=${encodeURIComponent(entry.id)}`)
@@ -368,6 +378,16 @@ export function CatalogItemDialog({
       setSession(session)
       const file = pickReleaseFile(session.files, release)
       if (!file) throw new Error('No playable file found in this torrent')
+      if (activeItem) {
+        await api
+          .recordCatalogOrigin({
+            url: targetUrl,
+            filename: file.name,
+            item: activeItem,
+            episodeId: episodeId ?? null,
+          })
+          .catch(() => undefined)
+      }
       const download = await api.watchFile(file.index)
       onClose()
       navigate(`/player?download=${download.id}`, { state: { from } })

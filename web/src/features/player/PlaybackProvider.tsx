@@ -109,10 +109,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [clientId] = useState(readClientId)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeLibrary, setActiveLibrary] = useState<LibraryEntry | null>(null)
+  const [activeLibraryEntries, setActiveLibraryEntries] = useState<LibraryEntry[]>([])
   const [fallback, setFallback] = useState<DownloadSnapshot | null>(null)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const [restoredPause, setRestoredPause] = useState(false)
   const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
+  const [hlsFallback, setHlsFallback] = useState<{ key: string; resumeAt: number } | null>(null)
   const activeRef = useRef<number | null>(null)
   const autoFullscreenTried = useRef(false)
   const restoreId = useRef<number | null>(readActiveDownload())
@@ -132,8 +134,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [activeId, fallback, storeDownload])
 
   const track = useMemo(
-    () => (activeLibrary ? libraryTrack(activeLibrary) : download ? downloadTrack(download) : null),
-    [activeLibrary, download],
+    () =>
+      activeLibrary
+        ? libraryTrack(activeLibrary, activeLibraryEntries)
+        : download
+          ? downloadTrack(download)
+          : null,
+    [activeLibrary, activeLibraryEntries, download],
   )
   const directAudio = useDirectAudioProbe(track)
 
@@ -184,37 +191,50 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   )
   const removeExternalSubtitle = useCallback(() => setExternalSubtitle(null), [setExternalSubtitle])
 
+  const coverTitle =
+    track?.source === 'download'
+      ? track.torrentName
+      : track?.source === 'library'
+        ? (track.library?.catalogLink?.title ?? null)
+        : null
   const cover = useCover(
-    track?.source === 'download' ? track.torrentName : null,
+    coverTitle,
     track ? mediaKind(track.torrentName) : undefined,
-    track?.source === 'download',
+    Boolean(coverTitle),
   )
   const video = track?.media.kind === 'video'
   const audio = track?.media.kind === 'audio'
-  const hlsActive = track?.media.playback === 'hls' || directAudio.useHls
+  const fallbackActive = hlsFallback?.key === track?.key
+  const useHlsSource = directAudio.useHls || fallbackActive
+  const hlsActive = track?.media.playback === 'hls' || useHlsSource
+  const fallbackResume = fallbackActive ? (hlsFallback?.resumeAt ?? null) : null
   const effectiveStreamPath = directAudio.pending
     ? null
-    : directAudio.useHls && track
-      ? hlsUrlFor(track)
+    : useHlsSource && track
+      ? (hlsUrlFor(track) ?? track.streamPath)
       : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
     if (!track) return null
+    const trackWithResume =
+      fallbackResume != null && fallbackResume > 5
+        ? { ...track, resumePosition: fallbackResume }
+        : track
     if (
-      track.streamPath === effectiveStreamPath &&
-      hlsActive === (track.media.playback === 'hls')
+      trackWithResume.streamPath === effectiveStreamPath &&
+      hlsActive === (trackWithResume.media.playback === 'hls')
     ) {
-      return track
+      return trackWithResume
     }
     return {
-      ...track,
+      ...trackWithResume,
       streamPath: effectiveStreamPath,
       media: {
-        ...track.media,
-        playback: hlsActive ? 'hls' : track.media.playback,
+        ...trackWithResume.media,
+        playback: hlsActive ? 'hls' : trackWithResume.media.playback,
         streamPath: effectiveStreamPath,
       },
     }
-  }, [effectiveStreamPath, hlsActive, track])
+  }, [effectiveStreamPath, fallbackResume, hlsActive, track])
   const streamUrl = effectiveStreamPath
   const inlineVideo = !hlsActive && track?.media.playback === 'direct' && video
   const transcodePath = hlsActive && video ? streamUrl : null
@@ -287,9 +307,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const activateLibrary = useCallback((entry: LibraryEntry | null) => {
+  const activateLibrary = useCallback((entry: LibraryEntry | null, entries?: LibraryEntry[]) => {
     if (!entry) {
       setActiveLibrary(null)
+      setActiveLibraryEntries([])
       return
     }
     activeRef.current = null
@@ -297,6 +318,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setFallback(null)
     setActiveId(null)
     setActiveLibrary(entry)
+    setActiveLibraryEntries(entries ?? [])
     forgetActiveDownload()
   }, [])
 
@@ -323,6 +345,18 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const switchTo = useCallback(
     async (index: number) => {
+      if (track?.source === 'library' && track.libraryQueue.length > 0) {
+        const nextEntry = track.libraryQueue.find((_, queueIndex) => queueIndex === index)
+        if (!nextEntry) return
+        activateLibrary(nextEntry, track.libraryQueue)
+        if (location.pathname === '/player') {
+          navigate(`/player?library=${encodeURIComponent(nextEntry.id)}`, {
+            replace: true,
+            state: location.state,
+          })
+        }
+        return
+      }
       if (!download) return
       try {
         const next = await api.watchFile(index)
@@ -338,7 +372,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         addToast('error', reason instanceof Error ? reason.message : 'Could not start playback')
       }
     },
-    [addToast, download, location.pathname, location.state, navigate],
+    [activateLibrary, addToast, download, location.pathname, location.state, navigate, track],
   )
 
   const playPrev = useCallback(() => {
@@ -358,15 +392,27 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     artworkUrl: cover?.url,
     duration: hlsDuration,
     onEnded: handleEnded,
+    onNext: playNext,
+    onPrev: playPrev,
   })
   const rawPlayerRef = useRef(player)
   rawPlayerRef.current = player
   const pendingSeeks = useRef(new Map<string, (decision: SeekDecision) => void>())
 
+  useEffect(() => {
+    if (!player.state.error || !track || !video || hlsActive) return
+    const transcodeSource = hlsUrlFor(track)
+    if (!transcodeSource || track.streamPath === transcodeSource) return
+    const resumeAt = player.clock.getSnapshot().currentTime
+    setHlsFallback({ key: track.key, resumeAt })
+    addToast('info', 'Direct playback failed; switching to compatibility mode')
+  }, [addToast, hlsActive, player.clock, player.state.error, track, video])
+
   const requestSeek = useCallback(
     (target: number) => {
       if (!track) return
-      const current = mediaRef.current?.currentTime ?? rawPlayerRef.current.state.currentTime
+      const current =
+        mediaRef.current?.currentTime ?? rawPlayerRef.current.clock.getSnapshot().currentTime
       const requestId = makeRequestId()
       let settled = false
       const fallback = window.setTimeout(() => {
@@ -410,7 +456,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       ...player,
       seek: (time: number) => requestSeek(time),
       skip: (delta: number) => {
-        const current = mediaRef.current?.currentTime ?? rawPlayerRef.current.state.currentTime
+        const current =
+          mediaRef.current?.currentTime ?? rawPlayerRef.current.clock.getSnapshot().currentTime
         requestSeek(current + delta)
       },
     }),
@@ -500,8 +547,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const saveProgress = player.saveProgress
   const deactivate = useCallback(() => {
-    player.saveProgress(true)
+    saveProgress(true)
     mediaRef.current?.pause()
     activeRef.current = null
     setRestoredPause(false)
@@ -509,7 +557,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setActiveLibrary(null)
     setFallback(null)
     forgetActiveDownload()
-  }, [player])
+  }, [saveProgress])
 
   const registerSlot = useCallback((node: HTMLDivElement | null) => setSlot(node), [])
 
@@ -537,14 +585,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             })),
           }
         : null,
-      position: state.currentTime,
+      position: 0,
       duration: state.duration,
       paused: state.paused,
       buffering: state.waiting,
       rate: state.rate,
       volume: state.volume,
       muted: state.muted,
-      buffered: state.buffered.map(range => ({ start: range.start, end: range.end })),
+      buffered: [],
       downloadedBytes: download ? download.downloaded : null,
       totalBytes: download ? download.totalSize : null,
       downloadProgress: download ? download.progress : null,
@@ -557,15 +605,32 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const liveSnapshotRef = useRef(liveSnapshot)
   liveSnapshotRef.current = liveSnapshot
 
+  const buildLiveSnapshot = useCallback((): PlaybackSnapshot => {
+    const clock = rawPlayerRef.current.clock.getSnapshot()
+    return {
+      ...liveSnapshotRef.current,
+      position: clock.currentTime,
+      buffered: clock.buffered.map(range => ({ start: range.start, end: range.end })),
+      updatedAtMs: Date.now(),
+    }
+  }, [])
+
   useEffect(() => {
     let wasActive = false
+    let lastSignature = ''
+    let lastSentAt = 0
     const send = (force = false) => {
-      const snapshot = liveSnapshotRef.current
+      const snapshot = buildLiveSnapshot()
       if (!force && !snapshot.active && !wasActive) return
+      const signature = JSON.stringify({ ...snapshot, updatedAtMs: 0 })
+      const now = Date.now()
+      if (!force && signature === lastSignature && now - lastSentAt < 1_000) return
       wasActive = snapshot.active
+      lastSignature = signature
+      lastSentAt = now
       sendLiveMessage({
         type: 'playback.state',
-        state: { ...snapshot, updatedAtMs: Date.now() },
+        state: { ...snapshot, updatedAtMs: now },
       })
     }
     send(true)
@@ -574,15 +639,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       window.clearInterval(timer)
       sendLiveMessage({
         type: 'playback.state',
-        state: {
-          ...liveSnapshotRef.current,
-          active: false,
-          paused: true,
-          updatedAtMs: Date.now(),
-        },
+        state: { ...buildLiveSnapshot(), active: false, paused: true, updatedAtMs: Date.now() },
       })
     }
-  }, [clientId])
+  }, [buildLiveSnapshot, clientId])
 
   useEffect(() => {
     if (location.pathname !== '/player') {

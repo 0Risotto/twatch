@@ -8,6 +8,7 @@ import {
   FolderOpen,
   HardDrive,
   LibraryBig,
+  Link2,
   Loader2,
   Music,
   Play,
@@ -22,7 +23,7 @@ import type { LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { formatBytes, formatRelative } from '@/lib/format'
+import { formatBytes, formatRelative, formatTime } from '@/lib/format'
 import { springs } from '@/lib/motion'
 
 import { useAppStore } from '@/store/app'
@@ -74,6 +75,24 @@ function LibraryRow({
             <span className="mt-1 block truncate font-mono text-[11px] text-[var(--muted)]">
               {entry.relativePath}
             </span>
+            {(entry.catalogLink || (entry.resumePosition != null && entry.resumePosition > 5)) && (
+              <span className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                {entry.catalogLink && (
+                  <span className="inline-flex min-w-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[var(--accent)]">
+                    <Link2 className="size-3 shrink-0" />
+                    <span className="truncate">
+                      {entry.catalogLink.title}
+                      {entry.catalogLink.year ? ` (${entry.catalogLink.year})` : ''}
+                    </span>
+                  </span>
+                )}
+                {entry.resumePosition != null && entry.resumePosition > 5 && (
+                  <span className="font-mono tabular text-[var(--faint)]">
+                    Resume · {formatTime(entry.resumePosition)}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
         </button>
 
@@ -123,6 +142,7 @@ export function LibraryPage() {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
   const [root, setRoot] = useState<RootFilter>('all')
+  const [sort, setSort] = useState<'largest' | 'recent' | 'name'>('largest')
   const [scanning, setScanning] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<LibraryEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -131,15 +151,26 @@ export function LibraryPage() {
   const entries = useMemo(() => library.data ?? [], [library.data])
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return entries.filter(entry => {
+    const list = entries.filter(entry => {
       if (root !== 'all' && entry.root !== root) return false
       if (!needle) return true
+      const catalog = entry.catalogLink?.title?.toLowerCase() ?? ''
       return (
         entry.name.toLowerCase().includes(needle) ||
-        entry.relativePath.toLowerCase().includes(needle)
+        entry.relativePath.toLowerCase().includes(needle) ||
+        catalog.includes(needle)
       )
     })
-  }, [entries, query, root])
+    return list.sort((left, right) => {
+      if (sort === 'largest') return right.size - left.size || left.name.localeCompare(right.name)
+      if (sort === 'recent') {
+        return (
+          (right.modifiedMs ?? 0) - (left.modifiedMs ?? 0) || left.name.localeCompare(right.name)
+        )
+      }
+      return left.name.localeCompare(right.name)
+    })
+  }, [entries, query, root, sort])
 
   const totalSize = entries.reduce((sum, entry) => sum + entry.size, 0)
   const cacheCount = entries.filter(entry => entry.root === 'cache').length
@@ -243,6 +274,16 @@ export function LibraryPage() {
             </button>
           ))}
         </div>
+        <select
+          value={sort}
+          onChange={event => setSort(event.target.value as typeof sort)}
+          aria-label="Sort library"
+          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        >
+          <option value="largest">Largest first</option>
+          <option value="recent">Recently modified</option>
+          <option value="name">Name A–Z</option>
+        </select>
         <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
       </div>
 

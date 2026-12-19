@@ -39,7 +39,7 @@ export function PlayerPage() {
     queryKey: ['library'],
     queryFn: api.library,
     enabled: Boolean(requestedLibraryId),
-    staleTime: 30_000,
+    staleTime: 0,
   })
   const libraryEntry =
     (requestedLibraryId && library.data?.find(entry => entry.id === requestedLibraryId)) || null
@@ -57,8 +57,8 @@ export function PlayerPage() {
   }, [activate, requestedId])
 
   useEffect(() => {
-    if (libraryEntry) activateLibrary(libraryEntry)
-  }, [activateLibrary, libraryEntry])
+    if (libraryEntry) activateLibrary(libraryEntry, library.data)
+  }, [activateLibrary, library.data, libraryEntry])
 
   useEffect(() => {
     if (autoId) activate(autoId)

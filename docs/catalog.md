@@ -475,21 +475,31 @@ The existing library scanner is the built-in local catalog source. It is not
 replaced by a database in the current implementation.
 
 - Catalog search merges matching video, audio, and book files with plugin results.
-- Local items use `pluginId: "local"`.
-- Detail and release requests resolve back to the library entry.
-- Local releases use the existing `/player?library=<id>` flow.
-- Audio files are classified as music; episode-style video names are classified
-  as series; other video files are movies; book files are books.
+  Unmatched files remain standalone `local` items; matched files do not create
+  duplicate cards.
+- Local names are parsed into title, year, season/episode, and release tags.
+  Audio files are classified as music; episode-style video names as series;
+  other video files as movies; book files as books.
+- When a catalog release starts playing or a book is imported, the host records
+  a provider-neutral catalog origin for the local file. Search and release
+  requests merge that local file into the plugin item as a `local` release.
+  Files without a recorded origin also match by normalized title/year/episode.
+- Detail and release requests resolve back to the library entry; local releases
+  use `/player?library=<id>`.
+- Local files persist the same resume points as downloads and appear in the
+  Home Continue Watching shelf. Linked local episodes form an episode queue in
+  the player.
+- The Library page remains the storage manager for scanning, opening, sorting,
+  and deleting files, and shows linked catalog context.
 - PDFs render through the in-app PDF canvas reader.
 - EPUBs render through the in-app EPUB reader with a chapter sidebar.
 - Selecting EPUB text opens a highlight/note toolbar.
-- Plain text opens in the in-app text view; other formats still use the local file link.
+- Plain text opens the in-app text view; other formats still use the local file link.
 
 Future work:
 
 - EPUB rendering and document pagination
 - richer local metadata and sidecar support
-- match local files against plugin-provided catalog identities
 - add a persistent cache only when needed
 
 ## Backend layers
@@ -531,15 +541,17 @@ GET  /api/catalog/local?types=
 GET  /api/catalog/search?q=&types=&page=
 GET  /api/catalog/item?pluginId=&type=&id=
 GET  /api/catalog/releases?pluginId=&type=&id=&episodeId=
+POST /api/catalog/origin
+GET  /api/continue-watching
 GET  /api/playback
 GET  /api/plugins/ui
 ```
 
-Library, downloads, and player routes are unchanged.
-
 ## UI
 
-- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a local library shelf, browse shelves from manifest-declared catalog rows, and an active-session resume card. `/catalog` redirects here for compatibility.
+- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a Continue Watching shelf built from saved download and local progress, and browse shelves from manifest-declared catalog rows. `/catalog` redirects here for compatibility.
+- **Library** page: storage management for scanned/downloaded files with filtering, sorting (largest/recent/name), rescan, open/play, delete, resume position, and linked catalog context.
+- **Player**: direct and HLS playback share one chromeless surface; direct failures fall back to compatibility HLS, high-frequency playback time is isolated from React context updates, and linked local episodes join the episode queue.
 - **Search** page: focused search across installed plugin and local library catalog items with media-type filters and item/release details.
 - **Add torrent** dialog: opened from Home, History, or the command palette on any page; previews magnet/`.torrent` links and routes plain titles to Search.
 - **Item detail**: artwork, description, creators, visual episodes/tracks, and releases with file hints.
@@ -670,4 +682,5 @@ repository code is fetched only when the user previews and installs it.
 - Package signing and integrity verification.
 - Whether plugin code should run in a dedicated process rather than an embedded
   runtime.
-- How local files are matched to plugin-provided catalog identities.
+- Heuristic matching beyond recorded origins and normalized title/year/episode
+  (for example provider-specific external IDs discovered from file sidecars).

@@ -6,12 +6,12 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { cn } from '@/lib/cn'
 import { formatTime } from '@/lib/format'
 
-import type { BufferedRange } from './useMediaPlayer'
+import type { PlayerClock } from './playerClock'
+import { usePlayerClock } from './playerClock'
 
 interface SeekbarProps {
-  currentTime: number
+  clock: PlayerClock
   duration: number
-  buffered: BufferedRange[]
   onSeek: (time: number) => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
@@ -19,14 +19,14 @@ interface SeekbarProps {
 }
 
 export function Seekbar({
-  currentTime,
+  clock,
   duration,
-  buffered,
   onSeek,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
 }: SeekbarProps) {
+  const { currentTime, buffered } = usePlayerClock(clock)
   const barRef = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   const [hover, setHover] = useState<number | null>(null)

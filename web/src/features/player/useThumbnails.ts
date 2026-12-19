@@ -130,11 +130,18 @@ export function useThumbnails(streamUrl: string | null) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const generation = useRef(0)
 
+  const revoke = useCallback((url: string) => {
+    if (url.startsWith('blob:')) URL.revokeObjectURL(url)
+  }, [])
+
   useEffect(() => {
     const current = generation.current + 1
     generation.current = current
-    cache.current.clear()
-    order.current = []
+    const cacheMap = cache.current
+    const orderList = order.current
+    for (const url of cacheMap.values()) revoke(url)
+    cacheMap.clear()
+    orderList.length = 0
     inflight.current.clear()
     for (const job of prefetchJobs.current.splice(0)) job.resolve(null)
     if (userJob.current) {
@@ -146,17 +153,29 @@ export function useThumbnails(streamUrl: string | null) {
         destroyWorker(worker.current)
         worker.current = null
       }
+      for (const url of cacheMap.values()) revoke(url)
+      cacheMap.clear()
+      orderList.length = 0
     }
-  }, [streamUrl])
+  }, [revoke, streamUrl])
 
-  const remember = useCallback((key: string, url: string) => {
-    cache.current.set(key, url)
-    order.current.push(key)
-    while (order.current.length > CACHE_LIMIT) {
-      const oldest = order.current.shift()
-      if (oldest) cache.current.delete(oldest)
-    }
-  }, [])
+  const remember = useCallback(
+    (key: string, url: string) => {
+      const existing = cache.current.get(key)
+      if (existing) revoke(existing)
+      cache.current.set(key, url)
+      order.current.push(key)
+      while (order.current.length > CACHE_LIMIT) {
+        const oldest = order.current.shift()
+        if (oldest) {
+          const oldUrl = cache.current.get(oldest)
+          if (oldUrl) revoke(oldUrl)
+          cache.current.delete(oldest)
+        }
+      }
+    },
+    [revoke],
+  )
 
   const capture = useCallback(async (time: number): Promise<string | null> => {
     const url = streamRef.current
@@ -186,6 +205,11 @@ export function useThumbnails(streamUrl: string | null) {
     if (!context) return null
     context.drawImage(video, 0, 0, CAPTURE_WIDTH, height)
     try {
+      const blob = await new Promise<Blob | null>(resolve => {
+        element.toBlob(result => resolve(result), 'image/jpeg', 0.72)
+      })
+      if (generationAtStart !== generation.current) return null
+      if (blob) return URL.createObjectURL(blob)
       return element.toDataURL('image/jpeg', 0.72)
     } catch {
       return null

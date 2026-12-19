@@ -1,6 +1,7 @@
 //! REST API routes.
 
 mod books;
+mod continue_watching;
 mod covers;
 mod downloads;
 mod dto;
@@ -15,6 +16,7 @@ mod settings;
 mod transcode;
 
 pub use books::*;
+pub use continue_watching::continue_watching;
 pub use covers::covers;
 pub use downloads::*;
 pub use dto::*;

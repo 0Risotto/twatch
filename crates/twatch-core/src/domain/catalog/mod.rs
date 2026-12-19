@@ -239,6 +239,21 @@ pub struct CatalogRelease {
     pub filename: Option<String>,
 }
 
+/// Recorded link between a local media file and the catalog item it came from.
+///
+/// The host stores only provider-neutral catalog snapshots and opaque local
+/// file names; matching and merging happen without interpreting any plugin's
+/// identity scheme.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogOrigin {
+    pub url: String,
+    pub filename: String,
+    pub item: CatalogItem,
+    #[serde(default)]
+    pub episode_id: Option<String>,
+}
+
 /// Search request sent to a plugin.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

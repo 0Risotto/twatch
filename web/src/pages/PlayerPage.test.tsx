@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
@@ -131,6 +131,16 @@ describe('PlayerPage media modes', () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     expect(container.textContent).not.toContain('Stream health')
     expect(container.textContent).not.toContain('Playback queue')
+  })
+
+  it('switches direct playback to compatibility mode when the video errors', async () => {
+    const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    const initialVideo = container.querySelector('video')
+    expect(initialVideo?.getAttribute('src')).toBe('/api/stream/7/0')
+
+    fireEvent.error(initialVideo!)
+
+    await waitFor(() => expect(container.querySelector('video')).not.toBe(initialVideo))
   })
 
   it('shows the open-file fallback for a PDF', () => {

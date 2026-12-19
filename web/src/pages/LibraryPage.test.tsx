@@ -31,6 +31,8 @@ const entries: LibraryEntry[] = [
     size: 2_147_483_648,
     modifiedMs: Date.now() - 60_000,
     streamPath: '/api/library/cache-6d6f766965/stream',
+    resumePosition: null,
+    catalogLink: null,
     media: mediaForFiles(
       { kind: 'library', value: 'cache-6d6f766965' },
       'Movie.mkv',
@@ -47,6 +49,8 @@ const entries: LibraryEntry[] = [
     size: 1024,
     modifiedMs: null,
     streamPath: '/api/library/downloads-73686f77/stream',
+    resumePosition: null,
+    catalogLink: null,
     media: mediaForFiles(
       { kind: 'library', value: 'downloads-73686f77' },
       'Show.mp4',
@@ -109,6 +113,8 @@ describe('LibraryPage', () => {
       size: 1024,
       modifiedMs: null,
       streamPath: '/api/library/cache-book/stream',
+      resumePosition: null,
+      catalogLink: null,
       media: mediaForFiles(
         { kind: 'library', value: 'cache-book' },
         'Book.epub',
@@ -146,6 +152,27 @@ describe('LibraryPage', () => {
 
     await waitFor(() => expect(screen.queryByText('Movie.mkv')).not.toBeInTheDocument())
     expect(api.deleteLibraryFile).toHaveBeenCalledWith('cache-6d6f766965')
+  })
+
+  it('shows linked catalog context for a matched file', async () => {
+    const linked: LibraryEntry = {
+      ...entries[0],
+      catalogLink: {
+        pluginId: 'demo.catalog',
+        itemId: 'demo-show',
+        mediaType: 'series',
+        title: 'Demo Show',
+        year: 2026,
+        episodeId: 'ep-2',
+        season: 1,
+        episode: 2,
+        episodeTitle: 'Second Episode',
+      },
+    }
+    vi.mocked(api.library).mockResolvedValue([linked])
+    renderPage()
+
+    expect(await screen.findByText('Demo Show (2026)')).toBeInTheDocument()
   })
 
   it('rescans and updates the list', async () => {

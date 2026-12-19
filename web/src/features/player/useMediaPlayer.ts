@@ -8,17 +8,13 @@ import { formatTime } from '@/lib/format'
 import { useAppStore } from '@/store/app'
 
 import type { PlaybackTrack } from './playbackTrack'
+import { PlayerClock } from './playerClock'
 
-export interface BufferedRange {
-  start: number
-  end: number
-}
+export type { BufferedRange } from './playerClock'
 
 export interface MediaPlayerState {
   paused: boolean
-  currentTime: number
   duration: number
-  buffered: BufferedRange[]
   volume: number
   muted: boolean
   rate: number
@@ -31,9 +27,7 @@ export interface MediaPlayerState {
 
 const initialState: MediaPlayerState = {
   paused: true,
-  currentTime: 0,
   duration: 0,
-  buffered: [],
   volume: 1,
   muted: false,
   rate: 1,
@@ -48,35 +42,57 @@ interface PlayerOptions {
   artworkUrl?: string | null
   duration?: number | null
   onEnded?: () => void
+  onNext?: () => void
+  onPrev?: () => void
 }
 
-function readBuffered(media: HTMLMediaElement): BufferedRange[] {
-  const ranges: BufferedRange[] = []
+function readBuffered(media: HTMLMediaElement) {
+  const ranges = []
   for (let index = 0; index < media.buffered.length; index += 1) {
     ranges.push({ start: media.buffered.start(index), end: media.buffered.end(index) })
   }
   return ranges
 }
 
+function updateIfChanged(
+  previous: MediaPlayerState,
+  patch: Partial<MediaPlayerState>,
+): MediaPlayerState {
+  let changed = false
+  for (const key of Object.keys(patch) as Array<keyof MediaPlayerState>) {
+    if (previous[key] !== patch[key]) {
+      changed = true
+      break
+    }
+  }
+  return changed ? { ...previous, ...patch } : previous
+}
+
 /**
  * Owns the media element state and persistence for one playback stream.
  *
  * The caller renders the `<video>`/`<audio>` element and passes its ref in;
- * all controls go through the returned actions.
+ * all controls go through the returned actions. High-frequency time and
+ * buffered updates live in `clock` so only the seekbar/time readout subscribe.
  */
 export function useMediaPlayer(
   track: PlaybackTrack | null,
   mediaRef: RefObject<HTMLMediaElement | null>,
   options: PlayerOptions = {},
 ) {
-  const { artworkUrl, duration: advertisedDuration, onEnded } = options
+  const { artworkUrl, duration: advertisedDuration, onEnded, onNext, onPrev } = options
   const addToast = useAppStore(state => state.addToast)
   const [state, setState] = useState<MediaPlayerState>(initialState)
+  const [clock] = useState(() => new PlayerClock())
   const lastSaved = useRef(0)
   const lastTrack = useRef<string | null>(null)
   const resumeApplied = useRef(false)
   const onEndedRef = useRef(onEnded)
   onEndedRef.current = onEnded
+  const onNextRef = useRef(onNext)
+  onNextRef.current = onNext
+  const onPrevRef = useRef(onPrev)
+  onPrevRef.current = onPrev
 
   const streamPath = track?.streamPath ?? null
   const url = track?.historyUrl ?? ''
@@ -112,29 +128,31 @@ export function useMediaPlayer(
     const totalDuration = () =>
       Math.max(Number.isFinite(media.duration) ? media.duration : 0, advertisedDuration ?? 0)
 
-    const sync = () =>
-      setState(previous => ({
-        ...previous,
-        paused: media.paused,
-        currentTime: media.currentTime,
-        duration: totalDuration() || previous.duration,
-        buffered: readBuffered(media),
-        volume: media.volume,
-        muted: media.muted,
-        rate: media.playbackRate,
-        waiting: media.readyState >= 3 ? false : previous.waiting,
-      }))
+    const sync = () => {
+      clock.setTime(media.currentTime)
+      clock.setBuffered(readBuffered(media))
+      setState(previous =>
+        updateIfChanged(previous, {
+          paused: media.paused,
+          duration: totalDuration() || previous.duration,
+          volume: media.volume,
+          muted: media.muted,
+          rate: media.playbackRate,
+          waiting: media.readyState >= 3 ? false : previous.waiting,
+        }),
+      )
+    }
 
     const onPlay = () => {
       sync()
-      setState(previous => ({ ...previous, waiting: false }))
+      setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
     }
     const onPause = () => {
       sync()
       saveProgress(true)
     }
     const onTimeUpdate = () => {
-      sync()
+      clock.setTime(media.currentTime)
       if ('mediaSession' in navigator && Number.isFinite(media.duration) && media.duration > 0) {
         try {
           const total = Math.max(media.duration, advertisedDuration ?? 0)
@@ -148,9 +166,10 @@ export function useMediaPlayer(
         }
       }
     }
-    const onProgress = () => setState(previous => ({ ...previous, buffered: readBuffered(media) }))
-    const onWaiting = () => setState(previous => ({ ...previous, waiting: true }))
-    const onPlaying = () => setState(previous => ({ ...previous, waiting: false, paused: false }))
+    const onProgress = () => clock.setBuffered(readBuffered(media))
+    const onWaiting = () => setState(previous => updateIfChanged(previous, { waiting: true }))
+    const onPlaying = () =>
+      setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
     const applyResume = () => {
       if (resumeApplied.current) return
       if (!resumePosition || resumePosition <= 5) return
@@ -159,17 +178,21 @@ export function useMediaPlayer(
       if (resumePosition >= media.duration - 5) return
       if (Math.abs(media.currentTime - resumePosition) < 2) return
       media.currentTime = resumePosition
-      setState(previous => ({ ...previous, resumed: true }))
+      clock.setTime(resumePosition)
+      setState(previous => updateIfChanged(previous, { resumed: true }))
       addToast('info', `Resuming at ${formatTime(resumePosition)}`)
     }
     const onCanPlay = () => {
       applyResume()
-      setState(previous => ({ ...previous, waiting: false, error: false }))
+      sync()
+      setState(previous => updateIfChanged(previous, { waiting: false, error: false }))
     }
     const onVolume = () =>
-      setState(previous => ({ ...previous, volume: media.volume, muted: media.muted }))
-    const onRate = () => setState(previous => ({ ...previous, rate: media.playbackRate }))
-    const onError = () => setState(previous => ({ ...previous, error: true, waiting: false }))
+      setState(previous => updateIfChanged(previous, { volume: media.volume, muted: media.muted }))
+    const onRate = () =>
+      setState(previous => updateIfChanged(previous, { rate: media.playbackRate }))
+    const onError = () =>
+      setState(previous => updateIfChanged(previous, { error: true, waiting: false }))
     const onLoaded = () => {
       sync()
       applyResume()
@@ -180,9 +203,11 @@ export function useMediaPlayer(
       onEndedRef.current?.()
     }
     const onFullscreen = () =>
-      setState(previous => ({ ...previous, fullscreen: Boolean(document.fullscreenElement) }))
-    const onEnterPip = () => setState(previous => ({ ...previous, pip: true }))
-    const onLeavePip = () => setState(previous => ({ ...previous, pip: false }))
+      setState(previous =>
+        updateIfChanged(previous, { fullscreen: Boolean(document.fullscreenElement) }),
+      )
+    const onEnterPip = () => setState(previous => updateIfChanged(previous, { pip: true }))
+    const onLeavePip = () => setState(previous => updateIfChanged(previous, { pip: false }))
 
     media.addEventListener('play', onPlay)
     media.addEventListener('pause', onPause)
@@ -225,7 +250,16 @@ export function useMediaPlayer(
       media.removeEventListener('enterpictureinpicture', onEnterPip)
       media.removeEventListener('leavepictureinpicture', onLeavePip)
     }
-  }, [addToast, advertisedDuration, mediaRef, resumePosition, saveProgress, streamPath, track?.key])
+  }, [
+    addToast,
+    advertisedDuration,
+    clock,
+    mediaRef,
+    resumePosition,
+    saveProgress,
+    streamPath,
+    track?.key,
+  ])
 
   // Autoplay can start before the event listeners attach, and background tabs
   // can throttle media events. Keep the play/buffering overlays honest.
@@ -237,10 +271,11 @@ export function useMediaPlayer(
       const paused = media.paused
       const waiting = media.readyState >= 3 ? false : undefined
       setState(previous => {
-        if (previous.paused === paused && (waiting === undefined || previous.waiting === waiting)) {
-          return previous
-        }
-        return { ...previous, paused, waiting: waiting ?? previous.waiting }
+        const nextPaused = previous.paused === paused ? previous.paused : paused
+        const nextWaiting =
+          waiting === undefined || previous.waiting === waiting ? previous.waiting : waiting
+        if (nextPaused === previous.paused && nextWaiting === previous.waiting) return previous
+        return { ...previous, paused: nextPaused, waiting: nextWaiting }
       })
     }, 500)
     return () => window.clearInterval(timer)
@@ -253,6 +288,7 @@ export function useMediaPlayer(
     lastTrack.current = key
     lastSaved.current = 0
     resumeApplied.current = false
+    clock.reset()
     setState({
       ...initialState,
       paused: mediaRef.current?.paused ?? true,
@@ -262,7 +298,7 @@ export function useMediaPlayer(
     })
     // Intentionally do not depend on volume; this must only run per stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streamPath, track?.key])
+  }, [advertisedDuration, clock, mediaRef, streamPath, track?.key])
 
   useEffect(() => {
     if (!advertisedDuration || advertisedDuration <= 0) return
@@ -298,35 +334,37 @@ export function useMediaPlayer(
       artwork: artworkUrl ? [{ src: artworkUrl, sizes: '512x512' }] : [],
     })
     const seekTo = (time: number) => {
-      if (media) media.currentTime = Math.max(0, time)
+      if (!media) return
+      media.currentTime = Math.max(0, time)
+      clock.setTime(media.currentTime)
     }
     const skip = (delta: number) => {
       if (media) seekTo(media.currentTime + delta)
     }
-    try {
-      navigator.mediaSession.setActionHandler('play', () => void media?.play())
-      navigator.mediaSession.setActionHandler('pause', () => media?.pause())
-      navigator.mediaSession.setActionHandler('seekbackward', details =>
-        skip(-(details.seekOffset ?? 10)),
-      )
-      navigator.mediaSession.setActionHandler('seekforward', details =>
-        skip(details.seekOffset ?? 10),
-      )
-      navigator.mediaSession.setActionHandler('seekto', details => {
-        if (details.seekTime != null) seekTo(details.seekTime)
-      })
-    } catch {
-      // Older browsers expose a subset of handlers.
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
+      ['play', () => void media?.play()],
+      ['pause', () => media?.pause()],
+      ['seekbackward', details => skip(-(details.seekOffset ?? 10))],
+      ['seekforward', details => skip(details.seekOffset ?? 10)],
+      [
+        'seekto',
+        details => {
+          if (details.seekTime != null) seekTo(details.seekTime)
+        },
+      ],
+      ['nexttrack', onNext ? () => onNextRef.current?.() : null],
+      ['previoustrack', onPrev ? () => onPrevRef.current?.() : null],
+    ]
+    for (const [action, handler] of handlers) {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler)
+      } catch {
+        // Older browsers expose a subset of handlers.
+      }
     }
     return () => {
       navigator.mediaSession.metadata = null
-      for (const action of [
-        'play',
-        'pause',
-        'seekbackward',
-        'seekforward',
-        'seekto',
-      ] as MediaSessionAction[]) {
+      for (const [action] of handlers) {
         try {
           navigator.mediaSession.setActionHandler(action, null)
         } catch {
@@ -334,11 +372,15 @@ export function useMediaPlayer(
         }
       }
     }
-  }, [artworkUrl, label, mediaRef, torrentName])
+  }, [artworkUrl, clock, label, mediaRef, onNext, onPrev, torrentName])
 
   const play = useCallback(() => {
-    void mediaRef.current?.play().catch(() => {
-      setState(previous => ({ ...previous, error: true }))
+    void mediaRef.current?.play().catch(error => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        setState(previous => updateIfChanged(previous, { paused: true, waiting: false }))
+        return
+      }
+      setState(previous => updateIfChanged(previous, { error: true, waiting: false }))
     })
   }, [mediaRef])
 
@@ -360,9 +402,9 @@ export function useMediaPlayer(
         advertisedDuration ?? 0,
       )
       media.currentTime = Math.max(0, duration ? Math.min(time, duration) : time)
-      setState(previous => ({ ...previous, currentTime: media.currentTime }))
+      clock.setTime(media.currentTime)
     },
-    [advertisedDuration, mediaRef],
+    [advertisedDuration, clock, mediaRef],
   )
 
   const skip = useCallback(
@@ -408,14 +450,26 @@ export function useMediaPlayer(
   }, [])
 
   const retry = useCallback(() => {
-    setState(previous => ({ ...previous, error: false, waiting: true }))
     const media = mediaRef.current
     if (!media) return
+    const resumeAt = clock.getSnapshot().currentTime
+    setState(previous => updateIfChanged(previous, { error: false, waiting: true }))
+    const resume = () => {
+      if (resumeAt > 1) {
+        try {
+          media.currentTime = resumeAt
+          clock.setTime(resumeAt)
+        } catch {
+          // Metadata may still be unavailable; start from the beginning.
+        }
+      }
+      void media.play().catch(() => {
+        // The autoplay policy may require a direct click; the controls stay visible.
+      })
+    }
+    media.addEventListener('loadedmetadata', resume, { once: true })
     media.load()
-    void media.play().catch(() => {
-      // The autoplay policy may require a direct click; the controls stay visible.
-    })
-  }, [mediaRef])
+  }, [clock, mediaRef])
 
   const togglePiP = useCallback(async () => {
     const media = mediaRef.current
@@ -433,6 +487,7 @@ export function useMediaPlayer(
 
   return {
     state,
+    clock,
     play,
     pause,
     toggle,

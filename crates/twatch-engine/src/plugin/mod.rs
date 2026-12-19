@@ -341,7 +341,22 @@ impl PluginRegistry {
         media_type: MediaType,
         episode_id: Option<String>,
     ) -> Result<CatalogReleasePage> {
-        let owner = self.find(plugin_id)?;
+        self.meta_and_releases_for_item(plugin_id, id, media_type, episode_id).await.1
+    }
+
+    /// Resolve both the owning metadata snapshot and the release page so the
+    /// caller can merge local copies using the same metadata fetch.
+    pub async fn meta_and_releases_for_item(
+        &self,
+        plugin_id: &str,
+        id: &str,
+        media_type: MediaType,
+        episode_id: Option<String>,
+    ) -> (Option<CatalogItem>, Result<CatalogReleasePage>) {
+        let owner = match self.find(plugin_id) {
+            Ok(owner) => owner,
+            Err(error) => return (None, Err(error)),
+        };
         let item = if owner.manifest.resources.contains(&PluginResource::Meta) {
             match self.meta(plugin_id, id, media_type).await {
                 Ok(item) => item,
@@ -374,7 +389,10 @@ impl PluginRegistry {
             identifiers,
             episode,
         };
-        let request_json = request_json(&request)?;
+        let request_json = match request_json(&request) {
+            Ok(value) => value,
+            Err(error) => return (item, Err(error)),
+        };
         let mut releases = Vec::new();
         let mut first_error = None;
 
@@ -405,12 +423,14 @@ impl PluginRegistry {
             }
         }
 
-        if releases.is_empty()
+        let result = if releases.is_empty()
             && let Some(error) = first_error
         {
-            return Err(error);
-        }
-        Ok(CatalogReleasePage { releases })
+            Err(error)
+        } else {
+            Ok(CatalogReleasePage { releases })
+        };
+        (item, result)
     }
 
     async fn releases_for_plugin(

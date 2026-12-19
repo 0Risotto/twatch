@@ -7,12 +7,14 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::Value;
 use twatch_core::domain::catalog::{
-    CatalogItem, CatalogItemPage, CatalogReleasePage, CatalogRow, CatalogSearchResponse, MediaType,
+    CatalogItem, CatalogItemPage, CatalogOrigin, CatalogReleasePage, CatalogRow,
+    CatalogSearchResponse, MediaType,
 };
 use twatch_core::domain::plugin::{
     PluginSettingsView, PluginSummary, RepositoryInstallResult, RepositoryPreview,
 };
 
+use super::dto::OkResponse;
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -187,9 +189,32 @@ pub async fn catalog_search(
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     let mut response = state.plugins.search(query, types.clone(), params.page).await;
     if params.page == 0 {
-        response.items.extend(super::local_catalog::search(&state, query, &types));
+        super::local_catalog::merge_into_search(&state, &mut response, query, &types);
     }
     Ok(Json(response))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogOriginRequest {
+    pub url: String,
+    pub filename: String,
+    pub item: CatalogItem,
+    #[serde(default)]
+    pub episode_id: Option<String>,
+}
+
+pub async fn record_catalog_origin(
+    State(state): State<AppState>,
+    Json(request): Json<CatalogOriginRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.record_catalog_origin(CatalogOrigin {
+        url: request.url,
+        filename: request.filename,
+        item: request.item,
+        episode_id: request.episode_id,
+    })?;
+    Ok(Json(OkResponse { ok: true }))
 }
 
 pub async fn catalog_item(
@@ -221,12 +246,34 @@ pub async fn catalog_releases(
             .map(Json)
             .ok_or_else(|| ApiError::not_found("catalog item was not found"));
     }
-    let page = state
+    let (item, page_result) = state
         .plugins
-        .releases_for_item(&params.plugin_id, &params.id, media_type, params.episode_id)
-        .await
-        .map_err(plugin_error)?;
-    Ok(Json(page))
+        .meta_and_releases_for_item(
+            &params.plugin_id,
+            &params.id,
+            media_type,
+            params.episode_id.clone(),
+        )
+        .await;
+    let mut local_releases = super::local_catalog::local_releases_for_item(
+        &state,
+        &params.plugin_id,
+        &params.id,
+        media_type,
+        params.episode_id.as_deref(),
+        item.as_ref(),
+    );
+    match page_result {
+        Ok(page) => {
+            local_releases.extend(page.releases);
+            Ok(Json(CatalogReleasePage { releases: local_releases }))
+        }
+        Err(error) if !local_releases.is_empty() => {
+            tracing::warn!("plugin release lookup failed; returning local copies: {error:#}");
+            Ok(Json(CatalogReleasePage { releases: local_releases }))
+        }
+        Err(error) => Err(plugin_error(error)),
+    }
 }
 
 fn parse_media_type(value: &str) -> Result<MediaType, ApiError> {

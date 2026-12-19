@@ -744,7 +744,8 @@ async fn local_library_is_searchable_as_a_catalog_source() {
     let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let item = &search["items"][0];
     assert_eq!(item["pluginId"], "local");
-    assert_eq!(item["title"], "Local Movie 2026");
+    assert_eq!(item["title"], "Local Movie");
+    assert_eq!(item["year"], 2026);
     let id = item["id"].as_str().unwrap();
 
     let response = app
@@ -768,7 +769,8 @@ async fn local_library_is_searchable_as_a_catalog_source() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(detail["title"], "Local Movie 2026");
+    assert_eq!(detail["title"], "Local Movie");
+    assert_eq!(detail["year"], 2026);
 
     let response = app
         .oneshot(request(
@@ -782,6 +784,202 @@ async fn local_library_is_searchable_as_a_catalog_source() {
     let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(releases["releases"][0]["source"], "local");
     assert_eq!(releases["releases"][0]["itemId"], id);
+}
+
+#[tokio::test]
+async fn local_files_merge_into_plugin_catalog_and_releases() {
+    let dir = temp_dir();
+    write_demo_plugin(&dir);
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Demo.Movie.2026.mkv"), b"movie bytes").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=demo&types=movie&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let items = search["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["pluginId"], "demo.catalog");
+    assert_eq!(items[0]["title"], "Demo Movie");
+
+    let response = app
+        .oneshot(request(
+            "/api/catalog/releases?pluginId=demo.catalog&type=movie&id=demo-movie",
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let releases = releases["releases"].as_array().unwrap();
+    assert_eq!(releases[0]["source"], "local");
+    assert_eq!(releases[0]["title"], "Demo.Movie.2026.mkv");
+    assert!(
+        releases
+            .iter()
+            .any(|release| release["source"] == "torrent" && release["title"] == "Demo release")
+    );
+}
+
+#[tokio::test]
+async fn recorded_catalog_origin_merges_custom_local_filenames() {
+    let dir = temp_dir();
+    write_demo_plugin(&dir);
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("custom-clip.mkv"), b"movie bytes").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/catalog/origin",
+            serde_json::json!({
+                "url": "magnet:test-origin",
+                "filename": "custom-clip.mkv",
+                "item": {
+                    "id": "demo-movie",
+                    "pluginId": "demo.catalog",
+                    "type": "movie",
+                    "title": "Demo Movie",
+                    "year": 2026
+                }
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entries[0]["catalogLink"]["title"], "Demo Movie");
+    assert_eq!(entries[0]["catalogLink"]["pluginId"], "demo.catalog");
+    assert_eq!(entries[0]["catalogLink"]["itemId"], "demo-movie");
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/catalog/search?q=custom&types=movie&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let items = search["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["pluginId"], "demo.catalog");
+
+    let response = app
+        .clone()
+        .oneshot(request(
+            "/api/catalog/releases?pluginId=demo.catalog&type=movie&id=demo-movie",
+            Some("test-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let releases: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let releases = releases["releases"].as_array().unwrap();
+    assert!(
+        releases
+            .iter()
+            .any(|release| release["source"] == "local" && release["title"] == "custom-clip.mkv")
+    );
+
+    let reloaded = twatch_server::router(test_state_at(&dir));
+    let response = reloaded
+        .oneshot(request("/api/catalog/search?q=custom&types=movie&page=0", Some("test-token")))
+        .await
+        .unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let search: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(search["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn local_progress_feeds_continue_watching_and_resume_positions() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Show.Name.S01E02.1080p.mkv"), b"episode bytes").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let id = entries[0]["id"].as_str().unwrap().to_owned();
+    let name = entries[0]["name"].as_str().unwrap().to_owned();
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PUT",
+            "/api/history/progress",
+            serde_json::json!({
+                "url": format!("library:{id}"),
+                "file": name,
+                "position": 120,
+                "duration": 600
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entries[0]["resumePosition"], 120.0);
+
+    let response =
+        app.clone().oneshot(request("/api/continue-watching", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let watching: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(watching.as_array().unwrap().len(), 1);
+    assert_eq!(watching[0]["source"], "library");
+    assert_eq!(watching[0]["title"], "Show Name");
+    assert_eq!(watching[0]["subtitle"], "Show.Name.S01E02.1080p.mkv");
+    assert_eq!(watching[0]["libraryId"], id);
+    assert_eq!(watching[0]["progress"], 0.2);
+
+    let reloaded = twatch_server::router(test_state_at(&dir));
+    let response =
+        reloaded.oneshot(request("/api/continue-watching", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let watching: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(watching.as_array().unwrap().len(), 1);
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PUT",
+            "/api/history/progress",
+            serde_json::json!({
+                "url": format!("library:{id}"),
+                "file": name,
+                "position": 590,
+                "duration": 600
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let response =
+        app.oneshot(request("/api/continue-watching", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let watching: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(watching, serde_json::json!([]));
 }
 
 #[tokio::test]

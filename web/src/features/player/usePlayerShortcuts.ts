@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 interface ShortcutActions {
   enabled: boolean
@@ -31,12 +31,17 @@ function isInteractive(target: EventTarget | null): boolean {
  * firing while the player is focused.
  */
 export function usePlayerShortcuts(actions: ShortcutActions): void {
+  const actionsRef = useRef(actions)
+  actionsRef.current = actions
+  const enabled = actions.enabled
+
   useEffect(() => {
-    if (!actions.enabled) return
+    if (!enabled) return
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (isInteractive(event.target)) return
+      const current = actionsRef.current
 
       const key = event.key
       let handled = false
@@ -45,89 +50,89 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
         case ' ':
         case 'k':
         case 'K':
-          actions.toggle()
+          current.toggle()
           handled = true
           break
         case 'ArrowLeft':
-          actions.skip(event.shiftKey ? -30 : -5)
+          current.skip(event.shiftKey ? -30 : -5)
           handled = true
           break
         case 'ArrowRight':
-          actions.skip(event.shiftKey ? 30 : 5)
+          current.skip(event.shiftKey ? 30 : 5)
           handled = true
           break
         case 'ArrowUp':
-          actions.setVolume(actions.volume() + 0.05)
+          current.setVolume(current.volume() + 0.05)
           handled = true
           break
         case 'ArrowDown':
-          actions.setVolume(actions.volume() - 0.05)
+          current.setVolume(current.volume() - 0.05)
           handled = true
           break
         case 'j':
         case 'J':
-          actions.skip(-10)
+          current.skip(-10)
           handled = true
           break
         case 'l':
         case 'L':
-          actions.skip(10)
+          current.skip(10)
           handled = true
           break
         case 's':
         case 'S':
-          actions.skip(85)
+          current.skip(85)
           handled = true
           break
         case 'r':
         case 'R':
-          actions.skip(-10)
+          current.skip(-10)
           handled = true
           break
         case 'm':
         case 'M':
-          actions.toggleMute()
+          current.toggleMute()
           handled = true
           break
         case 'f':
         case 'F':
-          actions.toggleFullscreen()
+          current.toggleFullscreen()
           handled = true
           break
         case 'p':
         case 'P':
-          actions.togglePip()
+          current.togglePip()
           handled = true
           break
         case 'c':
         case 'C':
-          actions.cycleSubtitles()
+          current.cycleSubtitles()
           handled = true
           break
         case 'n':
         case 'N':
-          actions.next()
+          current.next()
           handled = true
           break
         case 'b':
         case 'B':
-          actions.prev()
+          current.prev()
           handled = true
           break
         case '[':
-          actions.setRate(actions.rate() - 0.25)
+          current.setRate(current.rate() - 0.25)
           handled = true
           break
         case ']':
-          actions.setRate(actions.rate() + 0.25)
+          current.setRate(current.rate() + 0.25)
           handled = true
           break
         case '\\':
-          actions.setRate(1)
+          current.setRate(1)
           handled = true
           break
         case 'Home':
-          actions.seek(0)
+          current.seek(0)
           handled = true
           break
         default:
@@ -142,5 +147,5 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [actions])
+  }, [enabled])
 }

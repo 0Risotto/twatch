@@ -52,6 +52,7 @@ impl Gateway {
         fs::remove_file(&file.path).map_err(anyhow::Error::from)?;
         prune_empty_parents(&file.path, root);
         self.forget_library_file(id);
+        self.clear_local_progress(id);
 
         Ok(DeleteReport { deleted: 1, failed: Vec::new() })
     }
@@ -68,16 +69,42 @@ impl Gateway {
             let files = scan_library(&self.config());
             let entries = files.iter().map(|file| file.entry.clone()).collect();
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = Some(files);
-            return entries;
+            return self.decorate_entries(entries);
         }
 
         self.ensure_library();
-        self.library
+        let entries = self
+            .library
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|files| files.iter().map(|file| file.entry.clone()).collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.decorate_entries(entries)
+    }
+
+    fn decorate_entries(&self, mut entries: Vec<LibraryEntry>) -> Vec<LibraryEntry> {
+        let progress = self.local_progress.read().unwrap_or_else(|e| e.into_inner()).clone();
+        for entry in &mut entries {
+            entry.resume_position = progress.get(&entry.id).map(|value| value.position);
+            if let Some(origin) = self.catalog_origin_for_file(&entry.name) {
+                let episode = origin.episode_id.as_deref().and_then(|episode_id| {
+                    origin.item.episodes.iter().find(|episode| episode.id == episode_id).cloned()
+                });
+                entry.catalog_link = Some(LibraryCatalogLink {
+                    plugin_id: origin.item.plugin_id,
+                    item_id: origin.item.id,
+                    media_type: origin.item.media_type,
+                    title: origin.item.title,
+                    year: origin.item.year,
+                    episode_id: origin.episode_id,
+                    season: episode.as_ref().and_then(|episode| episode.season),
+                    episode: episode.as_ref().and_then(|episode| episode.episode),
+                    episode_title: episode.map(|episode| episode.title),
+                });
+            }
+        }
+        entries
     }
 
     fn ensure_library(&self) {
@@ -214,6 +241,8 @@ fn walk(directory: &Path, depth: usize, state: &mut ScanState<'_>) {
                 root: state.root,
                 size: metadata.len(),
                 modified_ms,
+                resume_position: None,
+                catalog_link: None,
             },
         });
     }

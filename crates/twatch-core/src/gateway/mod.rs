@@ -18,9 +18,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::config::Config;
+use crate::domain::catalog::CatalogOrigin;
 use crate::domain::common::spawner::TaskSpawner;
-use crate::domain::history::HistoryEntry;
 use crate::domain::history::ports::HistoryPort;
+use crate::domain::history::{HistoryEntry, PlaybackProgress};
 use crate::domain::torrent::ports::TorrentPort;
 use crate::domain::torrent::{
     TorrentFile, TorrentId, TorrentStats, same_torrent, torrent_identity,
@@ -36,6 +37,7 @@ mod history;
 mod library;
 mod lifecycle;
 mod media;
+mod origins;
 mod persistence;
 mod playback;
 mod session;
@@ -409,6 +411,8 @@ pub struct Gateway {
     downloads: Arc<RwLock<Vec<DownloadEntry>>>,
     playback: RwLock<std::collections::BTreeMap<String, crate::domain::playback::PlaybackSnapshot>>,
     library: RwLock<Option<Vec<LibraryFile>>>,
+    local_progress: RwLock<std::collections::BTreeMap<String, PlaybackProgress>>,
+    catalog_origins: RwLock<std::collections::BTreeMap<String, CatalogOrigin>>,
     next_download_id: AtomicU64,
     revision: AtomicU64,
     events: broadcast::Sender<GatewayEvent>,
@@ -429,12 +433,17 @@ impl Gateway {
     ) -> Arc<Self> {
         let (events, _) = broadcast::channel(256);
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
+        let config_dir = config.config_dir.clone();
+        let local_progress = origins::load_local_progress(&config_dir);
+        let catalog_origins = origins::load_catalog_origins(&config_dir);
         Arc::new(Self {
             config: RwLock::new(config),
             session: RwLock::new(None),
             downloads: Arc::new(RwLock::new(Vec::new())),
             playback: RwLock::new(std::collections::BTreeMap::new()),
             library: RwLock::new(None),
+            local_progress: RwLock::new(local_progress),
+            catalog_origins: RwLock::new(catalog_origins),
             next_download_id: AtomicU64::new(1),
             revision: AtomicU64::new(1),
             events,

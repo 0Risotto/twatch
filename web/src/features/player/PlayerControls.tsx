@@ -24,15 +24,17 @@ import { formatPlaybackTimes, formatTime } from '@/lib/format'
 import { subtitleLabel } from '@/lib/subtitles'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
+import type { PlayerClock } from './playerClock'
+import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
-import type { BufferedRange, MediaPlayerState } from './useMediaPlayer'
+import type { MediaPlayerState } from './useMediaPlayer'
 import type { SubtitleSize, SubtitleSource } from './useSubtitleTracks'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
 interface PlayerControlsProps {
   state: MediaPlayerState
-  buffered: BufferedRange[]
+  clock: PlayerClock
   hasPrev: boolean
   hasNext: boolean
   tracks: SubtitleSource[]
@@ -81,9 +83,23 @@ function ghostIcon() {
   )
 }
 
+function PlayerClockReadout({ clock, duration }: { clock: PlayerClock; duration: number }) {
+  const { currentTime } = usePlayerClock(clock)
+  const { elapsed, remaining } = formatPlaybackTimes(currentTime, duration)
+  return (
+    <span
+      className="ml-1 whitespace-nowrap font-mono text-xs tabular text-white/85 sm:text-[13px]"
+      title={`${formatTime(duration)} total`}
+    >
+      {elapsed}
+      <span className="text-white/45"> / {remaining}</span>
+    </span>
+  )
+}
+
 export function PlayerControls({
   state,
-  buffered,
+  clock,
   hasPrev,
   hasNext,
   tracks,
@@ -130,14 +146,12 @@ export function PlayerControls({
   const currentSpeed = state.rate
   const volumeIcon =
     state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
-  const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
 
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-4 pt-20 text-white sm:px-6 sm:pb-5">
       <Seekbar
-        currentTime={state.currentTime}
+        clock={clock}
         duration={state.duration}
-        buffered={buffered}
         onSeek={onSeek}
         getThumbnail={getThumbnail}
         getCachedThumbnail={getCachedThumbnail}
@@ -204,13 +218,7 @@ export function PlayerControls({
           />
         </div>
 
-        <span
-          className="ml-1 whitespace-nowrap font-mono text-xs tabular text-white/85 sm:text-[13px]"
-          title={`${formatTime(state.duration)} total`}
-        >
-          {elapsed}
-          <span className="text-white/45"> / {remaining}</span>
-        </span>
+        <PlayerClockReadout clock={clock} duration={state.duration} />
 
         {state.waiting && (
           <span className="ml-2 hidden items-center gap-1.5 text-[11px] text-white/60 sm:flex">

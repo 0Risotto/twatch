@@ -12,6 +12,8 @@ import type { HlsAudioController } from '@/lib/useHlsPlayback'
 import { VideoSurface } from '@/components/media/VideoSurface'
 
 import type { PlaybackTrack } from './playbackTrack'
+import type { PlayerClock } from './playerClock'
+import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
 import { PluginOverlay } from './PluginOverlay'
 import type { useMediaPlayer } from './useMediaPlayer'
@@ -19,6 +21,22 @@ import type { useSubtitleTracks } from './useSubtitleTracks'
 
 type Player = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
+
+function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration: number }) {
+  const { currentTime } = usePlayerClock(clock)
+  const { elapsed, remaining } = formatPlaybackTimes(currentTime, duration)
+  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  return (
+    <div className="mt-1 flex items-center gap-2">
+      <div className="h-[2px] flex-1 overflow-hidden rounded-[1px] bg-white/20">
+        <div className="h-full bg-[var(--accent)]" style={{ width: `${progress}%` }} />
+      </div>
+      <span className="shrink-0 font-mono text-[9px] tabular text-white/60">
+        {elapsed} / {remaining}
+      </span>
+    </div>
+  )
+}
 
 interface PlayerStageProps {
   track: PlaybackTrack
@@ -87,7 +105,6 @@ export function PlayerStage({
   const [playlistOpen, setPlaylistOpen] = useState(false)
   const hideTimer = useRef(0)
   const streamUrlRef = useRef(streamUrl)
-  const { elapsed, remaining } = formatPlaybackTimes(state.currentTime, state.duration)
 
   useEffect(() => {
     setPlaylistOpen(false)
@@ -393,19 +410,7 @@ export function PlayerStage({
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[11px] font-semibold text-white">{track.title}</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <div className="h-[2px] flex-1 overflow-hidden rounded-[1px] bg-white/20">
-                      <div
-                        className="h-full bg-[var(--accent)]"
-                        style={{
-                          width: `${state.duration > 0 ? Math.min(100, (state.currentTime / state.duration) * 100) : 0}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="shrink-0 font-mono text-[9px] tabular text-white/60">
-                      {elapsed} / {remaining}
-                    </span>
-                  </div>
+                  <CompactPlayerClock clock={player.clock} duration={state.duration} />
                 </div>
                 {onExpand && (
                   <button
@@ -440,7 +445,7 @@ export function PlayerStage({
             >
               <PlayerControls
                 state={state}
-                buffered={state.buffered}
+                clock={player.clock}
                 hasPrev={hasPrev}
                 hasNext={hasNext}
                 tracks={subtitles.tracks}

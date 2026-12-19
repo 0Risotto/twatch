@@ -4,7 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CatalogItem, CatalogRelease, DownloadSnapshot, PluginSummary } from '@/types/api'
+import type {
+  CatalogItem,
+  CatalogRelease,
+  ContinueWatchingItem,
+  DownloadSnapshot,
+  PluginSummary,
+} from '@/types/api'
 
 import { api } from '@/lib/api'
 
@@ -23,9 +29,12 @@ vi.mock('@/lib/api', () => ({
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
+    recordCatalogOrigin: vi.fn(),
     importBook: vi.fn(),
     preview: vi.fn(),
     watchFile: vi.fn(),
+    openHistory: vi.fn(),
+    continueWatching: vi.fn(),
     covers: vi.fn(),
   },
 }))
@@ -103,6 +112,8 @@ beforeEach(() => {
   vi.mocked(api.catalogRows).mockResolvedValue([])
   vi.mocked(api.catalogRow).mockResolvedValue({ items: [], nextPage: null })
   vi.mocked(api.catalogLocal).mockResolvedValue([])
+  vi.mocked(api.continueWatching).mockResolvedValue([])
+  vi.mocked(api.recordCatalogOrigin).mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -270,36 +281,52 @@ describe('HomePage', () => {
     )
   })
 
-  it('shows an active torrent session resume card', async () => {
+  it('shows continue watching and resumes a download', async () => {
+    const progressItem: ContinueWatchingItem = {
+      id: 'history:magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+      source: 'download',
+      title: 'Demo Torrent',
+      subtitle: 'Episode.01.mkv',
+      position: 120,
+      duration: 600,
+      progress: 0.2,
+      updatedAt: 1_700_000_000,
+      url: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
+      libraryId: null,
+    }
+    const session = {
+      url: progressItem.url!,
+      name: 'Demo Torrent',
+      files: [
+        {
+          index: 2,
+          name: 'Episode.01.mkv',
+          size: 1024,
+          selected: false,
+          watched: false,
+          downloaded: false,
+          downloading: false,
+        },
+      ],
+      selectedCount: 0,
+      selectedSize: 0,
+      totalSize: 1024,
+      downloadRoot: null,
+    }
     vi.mocked(api.plugins).mockResolvedValue([])
-    vi.mocked(api.covers).mockResolvedValue([])
-    useAppStore.setState({
-      session: {
-        url: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000',
-        name: 'Demo Torrent',
-        files: [
-          {
-            index: 0,
-            name: 'Demo.Movie.mkv',
-            size: 1024,
-            selected: true,
-            watched: false,
-            downloaded: false,
-            downloading: false,
-          },
-        ],
-        selectedCount: 1,
-        selectedSize: 1024,
-        totalSize: 1024,
-        downloadRoot: '/downloads/twatch',
-      },
-    })
+    vi.mocked(api.continueWatching).mockResolvedValue([progressItem])
+    vi.mocked(api.openHistory).mockResolvedValue(session)
+    vi.mocked(api.watchFile).mockResolvedValue({ id: 9 } as DownloadSnapshot)
 
     renderPage('/')
 
-    expect(await screen.findByText('Active session')).toBeInTheDocument()
-    expect(screen.getByText('Demo Torrent')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Resume/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
+    expect(screen.queryByText('Active session')).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /Resume Demo Torrent/ }))
+
+    await waitFor(() => expect(api.openHistory).toHaveBeenCalledWith(progressItem.url))
+    await waitFor(() => expect(api.watchFile).toHaveBeenCalledWith(2))
+    expect(await screen.findByText('Player route')).toBeInTheDocument()
   })
 
   it('shows the plugin setup hint when no plugins are installed', async () => {
@@ -349,20 +376,13 @@ describe('HomePage', () => {
     expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument()
   })
 
-  it('shows a local library shelf when idle', async () => {
-    const localItem: CatalogItem = {
-      ...item,
-      id: 'cache-shelf',
-      pluginId: 'local',
-      title: 'Shelf Movie',
-    }
+  it('does not show a local library shelf when idle', async () => {
     vi.mocked(api.plugins).mockResolvedValue([])
-    vi.mocked(api.catalogLocal).mockResolvedValue([localItem])
 
     renderPage('/')
 
-    expect(await screen.findByRole('heading', { name: 'Local library' })).toBeInTheDocument()
-    expect(await screen.findByText('Shelf Movie')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Search' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Local library' })).not.toBeInTheDocument()
   })
 
   it('renders manifest catalog rows when the search is empty', async () => {
@@ -454,6 +474,8 @@ describe('HomePage', () => {
         streamPath: '/api/library/downloads-book/stream',
         size: 1024,
       },
+      resumePosition: null,
+      catalogLink: null,
     }
     vi.mocked(api.plugins).mockResolvedValue([plugin])
     vi.mocked(api.catalogSearch).mockResolvedValue({ items: [bookItem], failures: [] })

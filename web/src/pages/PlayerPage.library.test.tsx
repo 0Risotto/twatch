@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LibraryEntry } from '@/types/api'
@@ -22,6 +22,8 @@ const entry: LibraryEntry = {
   size: 2_147_483_648,
   modifiedMs: Date.now() - 60_000,
   streamPath: '/api/library/cache-movie/stream',
+  resumePosition: null,
+  catalogLink: null,
   media: mediaForFiles(
     { kind: 'library', value: 'cache-movie' },
     'Movie.mkv',
@@ -54,5 +56,75 @@ describe('PlayerPage library playback', () => {
     expect(container.textContent).toContain('Movie.mkv')
     expect(container.textContent).toContain('Local library')
     expect(container.textContent).not.toContain('Stream health')
+  })
+
+  it('builds an episode queue from linked local library files', async () => {
+    const link = (episodeId: string, season: number, episode: number, episodeTitle: string) => ({
+      pluginId: 'demo.catalog',
+      itemId: 'demo-show',
+      mediaType: 'series' as const,
+      title: 'Demo Show',
+      year: 2026,
+      episodeId,
+      season,
+      episode,
+      episodeTitle,
+    })
+    const first: LibraryEntry = {
+      ...entry,
+      id: 'cache-ep1',
+      name: 'Episode1.mkv',
+      relativePath: 'Show/Episode1.mkv',
+      streamPath: '/api/library/cache-ep1/stream',
+      catalogLink: link('ep-1', 1, 1, 'First Episode'),
+      media: mediaForFiles(
+        { kind: 'library', value: 'cache-ep1' },
+        'Episode1.mkv',
+        'Episode1.mkv',
+        1024,
+        '/api/library/cache-ep1/stream',
+      ),
+    }
+    const second: LibraryEntry = {
+      ...first,
+      id: 'cache-ep2',
+      name: 'Episode2.mkv',
+      relativePath: 'Show/Episode2.mkv',
+      streamPath: '/api/library/cache-ep2/stream',
+      catalogLink: link('ep-2', 1, 2, 'Second Episode'),
+      media: mediaForFiles(
+        { kind: 'library', value: 'cache-ep2' },
+        'Episode2.mkv',
+        'Episode2.mkv',
+        1024,
+        '/api/library/cache-ep2/stream',
+      ),
+    }
+    vi.spyOn(api, 'library').mockResolvedValue([first, second])
+    const { container } = render(
+      <MemoryRouter initialEntries={['/player?library=cache-ep1']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <PlaybackProvider>
+            <PlayerPage />
+          </PlaybackProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+    const playlist = container.querySelector('[aria-label="Playlist"]')
+    expect(playlist).not.toBeNull()
+    fireEvent.click(playlist!)
+    const secondEpisode = await waitFor(() => {
+      const node = [...container.querySelectorAll('button')].find(button =>
+        button.textContent?.includes('S01E02 · Second Episode'),
+      )
+      expect(node).toBeTruthy()
+      return node!
+    })
+    fireEvent.click(secondEpisode)
+    await waitFor(() =>
+      expect(container.querySelector('h1')?.textContent).toContain('Episode2.mkv'),
+    )
   })
 })

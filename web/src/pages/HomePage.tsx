@@ -2,12 +2,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Loader2, Plus, Search, Settings2 } from 'lucide-react'
+import { Loader2, Play, Plus, Search, Settings2 } from 'lucide-react'
 
-import type { CatalogItem, CatalogRow, MediaType, PluginSummary } from '@/types/api'
+import type {
+  CatalogItem,
+  CatalogRow,
+  ContinueWatchingItem,
+  MediaType,
+  PluginSummary,
+} from '@/types/api'
 
 import { api } from '@/lib/api'
-import { formatBytes, pluralize } from '@/lib/format'
+import { formatTime } from '@/lib/format'
 import { useDebounced } from '@/lib/useDebounced'
 
 import { useAppStore } from '@/store/app'
@@ -47,6 +53,72 @@ function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: Catalog
         {item.title}
       </p>
     </button>
+  )
+}
+
+function ContinueWatchingShelf({
+  entries,
+  busy,
+  onResume,
+}: {
+  entries: ContinueWatchingItem[]
+  busy: string | null
+  onResume: (entry: ContinueWatchingItem) => Promise<void>
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between gap-4">
+        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
+          Continue watching
+        </h2>
+        <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
+          {entries.length} in progress
+        </span>
+      </div>
+      <div className="-mx-2 overflow-x-auto pb-2">
+        <div className="flex gap-4 px-2">
+          {entries.map(entry => (
+            <button
+              key={entry.id}
+              type="button"
+              aria-label={`Resume ${entry.title}`}
+              disabled={busy === entry.id}
+              onClick={() => void onResume(entry)}
+              className="group w-[184px] shrink-0 text-left align-top disabled:opacity-70"
+            >
+              <div className="relative aspect-[2/3] overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)] transition-[transform,border-color] duration-200 group-hover:-translate-y-1 group-hover:border-[var(--border-strong)]">
+                <CoverArt title={entry.title} className="h-full w-full" />
+                <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/25" />
+                <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+                  {busy === entry.id ? (
+                    <Loader2 className="size-6 animate-spin text-white" />
+                  ) : (
+                    <span className="grid size-10 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-md)]">
+                      <Play className="ml-0.5 size-4 fill-current" />
+                    </span>
+                  )}
+                </span>
+                <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
+                  <div
+                    className="h-full bg-[var(--accent)]"
+                    style={{
+                      width: `${Math.min(100, Math.max(2, Math.round(entry.progress * 100)))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+                {entry.title}
+              </p>
+              <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{entry.subtitle}</p>
+              <p className="mt-0.5 font-mono text-[10px] text-[var(--faint)]">
+                {formatTime(entry.position)} / {formatTime(entry.duration)}
+              </p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -97,8 +169,10 @@ export function HomePage() {
   const [searchParams] = useSearchParams()
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const config = useAppStore(state => state.config)
-  const session = useAppStore(state => state.session)
+  const setSession = useAppStore(state => state.setSession)
+  const addToast = useAppStore(state => state.addToast)
   const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
+  const [resuming, setResuming] = useState<string | null>(null)
 
   const queryParam = searchParams.get('q')
   const [query, setQuery] = useState(queryParam ?? '')
@@ -123,12 +197,12 @@ export function HomePage() {
     enabled: hasPlugins && !canSearch,
     staleTime: 60_000,
   })
-  const local = useQuery({
-    queryKey: ['catalog-local', type],
-    queryFn: () => api.catalogLocal(types),
-    enabled: !canSearch,
-    staleTime: 30_000,
+  const continueWatching = useQuery({
+    queryKey: ['continue-watching'],
+    queryFn: api.continueWatching,
+    staleTime: 0,
   })
+  const continueEntries = continueWatching.data ?? []
 
   const search = useQuery({
     queryKey: ['catalog-search', debounced, type],
@@ -147,6 +221,35 @@ export function HomePage() {
 
   const openItem = (item: CatalogItem) => {
     setSelected(item)
+  }
+
+  const resume = async (entry: ContinueWatchingItem) => {
+    setResuming(entry.id)
+    try {
+      if (entry.source === 'library' && entry.libraryId) {
+        navigate(`/player?library=${encodeURIComponent(entry.libraryId)}`, {
+          state: { from: '/' },
+        })
+        return
+      }
+      if (!entry.url) return
+      const session = await api.openHistory(entry.url)
+      setSession(session)
+      const file =
+        session.files.find(item => item.name === entry.subtitle) ??
+        session.files.find(item => item.name.split(/[\\/]/).pop() === entry.subtitle)
+      if (!file) {
+        addToast('warning', 'That file is no longer in the torrent')
+        navigate('/torrent')
+        return
+      }
+      const download = await api.watchFile(file.index)
+      navigate(`/player?download=${download.id}`, { state: { from: '/' } })
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not resume playback')
+    } finally {
+      setResuming(null)
+    }
   }
 
   return (
@@ -171,30 +274,6 @@ export function HomePage() {
           </>
         }
       />
-
-      {session && (
-        <div className="panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex min-w-0 items-center gap-4">
-            <CoverArt title={session.name} className="h-[62px] w-[42px] shrink-0" />
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
-                Active session
-              </p>
-              <p className="mt-1 truncate text-[15px] font-semibold text-[var(--fg)]">
-                {session.name}
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                {pluralize(session.files.length, 'file')} · {formatBytes(session.totalSize)} ·{' '}
-                {session.selectedCount} selected
-              </p>
-            </div>
-          </div>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/torrent')}>
-            Resume
-            <ArrowUpRight className="size-3.5" />
-          </Button>
-        </div>
-      )}
 
       <div className="panel p-4 sm:p-5">
         <div className="relative">
@@ -223,7 +302,7 @@ export function HomePage() {
       {!hasPlugins && !plugins.isLoading && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5">
           <p className="text-[13px] text-[var(--muted)]">
-            No plugins installed. Local library results still work.{' '}
+            No plugins installed. Local files remain available in Search and Library.{' '}
             {config?.pluginsDir && (
               <span className="font-mono text-[var(--faint)]">{config.pluginsDir}</span>
             )}
@@ -234,33 +313,14 @@ export function HomePage() {
         </div>
       )}
 
+      {!canSearch && continueEntries.length > 0 && (
+        <ContinueWatchingShelf entries={continueEntries} busy={resuming} onResume={resume} />
+      )}
+
       {!canSearch &&
-        (local.data?.length || idleRows?.length ? (
+        (idleRows?.length ? (
           <div className="space-y-10">
-            {local.data?.length ? (
-              <section>
-                <div className="mb-3 flex items-baseline justify-between gap-4">
-                  <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
-                    Local library
-                  </h2>
-                  <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
-                    {local.data.length} items
-                  </span>
-                </div>
-                <div className="-mx-2 overflow-x-auto pb-2">
-                  <div className="flex gap-4 px-2">
-                    {local.data.map(item => (
-                      <ShelfCard
-                        key={`${item.pluginId}:${item.id}`}
-                        item={item}
-                        onOpen={openItem}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </section>
-            ) : null}
-            {idleRows?.map(row => (
+            {idleRows.map(row => (
               <CatalogShelf
                 key={`${row.pluginId}:${row.id}`}
                 row={row}
@@ -269,7 +329,7 @@ export function HomePage() {
               />
             ))}
           </div>
-        ) : (
+        ) : continueEntries.length === 0 && !continueWatching.isLoading && !rows.isLoading ? (
           <EmptyState
             icon={<Search className="size-6" />}
             title={type === 'all' ? 'Search' : 'No results for this type'}
@@ -279,7 +339,7 @@ export function HomePage() {
                 : `No installed plugin exposes a ${typeLabel(type).toLowerCase()} shelf.`
             }
           />
-        ))}
+        ) : null)}
 
       {canSearch && search.isLoading && <SkeletonRows count={6} />}
 

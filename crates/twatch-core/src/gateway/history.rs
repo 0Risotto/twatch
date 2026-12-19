@@ -32,6 +32,10 @@ impl Gateway {
             return;
         }
         let position = position.min(duration);
+        if let Some(library_id) = url.strip_prefix("library:") {
+            self.save_local_progress(library_id, file_name, position, duration);
+            return;
+        }
         self.history.set_progress(url, file_name, position, duration);
 
         // Keep the live download snapshot in sync so a page reload can restore
