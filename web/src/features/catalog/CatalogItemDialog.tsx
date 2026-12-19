@@ -4,10 +4,17 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, FileVideo, Loader2, Tv } from 'lucide-react'
 
-import type { CatalogEpisode, CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
+import type {
+  CatalogEpisode,
+  CatalogItem,
+  CatalogRelease,
+  FileSnapshot,
+  PluginSummary,
+} from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { canPreview, fileKind, isImage } from '@/lib/fileIcons'
 import { formatBytes } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
@@ -16,8 +23,6 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
-
-import { PreviewDialog, type PreviewTarget } from '@/features/torrent/PreviewDialog'
 
 import { byline, CatalogPoster, pluginName, TYPE_ICONS, typeLabel } from './catalogUi'
 
@@ -167,16 +172,38 @@ function RatingMeter({ value }: { value: string }) {
   )
 }
 
+function pickReleaseFile(files: FileSnapshot[], release: CatalogRelease): FileSnapshot | null {
+  if (release.fileIndex != null) {
+    const byIndex = files.find(file => file.index === release.fileIndex)
+    if (byIndex) return byIndex
+  }
+  const wanted = release.filename?.trim().toLowerCase()
+  if (wanted) {
+    const exact = files.find(file => file.name.toLowerCase() === wanted)
+    if (exact) return exact
+    const base = wanted.split(/[\\/]/).pop()
+    if (base) {
+      const byBase = files.find(file => {
+        const name = file.name.toLowerCase()
+        return name === base || name.endsWith(`/${base}`) || name.endsWith(`\\${base}`)
+      })
+      if (byBase) return byBase
+    }
+  }
+  const playable = files.filter(file => canPreview(fileKind(file.name)))
+  return playable.find(file => !isImage(fileKind(file.name))) ?? playable[0] ?? null
+}
+
 function ReleaseCard({
   release,
   itemType,
-  importing,
-  onPreview,
+  busy,
+  onAction,
 }: {
   release: CatalogRelease
   itemType: CatalogItem['type']
-  importing: boolean
-  onPreview: (release: CatalogRelease) => void
+  busy: boolean
+  onAction: (release: CatalogRelease) => void
 }) {
   const showFilename = Boolean(release.filename) && release.filename !== release.title
   return (
@@ -210,16 +237,16 @@ function ReleaseCard({
         </div>
       </div>
       {release.source === 'local' ? (
-        <Button size="sm" variant="primary" onClick={() => onPreview(release)}>
+        <Button size="sm" variant="primary" onClick={() => onAction(release)}>
           {itemType === 'book' ? 'Open' : 'Play'}
         </Button>
       ) : release.source === 'http' && release.url ? (
-        <Button size="sm" variant="primary" loading={importing} onClick={() => onPreview(release)}>
+        <Button size="sm" variant="primary" loading={busy} onClick={() => onAction(release)}>
           {itemType === 'book' ? (release.quality === 'PDF' ? 'Read PDF' : 'Get book') : 'Open'}
         </Button>
-      ) : release.magnet ? (
-        <Button size="sm" variant="primary" onClick={() => onPreview(release)}>
-          Preview
+      ) : release.magnet || release.url ? (
+        <Button size="sm" variant="primary" loading={busy} onClick={() => onAction(release)}>
+          Watch
         </Button>
       ) : null}
     </div>
@@ -237,9 +264,10 @@ export function CatalogItemDialog({
 }) {
   const navigate = useNavigate()
   const addToast = useAppStore(state => state.addToast)
+  const setSession = useAppStore(state => state.setSession)
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [season, setSeason] = useState<number | null>(null)
-  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
+  const [startingRelease, setStartingRelease] = useState<string | null>(null)
   const [importingRelease, setImportingRelease] = useState<string | null>(null)
 
   const detail = useQuery({
@@ -310,7 +338,7 @@ export function CatalogItemDialog({
     }
   }
 
-  const previewRelease = (release: CatalogRelease) => {
+  const startRelease = async (release: CatalogRelease) => {
     if (release.source === 'local') {
       onClose()
       navigate(
@@ -328,19 +356,26 @@ export function CatalogItemDialog({
       window.open(release.url, '_blank', 'noopener,noreferrer')
       return
     }
-    if (!release.magnet) {
+    const targetUrl = release.magnet ?? release.url
+    if (!targetUrl) {
       addToast('info', 'This release does not expose a playable link yet.')
       return
     }
-    setPreviewTarget({
-      url: release.magnet,
-      title: release.title,
-      meta: [release.quality, release.size ? formatBytes(release.size) : null]
-        .filter(Boolean)
-        .join(' · '),
-      fileIndex: release.fileIndex ?? undefined,
-      filename: release.filename ?? undefined,
-    })
+    setStartingRelease(release.id)
+    const from = window.location.pathname + window.location.search
+    try {
+      const session = await api.preview(targetUrl)
+      setSession(session)
+      const file = pickReleaseFile(session.files, release)
+      if (!file) throw new Error('No playable file found in this torrent')
+      const download = await api.watchFile(file.index)
+      onClose()
+      navigate(`/player?download=${download.id}`, { state: { from } })
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not start playback')
+    } finally {
+      setStartingRelease(null)
+    }
   }
 
   const renderReleases = () => {
@@ -368,8 +403,8 @@ export function CatalogItemDialog({
             key={release.id}
             release={release}
             itemType={activeItem?.type ?? 'movie'}
-            importing={importingRelease === release.id}
-            onPreview={previewRelease}
+            busy={importingRelease === release.id || startingRelease === release.id}
+            onAction={startRelease}
           />
         ))}
       </div>
@@ -568,15 +603,6 @@ export function CatalogItemDialog({
           </div>
         )}
       </Modal>
-
-      <PreviewDialog
-        target={previewTarget}
-        onClose={() => setPreviewTarget(null)}
-        onOpen={() => {
-          setPreviewTarget(null)
-          navigate('/torrent')
-        }}
-      />
     </>
   )
 }

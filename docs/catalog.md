@@ -349,8 +349,9 @@ the UI falls back to its file-type artwork.
 ### Torrent releases
 
 A torrent release is a normal catalog release with `"source": "torrent"` and a
-`magnet` link or an HTTP(S) `.torrent` URL. Twatch passes it to the existing
-preview dialog, so the plugin does not need to download or stream files itself.
+`magnet` link or an HTTP(S) `.torrent` URL. Twatch resolves the torrent and
+opens it in the player, so the plugin does not need to download or stream files
+itself. The Add torrent flow keeps the preview dialog for inspecting files.
 
 A plugin that returns torrent releases should declare the capability:
 
@@ -370,9 +371,10 @@ source, and the user installs and enables that plugin explicitly.
 ### Release file hints
 
 Torrent releases can include optional `fileIndex` and `filename` fields to
-identify the intended file inside a multi-file torrent. The preview dialog
-highlights and pins the matching file; the index is tried first, then an exact
-filename or basename match. Hints are advisory and do not start playback.
+identify the intended file inside a multi-file torrent. When starting a catalog
+release, the host tries the index first, then an exact filename or basename
+match, then falls back to the first playable file. The preview dialog also
+highlights the matching file when it is opened.
 
 ### Context
 
@@ -544,8 +546,8 @@ Library, downloads, and player routes are unchanged.
 - **Book reader**: custom shell with compact title bar, contents/notes/bookmarks and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB/PDF modes, multi-book tabs, bookmarks, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.
-- **Release preview**: torrent releases use the existing preview dialog and
-  player flow.
+- **Release playback**: torrent releases start the intended file directly in
+  the player; Add torrent keeps the preview file picker.
 - **Settings → Plugins**: local plugin list, capabilities, permission labels,
   repository install, enable/disable, removal, and per-plugin settings forms.
 

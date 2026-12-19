@@ -4,13 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
+import type { CatalogItem, CatalogRelease, DownloadSnapshot, PluginSummary } from '@/types/api'
 
 import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
 
 import { HomePage } from './HomePage'
+
+import { withMedia } from '@/test/fixtures'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -23,6 +25,7 @@ vi.mock('@/lib/api', () => ({
     catalogReleases: vi.fn(),
     importBook: vi.fn(),
     preview: vi.fn(),
+    watchFile: vi.fn(),
     covers: vi.fn(),
   },
 }))
@@ -89,6 +92,7 @@ function renderPage(initialEntry = '/?q=demo') {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/book" element={<div>Book route</div>} />
+          <Route path="/player" element={<div>Player route</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -122,15 +126,38 @@ describe('HomePage', () => {
 
     expect(await screen.findByText('Demo Movie · 1080p')).toBeInTheDocument()
     expect(screen.getByText('1080p')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument()
   })
 
-  it('passes release file hints to the torrent preview', async () => {
+  it('starts playback directly from a release file hint without a preview dialog', async () => {
     const hinted: CatalogRelease = {
       ...release,
       fileIndex: 1,
       filename: 'Episode.02.mkv',
     }
+    const download: DownloadSnapshot = withMedia({
+      id: 42,
+      torrentId: 7,
+      torrentName: 'Demo Torrent',
+      label: 'Episode.02.mkv',
+      fileNames: ['Episode.02.mkv'],
+      url: hinted.magnet!,
+      progress: 0,
+      speed: 0,
+      uploadSpeed: 0,
+      peers: 0,
+      totalSize: 10,
+      downloaded: 0,
+      etaSeconds: null,
+      isStreaming: true,
+      state: 'streaming',
+      streamPath: '/api/stream/7/1',
+      subtitles: [],
+      error: null,
+      fileIndex: 1,
+      queue: [],
+      resumePosition: null,
+    })
     vi.mocked(api.plugins).mockResolvedValue([plugin])
     vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
     vi.mocked(api.catalogItem).mockResolvedValue(item)
@@ -163,20 +190,17 @@ describe('HomePage', () => {
       totalSize: 20,
       downloadRoot: null,
     })
-    vi.mocked(api.covers).mockResolvedValue([])
+    vi.mocked(api.watchFile).mockResolvedValue(download)
 
     renderPage()
 
     expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch' }))
 
-    expect(await screen.findByText('Episode.02.mkv')).toBeInTheDocument()
-    expect(screen.getByText('Suggested')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 2 files in torrent' }))
-    const list = await screen.findByRole('list')
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
-    expect(list).toHaveTextContent('Episode.02.mkv')
+    await waitFor(() => expect(api.preview).toHaveBeenCalledWith(hinted.magnet))
+    await waitFor(() => expect(api.watchFile).toHaveBeenCalledWith(1))
+    expect(await screen.findByText('Player route')).toBeInTheDocument()
   })
 
   it('shows visual episodes and requests releases for the selected episode', async () => {
