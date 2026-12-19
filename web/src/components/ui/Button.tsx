@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { type HTMLMotionProps, motion } from 'motion/react'
+import { type HTMLMotionProps, m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 
@@ -37,7 +37,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   return (
-    <motion.button
+    <m.button
       type="button"
       whileTap={{ scale: 0.97 }}
       transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.8 }}
@@ -47,7 +47,7 @@ export function Button({
     >
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
-    </motion.button>
+    </m.button>
   )
 }
 
@@ -67,7 +67,7 @@ export function IconButton({
   ...rest
 }: IconButtonProps) {
   return (
-    <motion.button
+    <m.button
       type="button"
       aria-label={label}
       title={label}
@@ -81,6 +81,6 @@ export function IconButton({
       {...rest}
     >
       {children}
-    </motion.button>
+    </m.button>
   )
 }

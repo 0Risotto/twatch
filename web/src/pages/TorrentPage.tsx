@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Download, Eye, Play, Search, Trash2, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 
 import type { DownloadSnapshot, FileSnapshot } from '@/types/api'
 
@@ -330,7 +330,7 @@ export function TorrentPage() {
 
         <AnimatePresence>
           {selectedIndices.length > 0 && (
-            <motion.div
+            <m.div
               initial={{ y: 18, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 18, opacity: 0 }}
@@ -371,7 +371,7 @@ export function TorrentPage() {
                   Download
                 </Button>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

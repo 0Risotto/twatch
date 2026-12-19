@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 
 import { ArrowDownToLine, ArrowUpRight, Radio, Server, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 
 import { formatBytes, formatEta, formatSpeed } from '@/lib/format'
 import { drawerFromRight } from '@/lib/motion'
@@ -30,14 +30,14 @@ export function ActivityPanel() {
     <AnimatePresence>
       {open && (
         <>
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--bg)_42%,transparent)]"
             onClick={() => setOpen(false)}
           />
-          <motion.aside
+          <m.aside
             variants={drawerFromRight}
             initial="initial"
             animate="animate"
@@ -176,7 +176,7 @@ export function ActivityPanel() {
                 </div>
               </section>
             </div>
-          </motion.aside>
+          </m.aside>
         </>
       )}
     </AnimatePresence>

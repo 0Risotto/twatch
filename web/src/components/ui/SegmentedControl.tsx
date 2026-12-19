@@ -1,6 +1,6 @@
 import { useId } from 'react'
 
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 import { springs } from '@/lib/motion'
@@ -51,7 +51,7 @@ export function SegmentedControl<T extends string>({
             )}
           >
             {active && (
-              <motion.span
+              <m.span
                 layoutId={`segment-${id}`}
                 className="absolute inset-0 -z-10 rounded-[8px] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
                 transition={springs.layout}

@@ -68,6 +68,14 @@ function videoRef() {
   return { current: media as HTMLMediaElement | null }
 }
 
+async function firstInstance() {
+  return waitFor(() => {
+    const instance = mockHls.instances[0]
+    expect(instance).toBeDefined()
+    return instance
+  })
+}
+
 afterEach(() => {
   mockHls.instances.length = 0
   window.localStorage.clear()
@@ -84,7 +92,7 @@ describe('useHlsPlayback audio tracks', () => {
       }),
     )
 
-    const instance = mockHls.instances[0]
+    const instance = await firstInstance()
     expect(instance).toBeDefined()
     expect(instance.loadSource).toHaveBeenCalledWith('/api/transcode/download/1/index.m3u8')
 
@@ -118,7 +126,7 @@ describe('useHlsPlayback audio tracks', () => {
       }),
     )
 
-    const instance = mockHls.instances[0]
+    const instance = await firstInstance()
     instance.audioTracks = [{ id: 0, name: 'English', lang: 'eng', default: true }]
     act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
 
@@ -134,7 +142,7 @@ describe('useHlsPlayback audio tracks', () => {
       }),
     )
 
-    const instance = mockHls.instances[0]
+    const instance = await firstInstance()
     instance.levels = [
       { height: 720, bitrate: 2_000_000 },
       { height: 1080, bitrate: 5_000_000 },
@@ -163,7 +171,7 @@ describe('useHlsPlayback audio tracks', () => {
     const { result } = renderHook(() =>
       useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef),
     )
-    const instance = mockHls.instances[0]
+    const instance = await firstInstance()
     act(() =>
       instance.emit(mockHls.MockHls.Events.ERROR, {
         fatal: true,
@@ -191,7 +199,7 @@ describe('useHlsPlayback audio tracks', () => {
       }),
     )
 
-    const instance = mockHls.instances[0]
+    const instance = await firstInstance()
     instance.audioTracks = [
       { id: 0, name: 'English', lang: 'eng', default: true },
       { id: 1, name: 'Japanese', lang: 'jpn', default: false },

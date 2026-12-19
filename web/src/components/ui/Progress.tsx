@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-import { motion, useSpring, useTransform } from 'motion/react'
+import { m, useSpring, useTransform } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 
@@ -44,7 +44,7 @@ export function ProgressBar({
       aria-valuemax={100}
       aria-valuenow={Math.round(progress * 100)}
     >
-      <motion.div
+      <m.div
         className="absolute inset-y-0 left-0 w-full origin-left rounded-full"
         style={{ scaleX, background: toneColors[tone] }}
       />
@@ -90,7 +90,7 @@ export function ProgressRing({
           stroke="var(--surface-3)"
           strokeWidth={stroke}
         />
-        <motion.circle
+        <m.circle
           cx={size / 2}
           cy={size / 2}
           r={radius}

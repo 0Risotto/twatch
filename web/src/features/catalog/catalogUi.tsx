@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { BookOpen, Disc3, Film, Gamepad2, Sparkles, Tv } from 'lucide-react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 
 import type { CatalogItem, MediaType, PluginSummary } from '@/types/api'
 
@@ -89,7 +89,7 @@ export function CatalogResultCard({
 }) {
   const creators = byline(item)
   return (
-    <motion.button
+    <m.button
       variants={riseItem}
       type="button"
       onClick={() => onOpen(item)}
@@ -119,7 +119,7 @@ export function CatalogResultCard({
           {pluginName(plugins, item.pluginId)}
         </p>
       </div>
-    </motion.button>
+    </m.button>
   )
 }
 
@@ -133,7 +133,7 @@ export function CatalogResultGrid({
   onOpen: (item: CatalogItem) => void
 }) {
   return (
-    <motion.div
+    <m.div
       variants={stagger}
       initial="initial"
       animate="animate"
@@ -147,6 +147,6 @@ export function CatalogResultGrid({
           onOpen={onOpen}
         />
       ))}
-    </motion.div>
+    </m.div>
   )
 }

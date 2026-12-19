@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 import type { ReactNode } from 'react'
 
 import { easeOut } from '@/lib/motion'
@@ -13,7 +13,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ eyebrow, title, description, actions, media }: PageHeaderProps) {
   return (
-    <motion.header
+    <m.header
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: easeOut }}
@@ -38,7 +38,7 @@ export function PageHeader({ eyebrow, title, description, actions, media }: Page
         </div>
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-3">{actions}</div>}
-    </motion.header>
+    </m.header>
   )
 }
 

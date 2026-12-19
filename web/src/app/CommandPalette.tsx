@@ -14,7 +14,7 @@ import {
   Search,
   Settings,
 } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 import { fade, modalPanel } from '@/lib/motion'
@@ -167,7 +167,7 @@ export function CommandPalette() {
         {open && (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>
-              <motion.div
+              <m.div
                 variants={fade}
                 initial="initial"
                 animate="animate"
@@ -176,7 +176,7 @@ export function CommandPalette() {
               />
             </Dialog.Overlay>
             <Dialog.Content asChild forceMount aria-describedby={undefined}>
-              <motion.div
+              <m.div
                 variants={modalPanel}
                 initial="initial"
                 animate="animate"
@@ -242,7 +242,7 @@ export function CommandPalette() {
                     <span className="kbd">{commandKeyLabel}</span> toggle
                   </span>
                 </div>
-              </motion.div>
+              </m.div>
             </Dialog.Content>
           </Dialog.Portal>
         )}

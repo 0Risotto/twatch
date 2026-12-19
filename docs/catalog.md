@@ -547,23 +547,38 @@ GET  /api/playback
 GET  /api/plugins/ui
 ```
 
+### Aggregated search and caching
+
+`GET /api/catalog/search` queries enabled search plugins concurrently with a
+per-plugin timeout, merges local matches on the first page, and returns:
+
+- `nextPage`: the lowest non-null plugin `nextPage` so clients can request the
+  next aggregate page and deduplicate items.
+- `failures`: plugins that failed or timed out.
+- `pluginStatuses`: one entry per queried plugin with `pluginId`, `ok`,
+  `durationMs`, `itemCount`, `timedOut`, and optional error `message`.
+
+The host caches plugin metadata and catalog rows for 5 minutes and release
+responses for 2 minutes, and clears those caches on plugin rescan, enable/disable,
+removal, or settings changes. Covers remain cached persistently for 30 days.
+
 ## UI
 
-- **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a Continue Watching shelf built from saved download and local progress, and browse shelves from manifest-declared catalog rows. `/catalog` redirects here for compatibility.
+- **Home** page: unified catalog browsing with the shared search experience, media-type/source/year/genre filters, client-side result sorting, pagination, merged plugin/local results, source labels, per-plugin search status, a Continue Watching shelf built from saved download and local progress, and browse shelves from manifest-declared catalog rows. `/catalog` redirects here for compatibility.
 - **Library** page: storage management for scanned/downloaded files with filtering (root, linked/unmatched catalog context, title), sorting (largest/recent/name), cache/download size breakdown, multi-select bulk delete, rescan, open/play, resume position, and linked catalog context.
 - **History** page: summary cards, search across titles/files/URLs, status filters (in progress, finished, watched, saved), sorting (recent/oldest/progress/name), multi-select bulk removal, clear-all history, rename, resume/reopen actions, and progress previews.
 - **Downloads** page: search filter, multi-select removal, sorting (largest/fastest/name), size/speed summary, clear completed/failed records without deleting files, quick player/open-in-library actions.
 - **Shared UI primitives**: consistent search inputs, toolbar selects, selection checkboxes, segmented tabs, panel/card radii, and modal chrome across Home, Search, Library, Downloads, History, Settings, Torrent, and Book views.
 - **Player**: direct and HLS playback share one chromeless surface; direct failures fall back to compatibility HLS, high-frequency playback time is isolated from React context updates, linked local episodes join a rich episode queue with thumbnails/overviews, next-up autoplay offers a 10-second countdown, settings expose HLS quality levels, audio tracks, chapters, subtitle size/delay/background/outline (including ASS/JASSUB overrides), and touch mode supports single/double tap, volume swipe, hold-for-2×, dragged subtitle files, a `?` shortcuts overlay, mini-player edge snapping and keyboard focus, copyable playback error details, a dev diagnostics overlay, and remembered volume/rate/HLS/subtitle preferences per series/file.
 - **Streaming**: ffprobe metadata and chapters are cached, next queued local episodes and HLS playlists are prefetched, and live stream selections include a lookahead for the next queued torrent file while librqbit prioritizes pieces around the current stream position.
-- **Search** page: focused search across installed plugin and local library catalog items with media-type filters and item/release details.
+- **Search** page: the same shared search experience as Home, with query/type/filter state, URL-synced queries, Load more pagination, recent searches and recent filter chips, plugin status latencies, and item/release details. Both surfaces share one component and code path.
 - **Add torrent** dialog: opened from Home, History, or the command palette on any page; previews magnet/`.torrent` links and routes plain titles to Search.
 - **Item detail**: artwork, description, creators, visual episodes/tracks, and releases with file hints.
 - **Book reader**: custom shell with compact title bar, contents/notes/bookmarks and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB/PDF modes, multi-book tabs, bookmarks, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.
 - **Release playback**: torrent releases start the intended file directly in
-  the player; Add torrent keeps the preview file picker.
+  the player and expose a direct Download action alongside Watch; Add torrent keeps the preview file picker.
 - **Settings → Plugins**: local plugin list, capabilities, permission labels,
   repository install, enable/disable, removal, and per-plugin settings forms.
 

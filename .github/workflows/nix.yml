@@ -1,0 +1,28 @@
+name: Nix
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Nix packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Configure binary cache
+        if: ${{ vars.CACHIX_CACHE != '' }}
+        uses: cachix/cachix-action@v15
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build twatchd
+        run: nix build .#twatchd --print-build-logs
+      - name: Build Electron package
+        run: nix build .#twatch-electron --print-build-logs

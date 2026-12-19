@@ -10,7 +10,7 @@ import {
   Search,
   Settings,
 } from 'lucide-react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 import { springs } from '@/lib/motion'
@@ -97,7 +97,7 @@ export function NavRail() {
                 )}
               >
                 {active && (
-                  <motion.span
+                  <m.span
                     layoutId="nav-active"
                     className="absolute inset-0 rounded-[16px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)]"
                     transition={springs.layout}
@@ -166,7 +166,7 @@ export function MobileNav() {
             )}
           >
             {active && (
-              <motion.span
+              <m.span
                 layoutId="mobile-nav-active"
                 className="absolute inset-0 rounded-[12px] bg-[var(--surface-2)]"
                 transition={springs.layout}

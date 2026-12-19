@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
@@ -14,7 +14,7 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
   return (
-    <motion.div
+    <m.div
       variants={fade}
       initial="initial"
       animate="animate"
@@ -33,6 +33,6 @@ export function EmptyState({ icon, title, description, action, className }: Empt
         <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--muted)]">{description}</p>
       )}
       {action && <div className="mt-6">{action}</div>}
-    </motion.div>
+    </m.div>
   )
 }

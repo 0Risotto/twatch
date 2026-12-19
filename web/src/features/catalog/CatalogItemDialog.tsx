@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ChevronRight, FileVideo, Loader2, Tv } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, FileVideo, Loader2, Tv } from 'lucide-react'
 
 import type {
   CatalogEpisode,
@@ -245,12 +245,16 @@ function ReleaseCard({
   release,
   itemType,
   busy,
+  downloading,
   onAction,
+  onDownload,
 }: {
   release: CatalogRelease
   itemType: CatalogItem['type']
   busy: boolean
+  downloading: boolean
   onAction: (release: CatalogRelease) => void
+  onDownload: (release: CatalogRelease) => void
 }) {
   const showFilename = Boolean(release.filename) && release.filename !== release.title
   return (
@@ -295,9 +299,27 @@ function ReleaseCard({
           {itemType === 'book' ? (release.quality === 'PDF' ? 'Read PDF' : 'Get book') : 'Open'}
         </Button>
       ) : release.magnet || release.url ? (
-        <Button size="sm" variant="primary" loading={busy} onClick={() => onAction(release)}>
-          Watch
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            loading={busy && !downloading}
+            disabled={downloading}
+            onClick={() => onAction(release)}
+          >
+            Watch
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={downloading}
+            disabled={busy && !downloading}
+            onClick={() => onDownload(release)}
+          >
+            <Download className="size-3.5" />
+            Download
+          </Button>
+        </div>
       ) : null}
     </div>
   )
@@ -318,6 +340,7 @@ export function CatalogItemDialog({
   const [episodeId, setEpisodeId] = useState<string | null>(null)
   const [season, setSeason] = useState<number | null>(null)
   const [startingRelease, setStartingRelease] = useState<string | null>(null)
+  const [downloadingRelease, setDownloadingRelease] = useState<string | null>(null)
   const [importingRelease, setImportingRelease] = useState<string | null>(null)
   const [releaseSort, setReleaseSort] = useState<ReleaseSort>('default')
 
@@ -325,7 +348,7 @@ export function CatalogItemDialog({
     queryKey: ['catalog-item', item?.pluginId, item?.type, item?.id],
     queryFn: () => api.catalogItem(item!.pluginId, item!.type, item!.id),
     enabled: item !== null,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   })
 
   const activeItem = detail.data ?? item
@@ -366,7 +389,7 @@ export function CatalogItemDialog({
     queryFn: () =>
       api.catalogReleases(item!.pluginId, item!.type, item!.id, episodeId ?? undefined),
     enabled: releasesEnabled,
-    staleTime: 30_000,
+    staleTime: 2 * 60_000,
   })
   const rawReleases = useMemo(() => releases.data?.releases ?? [], [releases.data])
   const sortedReleases = useMemo(
@@ -454,6 +477,43 @@ export function CatalogItemDialog({
     }
   }
 
+  const downloadRelease = async (release: CatalogRelease) => {
+    const targetUrl = release.magnet ?? release.url
+    if (!targetUrl) {
+      addToast('info', 'This release does not expose a downloadable link yet.')
+      return
+    }
+    setDownloadingRelease(release.id)
+    try {
+      const session = await api.preview(targetUrl)
+      setSession(session)
+      const file = pickReleaseFile(session.files, release)
+      if (!file) throw new Error('No downloadable file found in this torrent')
+      if (activeItem) {
+        await api
+          .recordCatalogOrigin({
+            url: targetUrl,
+            filename: file.name,
+            item: activeItem,
+            episodeId: episodeId ?? null,
+          })
+          .catch(() => undefined)
+      }
+      const entry = await api.downloadFiles([file.index])
+      const downloads = useAppStore.getState().downloads
+      if (!downloads.some(item => item.id === entry.id)) {
+        useAppStore.getState().setDownloads([entry, ...downloads])
+      }
+      onClose()
+      addToast('success', `Started ${entry.label}`)
+      navigate('/downloads')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not start download')
+    } finally {
+      setDownloadingRelease(null)
+    }
+  }
+
   const releaseHeader = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
@@ -506,8 +566,14 @@ export function CatalogItemDialog({
             key={release.id}
             release={release}
             itemType={activeItem?.type ?? 'movie'}
-            busy={importingRelease === release.id || startingRelease === release.id}
+            busy={
+              importingRelease === release.id ||
+              startingRelease === release.id ||
+              downloadingRelease === release.id
+            }
+            downloading={downloadingRelease === release.id}
             onAction={startRelease}
+            onDownload={downloadRelease}
           />
         ))}
       </div>

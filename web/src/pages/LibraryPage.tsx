@@ -19,7 +19,7 @@ import {
   Tv,
   X,
 } from 'lucide-react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 
 import type { LibraryEntry } from '@/types/api'
 
@@ -64,7 +64,7 @@ function LibraryRow({
   onDelete: () => void
 }) {
   return (
-    <motion.article
+    <m.article
       layout
       transition={springs.smooth}
       className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
@@ -150,7 +150,7 @@ function LibraryRow({
           </IconButton>
         </div>
       </div>
-    </motion.article>
+    </m.article>
   )
 }
 

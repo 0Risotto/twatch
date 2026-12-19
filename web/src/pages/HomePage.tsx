@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, Play, Plus, Search, Settings2 } from 'lucide-react'
@@ -14,28 +14,25 @@ import type {
 
 import { api } from '@/lib/api'
 import { formatTime } from '@/lib/format'
-import { useDebounced } from '@/lib/useDebounced'
 
 import { useAppStore } from '@/store/app'
 import { useUiStore } from '@/store/ui'
 
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { SearchInput } from '@/components/ui/SearchInput'
-import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
 
-import { CatalogItemDialog } from '@/features/catalog/CatalogItemDialog'
-import {
-  CatalogPoster,
-  CatalogResultGrid,
-  pluginName,
-  TYPE_FILTERS,
-  typeLabel,
-} from '@/features/catalog/catalogUi'
+import { CatalogSearchExperience } from '@/features/catalog/CatalogSearchExperience'
+import { CatalogPoster, pluginName, typeLabel } from '@/features/catalog/catalogUi'
+
+const CatalogItemDialog = lazy(() =>
+  import('@/features/catalog/CatalogItemDialog').then(module => ({
+    default: module.CatalogItemDialog,
+  })),
+)
 
 function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: CatalogItem) => void }) {
   return (
@@ -135,7 +132,7 @@ function CatalogShelf({
   const shelf = useQuery({
     queryKey: ['catalog-row', row.pluginId, row.id],
     queryFn: () => api.catalogRow(row.pluginId, row.id, 0),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   })
   if (shelf.isLoading) {
     return (
@@ -167,36 +164,20 @@ function CatalogShelf({
 
 export function HomePage() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const config = useAppStore(state => state.config)
   const setSession = useAppStore(state => state.setSession)
   const addToast = useAppStore(state => state.addToast)
   const setAddTorrentOpen = useUiStore(state => state.setAddTorrentOpen)
   const [resuming, setResuming] = useState<string | null>(null)
-
-  const queryParam = searchParams.get('q')
-  const [query, setQuery] = useState(queryParam ?? '')
-  const [type, setType] = useState<MediaType | 'all'>('all')
   const [selected, setSelected] = useState<CatalogItem | null>(null)
-  const debounced = useDebounced(query.trim(), 280)
-
-  useEffect(() => {
-    if (queryParam !== null && queryParam !== query) {
-      setQuery(queryParam)
-    }
-    // Only react to URL changes, not to local typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryParam])
-  const types = type === 'all' ? [] : [type]
-  const canSearch = debounced.length >= 2
 
   const hasPlugins = (plugins.data?.length ?? 0) > 0
   const rows = useQuery({
     queryKey: ['catalog-rows'],
     queryFn: api.catalogRows,
-    enabled: hasPlugins && !canSearch,
-    staleTime: 60_000,
+    enabled: hasPlugins,
+    staleTime: 5 * 60_000,
   })
   const continueWatching = useQuery({
     queryKey: ['continue-watching'],
@@ -204,25 +185,6 @@ export function HomePage() {
     staleTime: 0,
   })
   const continueEntries = continueWatching.data ?? []
-
-  const search = useQuery({
-    queryKey: ['catalog-search', debounced, type],
-    queryFn: () => api.catalogSearch(debounced, types, 0),
-    enabled: canSearch,
-    placeholderData: previous => previous,
-    staleTime: 30_000,
-  })
-
-  const items = search.data?.items ?? []
-  const pluginFailures = search.data?.failures ?? []
-  const idleRows = useMemo(
-    () => (type === 'all' ? rows.data : rows.data?.filter(row => row.type === type)),
-    [rows.data, type],
-  )
-
-  const openItem = (item: CatalogItem) => {
-    setSelected(item)
-  }
 
   const resume = async (entry: ContinueWatchingItem) => {
     setResuming(entry.id)
@@ -253,6 +215,40 @@ export function HomePage() {
     }
   }
 
+  const renderIdle = (type: MediaType | 'all') => {
+    const idleRows = type === 'all' ? rows.data : rows.data?.filter(row => row.type === type)
+    return (
+      <div className="space-y-8">
+        {continueEntries.length > 0 && (
+          <ContinueWatchingShelf entries={continueEntries} busy={resuming} onResume={resume} />
+        )}
+
+        {idleRows?.length ? (
+          <div className="space-y-10">
+            {idleRows.map(row => (
+              <CatalogShelf
+                key={`${row.pluginId}:${row.id}`}
+                row={row}
+                plugins={plugins.data}
+                onOpen={setSelected}
+              />
+            ))}
+          </div>
+        ) : continueEntries.length === 0 && !continueWatching.isLoading && !rows.isLoading ? (
+          <EmptyState
+            icon={<Search className="size-6" />}
+            title={type === 'all' ? 'Search' : 'No results for this type'}
+            description={
+              type === 'all'
+                ? 'Enter at least two characters.'
+                : `No installed plugin exposes a ${typeLabel(type).toLowerCase()} shelf.`
+            }
+          />
+        ) : null}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -276,26 +272,6 @@ export function HomePage() {
         }
       />
 
-      <div className="panel p-4 sm:p-5">
-        <SearchInput
-          size="lg"
-          value={query}
-          onChange={setQuery}
-          placeholder="Search movies, shows, anime, books, music…"
-          ariaLabel="Search catalog"
-          loading={search.isFetching}
-          autoFocus
-        />
-        <div className="mt-4 overflow-x-auto pb-1">
-          <SegmentedControl
-            ariaLabel="Media type"
-            options={TYPE_FILTERS}
-            value={type}
-            onChange={value => setType(value as MediaType | 'all')}
-          />
-        </div>
-      </div>
-
       {!hasPlugins && !plugins.isLoading && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-3.5">
           <p className="text-[13px] text-[var(--muted)]">
@@ -310,70 +286,17 @@ export function HomePage() {
         </div>
       )}
 
-      {!canSearch && continueEntries.length > 0 && (
-        <ContinueWatchingShelf entries={continueEntries} busy={resuming} onResume={resume} />
-      )}
+      <CatalogSearchExperience autoFocus idleContent={renderIdle} />
 
-      {!canSearch &&
-        (idleRows?.length ? (
-          <div className="space-y-10">
-            {idleRows.map(row => (
-              <CatalogShelf
-                key={`${row.pluginId}:${row.id}`}
-                row={row}
-                plugins={plugins.data}
-                onOpen={openItem}
-              />
-            ))}
-          </div>
-        ) : continueEntries.length === 0 && !continueWatching.isLoading && !rows.isLoading ? (
-          <EmptyState
-            icon={<Search className="size-6" />}
-            title={type === 'all' ? 'Search' : 'No results for this type'}
-            description={
-              type === 'all'
-                ? 'Enter at least two characters.'
-                : `No installed plugin exposes a ${typeLabel(type).toLowerCase()} shelf.`
-            }
+      {selected !== null && (
+        <Suspense fallback={null}>
+          <CatalogItemDialog
+            item={selected}
+            plugins={plugins.data}
+            onClose={() => setSelected(null)}
           />
-        ) : null)}
-
-      {canSearch && search.isLoading && <SkeletonRows count={6} />}
-
-      {canSearch && search.isError && (
-        <EmptyState
-          icon={<Search className="size-6" />}
-          title="Search failed"
-          description={
-            search.error instanceof Error ? search.error.message : 'The catalog did not respond.'
-          }
-          action={
-            <Button variant="secondary" onClick={() => void search.refetch()}>
-              Try again
-            </Button>
-          }
-        />
+        </Suspense>
       )}
-
-      {canSearch && !search.isLoading && !search.isError && items.length === 0 && (
-        <EmptyState
-          title="No results"
-          description="Try a different search or install another plugin."
-        />
-      )}
-
-      {pluginFailures.length > 0 && (
-        <p className="rounded-[10px] border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] text-[var(--warning)]">
-          {pluginFailures.length} plugin{pluginFailures.length === 1 ? '' : 's'} did not respond;
-          showing the remaining results.
-        </p>
-      )}
-
-      {items.length > 0 && (
-        <CatalogResultGrid items={items} plugins={plugins.data} onOpen={openItem} />
-      )}
-
-      <CatalogItemDialog item={selected} plugins={plugins.data} onClose={() => setSelected(null)} />
     </div>
   )
 }

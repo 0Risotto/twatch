@@ -1,4 +1,5 @@
 import { Loader2, Search } from 'lucide-react'
+import type { KeyboardEventHandler } from 'react'
 
 import { cn } from '@/lib/cn'
 
@@ -11,6 +12,7 @@ interface SearchInputProps {
   autoFocus?: boolean
   size?: 'md' | 'lg'
   className?: string
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>
 }
 
 export function SearchInput({
@@ -22,6 +24,7 @@ export function SearchInput({
   autoFocus = false,
   size = 'md',
   className,
+  onKeyDown,
 }: SearchInputProps) {
   const large = size === 'lg'
   return (
@@ -46,6 +49,7 @@ export function SearchInput({
         placeholder={placeholder}
         aria-label={ariaLabel}
         autoFocus={autoFocus}
+        onKeyDown={onKeyDown}
         className={cn(
           'w-full border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]',
           large

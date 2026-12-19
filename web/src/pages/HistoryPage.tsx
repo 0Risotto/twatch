@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 
 import type { HistoryEntry, PlaybackProgress } from '@/types/api'
 
@@ -109,7 +109,7 @@ function HistoryRow({
   )
 
   return (
-    <motion.article
+    <m.article
       layout
       transition={springs.smooth}
       className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
@@ -213,7 +213,7 @@ function HistoryRow({
           </IconButton>
         </div>
       </div>
-    </motion.article>
+    </m.article>
   )
 }
 

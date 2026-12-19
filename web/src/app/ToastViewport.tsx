@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 
 import type { ToastItem, ToastLevel } from '@/types/api'
 
@@ -36,7 +36,7 @@ function Toast({ toast }: { toast: ToastItem }) {
   }, [dismissToast, toast.id, toast.level])
 
   return (
-    <motion.div
+    <m.div
       layout
       initial={{ opacity: 0, y: 14, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -59,7 +59,7 @@ function Toast({ toast }: { toast: ToastItem }) {
       >
         <X className="size-3.5" />
       </button>
-    </motion.div>
+    </m.div>
   )
 }
 

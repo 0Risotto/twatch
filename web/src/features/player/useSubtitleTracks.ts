@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import JASSUB from 'jassub'
+import type JASSUBType from 'jassub'
 import defaultFontUrl from 'jassub/dist/default.woff2?url'
 import workerUrl from 'jassub/dist/jassub-worker.js?url'
 import legacyWasmUrl from 'jassub/dist/jassub-worker.wasm.js?url'
@@ -201,7 +201,7 @@ export function useSubtitleTracks(
   const baseTimes = useRef(new WeakMap<TextTrackCue, { start: number; end: number }>())
   const tracksRef = useRef(tracks)
   tracksRef.current = tracks
-  const jassubRef = useRef<JASSUB | null>(null)
+  const jassubRef = useRef<JASSUBType | null>(null)
 
   const selectedTrack = tracks.find(track => track.name === selected) ?? null
   const selectedIndex = selectedTrack?.index ?? null
@@ -342,7 +342,7 @@ export function useSubtitleTracks(
     return () => window.clearTimeout(timer)
   }, [syncNativeModes, streamPath, torrentId, trackKey])
 
-  const applyAssStyleRef = useRef<(instance: JASSUB | null) => void>(() => undefined)
+  const applyAssStyleRef = useRef<(instance: JASSUBType | null) => void>(() => undefined)
   applyAssStyleRef.current = instance => {
     if (!instance) return
     const fontSize = size === 'sm' ? 44 : size === 'lg' ? 72 : 58
@@ -381,8 +381,9 @@ export function useSubtitleTracks(
       embeddedRawUrl ?? (torrentId !== null ? rawSubtitleUrl(torrentId, selectedIndex) : null)
     if (!selectedExternalContent && !subUrl) return
 
-    let instance: JASSUB | null = null
+    let instance: JASSUBType | null = null
     let disposed = false
+    let cleanup: (() => void) | null = null
     const fail = () => {
       if (disposed) return
       setAssFailed(true)
@@ -394,70 +395,81 @@ export function useSubtitleTracks(
       if (jassubRef.current === instance) jassubRef.current = null
     }
 
-    try {
-      instance = new JASSUB({
-        video,
-        canvas,
-        ...(selectedExternalContent
-          ? { subContent: selectedExternalContent }
-          : { subUrl: subUrl! }),
-        workerUrl: assetUrl(workerUrl),
-        wasmUrl: assetUrl(wasmUrl),
-        legacyWasmUrl: assetUrl(legacyWasmUrl),
-        modernWasmUrl: assetUrl(modernWasmUrl),
-        timeOffset: 0,
-        availableFonts: {
-          'liberation sans': assetUrl(defaultFontUrl),
-          arial: assetUrl(defaultFontUrl),
-          roboto: assetUrl(defaultFontUrl),
-        },
-        fallbackFont: 'liberation sans',
-      })
-      jassubRef.current = instance
-      instance.addEventListener('error', fail)
-    } catch {
-      fail()
-      return
-    }
-
-    const resize = () => {
+    const setup = async () => {
+      const { default: JASSUBRuntime } = await import('jassub')
+      if (disposed) return
       try {
-        instance?.resize()
+        instance = new JASSUBRuntime({
+          video,
+          canvas,
+          ...(selectedExternalContent
+            ? { subContent: selectedExternalContent }
+            : { subUrl: subUrl! }),
+          workerUrl: assetUrl(workerUrl),
+          wasmUrl: assetUrl(wasmUrl),
+          legacyWasmUrl: assetUrl(legacyWasmUrl),
+          modernWasmUrl: assetUrl(modernWasmUrl),
+          timeOffset: 0,
+          availableFonts: {
+            'liberation sans': assetUrl(defaultFontUrl),
+            arial: assetUrl(defaultFontUrl),
+            roboto: assetUrl(defaultFontUrl),
+          },
+          fallbackFont: 'liberation sans',
+        })
+        jassubRef.current = instance
+        instance.addEventListener('error', fail)
       } catch {
-        // The canvas may not have a video frame yet.
+        fail()
+        return
+      }
+
+      const active = instance
+      const resize = () => {
+        try {
+          active?.resize()
+        } catch {
+          // The canvas may not have a video frame yet.
+        }
+      }
+      resize()
+      const retryTimers = [window.setTimeout(resize, 250), window.setTimeout(resize, 1_000)]
+      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
+      observer?.observe(canvas)
+      video.addEventListener('loadedmetadata', resize)
+      video.addEventListener('loadeddata', resize)
+      video.addEventListener('canplay', resize)
+      video.addEventListener('playing', resize)
+      const onReady = () => {
+        resize()
+        applyAssStyleRef.current(active)
+      }
+      active.addEventListener('ready', onReady)
+      applyAssStyleRef.current(active)
+
+      cleanup = () => {
+        disposed = true
+        observer?.disconnect()
+        for (const timer of retryTimers) window.clearTimeout(timer)
+        video.removeEventListener('loadedmetadata', resize)
+        video.removeEventListener('loadeddata', resize)
+        video.removeEventListener('canplay', resize)
+        video.removeEventListener('playing', resize)
+        active?.removeEventListener('ready', onReady)
+        active?.removeEventListener('error', fail)
+        try {
+          active?.destroy()
+        } catch {
+          // Ignore teardown failures.
+        }
+        if (jassubRef.current === active) jassubRef.current = null
       }
     }
-    resize()
-    const retryTimers = [window.setTimeout(resize, 250), window.setTimeout(resize, 1_000)]
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
-    observer?.observe(canvas)
-    video.addEventListener('loadedmetadata', resize)
-    video.addEventListener('loadeddata', resize)
-    video.addEventListener('canplay', resize)
-    video.addEventListener('playing', resize)
-    const onReady = () => {
-      resize()
-      applyAssStyleRef.current(instance)
-    }
-    instance.addEventListener('ready', onReady)
-    applyAssStyleRef.current(instance)
 
+    void setup().catch(fail)
     return () => {
       disposed = true
-      observer?.disconnect()
-      for (const timer of retryTimers) window.clearTimeout(timer)
-      video.removeEventListener('loadedmetadata', resize)
-      video.removeEventListener('loadeddata', resize)
-      video.removeEventListener('canplay', resize)
-      video.removeEventListener('playing', resize)
-      instance?.removeEventListener('ready', onReady)
-      instance?.removeEventListener('error', fail)
-      try {
-        instance?.destroy()
-      } catch {
-        // Ignore teardown failures.
-      }
-      if (jassubRef.current === instance) jassubRef.current = null
+      cleanup?.()
     }
   }, [
     subtitleCanvasRef,
@@ -476,7 +488,7 @@ export function useSubtitleTracks(
     const instance = jassubRef.current
     const video = mediaRef.current
     if (!instance || !video) return
-    ;(instance as JASSUB & { timeOffset: number }).timeOffset = delay
+    ;(instance as JASSUBType & { timeOffset: number }).timeOffset = delay
     try {
       instance.setCurrentTime(video.paused, video.currentTime + delay, video.playbackRate)
     } catch {

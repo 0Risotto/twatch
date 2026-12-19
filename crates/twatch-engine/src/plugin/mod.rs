@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures_util::stream::{self, StreamExt};
@@ -16,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use twatch_core::domain::catalog::{
     CATALOG_PAGE_LIMIT, CatalogEpisodeContext, CatalogFailure, CatalogItem, CatalogItemPage,
-    CatalogItemRequest, CatalogItemResponse, CatalogRelease, CatalogReleasePage,
-    CatalogReleaseRequest, CatalogRow, CatalogRowRequest, CatalogSearchRequest,
+    CatalogItemRequest, CatalogItemResponse, CatalogPluginStatus, CatalogRelease,
+    CatalogReleasePage, CatalogReleaseRequest, CatalogRow, CatalogRowRequest, CatalogSearchRequest,
     CatalogSearchResponse, Cover, CoverQuery, MediaType, ReleaseSource,
 };
 use twatch_core::domain::playback::{
@@ -32,6 +33,9 @@ use runtime::{HostContext, PluginMethod, SessionWorker, UiSlots, request_json};
 
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const PLUGIN_CONCURRENCY: usize = 4;
+const PLUGIN_SEARCH_TIMEOUT: Duration = Duration::from_secs(8);
+const METADATA_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
+const RELEASES_CACHE_TTL: Duration = Duration::from_secs(2 * 60);
 const STATE_FILE: &str = "plugins-state.json";
 
 /// A loaded plugin.  Runtime execution is stateless: every call gets a fresh
@@ -51,6 +55,9 @@ pub struct PluginRegistry {
     plugins: RwLock<Vec<LoadedPlugin>>,
     workers: Mutex<HashMap<String, Arc<SessionWorker>>>,
     ui_slots: UiSlots,
+    meta_cache: Mutex<HashMap<String, (Instant, Option<CatalogItem>)>>,
+    releases_cache: Mutex<HashMap<String, (Instant, CatalogReleasePage)>>,
+    row_cache: Mutex<HashMap<String, (Instant, CatalogItemPage)>>,
 }
 
 impl PluginRegistry {
@@ -64,6 +71,9 @@ impl PluginRegistry {
             plugins: RwLock::new(Vec::new()),
             workers: Mutex::new(HashMap::new()),
             ui_slots: Arc::new(RwLock::new(BTreeMap::new())),
+            meta_cache: Mutex::new(HashMap::new()),
+            releases_cache: Mutex::new(HashMap::new()),
+            row_cache: Mutex::new(HashMap::new()),
         };
         registry.reload();
         registry
@@ -71,6 +81,9 @@ impl PluginRegistry {
 
     fn invalidate_workers(&self) {
         self.workers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.meta_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.releases_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.row_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     fn clear_plugin_ui(&self, plugin_id: &str) {
@@ -230,25 +243,42 @@ impl PluginRegistry {
         let Ok(request_json) = request_json(&request) else {
             return CatalogSearchResponse::default();
         };
-        let results: Vec<(String, Result<CatalogItemPage>)> =
-            stream::iter(plugins.into_iter().map(|plugin| {
-                let request_json = request_json.clone();
-                let host = self.host_context(&plugin);
-                async move {
-                    let plugin_id = plugin.manifest.id.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        let value = runtime::call(&host, PluginMethod::Search, &request_json)?;
-                        runtime::parse_page(&value)
-                    })
+        let results: Vec<PluginSearchOutcome> = stream::iter(plugins.into_iter().map(|plugin| {
+            let request_json = request_json.clone();
+            let host = self.host_context(&plugin);
+            async move {
+                let plugin_id = plugin.manifest.id.clone();
+                let started = Instant::now();
+                let task = tokio::task::spawn_blocking(move || {
+                    let value = runtime::call(&host, PluginMethod::Search, &request_json)?;
+                    runtime::parse_page(&value)
+                });
+                let (result, timed_out) = match tokio::time::timeout(PLUGIN_SEARCH_TIMEOUT, task)
                     .await
-                    .context("plugin task cancelled")
-                    .and_then(std::convert::identity);
-                    (plugin_id, result)
+                {
+                    Err(_) => (
+                        Err(anyhow::anyhow!(
+                            "plugin search timed out after {}s",
+                            PLUGIN_SEARCH_TIMEOUT.as_secs()
+                        )),
+                        true,
+                    ),
+                    Ok(joined) => (
+                        joined.context("plugin task cancelled").and_then(std::convert::identity),
+                        false,
+                    ),
+                };
+                PluginSearchOutcome {
+                    plugin_id,
+                    result,
+                    duration_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+                    timed_out,
                 }
-            }))
-            .buffer_unordered(PLUGIN_CONCURRENCY)
-            .collect()
-            .await;
+            }
+        }))
+        .buffer_unordered(PLUGIN_CONCURRENCY)
+        .collect()
+        .await;
 
         aggregate_pages(results, &types)
     }
@@ -261,6 +291,16 @@ impl PluginRegistry {
         page: u32,
         query: Option<String>,
     ) -> Result<CatalogItemPage> {
+        let cache_key =
+            format!("{plugin_id}|{catalog_id}|{page}|{}", query.as_deref().unwrap_or_default());
+        {
+            let cache = self.row_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_at, cached)) = cache.get(&cache_key)
+                && cached_at.elapsed() < METADATA_CACHE_TTL
+            {
+                return Ok(cached.clone());
+            }
+        }
         let plugin = self.find(plugin_id)?;
         let catalog =
             plugin.manifest.catalogs.iter().find(|catalog| catalog.id == catalog_id).with_context(
@@ -284,6 +324,9 @@ impl PluginRegistry {
         for item in &mut page.items {
             item.plugin_id = plugin_id.clone();
         }
+        let mut cache = self.row_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < METADATA_CACHE_TTL);
+        cache.insert(cache_key, (Instant::now(), page.clone()));
         Ok(page)
     }
 
@@ -294,6 +337,15 @@ impl PluginRegistry {
         id: &str,
         media_type: MediaType,
     ) -> Result<Option<CatalogItem>> {
+        let cache_key = format!("{plugin_id}|{}|{id}", media_type.as_str());
+        {
+            let cache = self.meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_at, cached)) = cache.get(&cache_key)
+                && cached_at.elapsed() < METADATA_CACHE_TTL
+            {
+                return Ok(cached.clone());
+            }
+        }
         let plugin = self.find(plugin_id)?;
         let request = CatalogItemRequest { id: id.to_owned(), media_type };
         let request_json = request_json(&request)?;
@@ -304,10 +356,14 @@ impl PluginRegistry {
         })
         .await
         .context("plugin task cancelled")??;
-        Ok(response.item.map(|mut item| {
+        let item = response.item.map(|mut item| {
             item.plugin_id = plugin_id.to_owned();
             item
-        }))
+        });
+        let mut cache = self.meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < METADATA_CACHE_TTL);
+        cache.insert(cache_key, (Instant::now(), item.clone()));
+        Ok(item)
     }
 
     /// Fetch releases directly from one plugin (legacy/single-provider path).
@@ -439,6 +495,15 @@ impl PluginRegistry {
         request: &str,
     ) -> Result<CatalogReleasePage> {
         let plugin_id = plugin.manifest.id.clone();
+        let cache_key = format!("{plugin_id}|{request}");
+        {
+            let cache = self.releases_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_at, cached)) = cache.get(&cache_key)
+                && cached_at.elapsed() < RELEASES_CACHE_TTL
+            {
+                return Ok(cached.clone());
+            }
+        }
         let host = self.host_context(plugin);
         let request = request.to_owned();
         let page: CatalogReleasePage = tokio::task::spawn_blocking(move || {
@@ -453,7 +518,11 @@ impl PluginRegistry {
             release.plugin_id = plugin_id.clone();
             releases.push(release);
         }
-        Ok(CatalogReleasePage { releases })
+        let result = CatalogReleasePage { releases };
+        let mut cache = self.releases_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < RELEASES_CACHE_TTL);
+        cache.insert(cache_key, (Instant::now(), result.clone()));
+        Ok(result)
     }
 
     /// Resolve artwork through the first enabled plugin that returns a usable
@@ -825,15 +894,25 @@ fn validate_release(manifest: &PluginManifest, release: &CatalogRelease) -> Resu
     Ok(())
 }
 
+struct PluginSearchOutcome {
+    plugin_id: String,
+    result: Result<CatalogItemPage>,
+    duration_ms: u32,
+    timed_out: bool,
+}
+
 fn aggregate_pages(
-    results: Vec<(String, Result<CatalogItemPage>)>,
+    results: Vec<PluginSearchOutcome>,
     types: &[MediaType],
 ) -> CatalogSearchResponse {
     let mut response = CatalogSearchResponse::default();
     let mut seen = BTreeSet::new();
-    for (plugin_id, result) in results {
+    for outcome in results {
+        let PluginSearchOutcome { plugin_id, result, duration_ms, timed_out } = outcome;
         match result {
             Ok(page) => {
+                let next_page = page.next_page;
+                let mut item_count = 0;
                 for mut item in page.items {
                     if !types.is_empty() && !types.contains(&item.media_type) {
                         continue;
@@ -842,12 +921,36 @@ fn aggregate_pages(
                     if seen.insert(key) {
                         item.plugin_id = plugin_id.clone();
                         response.items.push(item);
+                        item_count += 1;
                     }
                 }
+                if let Some(next) = next_page {
+                    response.next_page =
+                        Some(response.next_page.map_or(next, |current| current.min(next)));
+                }
+                response.plugin_statuses.push(CatalogPluginStatus {
+                    plugin_id,
+                    ok: true,
+                    duration_ms,
+                    item_count,
+                    timed_out: false,
+                    message: None,
+                });
             }
             Err(error) => {
                 tracing::warn!(plugin = %plugin_id, "plugin search failed: {error:#}");
-                response.failures.push(CatalogFailure { plugin_id, message: error.to_string() });
+                response.failures.push(CatalogFailure {
+                    plugin_id: plugin_id.clone(),
+                    message: error.to_string(),
+                });
+                response.plugin_statuses.push(CatalogPluginStatus {
+                    plugin_id,
+                    ok: false,
+                    duration_ms,
+                    item_count: 0,
+                    timed_out,
+                    message: Some(error.to_string()),
+                });
             }
         }
     }
@@ -1034,16 +1137,35 @@ mod tests {
             }
         }
 
-        let results = vec![(
-            "plugin".to_string(),
-            Ok(CatalogItemPage {
-                items: vec![item("anime", MediaType::Anime), item("book", MediaType::Book)],
-                next_page: None,
-            }),
-        )];
+        let results = vec![
+            PluginSearchOutcome {
+                plugin_id: "plugin".to_string(),
+                result: Ok(CatalogItemPage {
+                    items: vec![item("anime", MediaType::Anime), item("book", MediaType::Book)],
+                    next_page: Some(3),
+                }),
+                duration_ms: 5,
+                timed_out: false,
+            },
+            PluginSearchOutcome {
+                plugin_id: "slow".to_string(),
+                result: Err(anyhow::anyhow!("timed out")),
+                duration_ms: 8000,
+                timed_out: true,
+            },
+        ];
         let response = aggregate_pages(results, &[MediaType::Book]);
         assert_eq!(response.items.len(), 1);
         assert_eq!(response.items[0].media_type, MediaType::Book);
         assert_eq!(response.items[0].plugin_id, "plugin");
+        assert_eq!(response.next_page, Some(3));
+        assert_eq!(response.plugin_statuses.len(), 2);
+        let slow = response
+            .plugin_statuses
+            .iter()
+            .find(|status| status.plugin_id == "slow")
+            .expect("slow plugin status");
+        assert!(!slow.ok);
+        assert!(slow.timed_out);
     }
 }

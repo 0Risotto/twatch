@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import Hls from 'hls.js'
+import type Hls from 'hls.js'
 import type { RefObject } from 'react'
 
 import { readHlsPreferences, writeHlsPreferences } from './playerPreferences'
@@ -118,123 +118,145 @@ export function useHlsPlayback(
     const media = mediaRef.current
     if (!media) return
 
-    if (!Hls.isSupported()) {
-      if (media.canPlayType('application/vnd.apple.mpegurl')) {
-        audioCallbackRef.current?.(null)
-        media.src = source
-        return () => {
-          media.removeAttribute('src')
-          media.load()
-        }
-      }
+    let cancelled = false
+    let cleanup: (() => void) | null = null
+    const fail = (details: string) => {
+      setHlsErrorDetails(details)
       setHlsError(true)
-      return
     }
 
-    const hls = new Hls({
-      enableWorker: true,
-      lowLatencyMode: false,
-      backBufferLength: 30,
-      maxBufferLength: 30,
-      maxBufferSize: 45 * 1024 * 1024,
-      maxMaxBufferLength: 120,
-      capLevelToPlayerSize: true,
-    })
-    hlsRef.current = hls
-    hls.loadSource(source)
-    hls.attachMedia(media)
-    let lastMediaRecovery = 0
-    const onError = (
-      _event: string,
-      data: {
-        fatal?: boolean
-        type?: string
-        details?: string
-        reason?: string
-        url?: string
-        response?: { code?: number }
-      },
-    ) => {
-      if (!data.fatal) return
-      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        const now = Date.now()
-        if (now - lastMediaRecovery > 5_000) {
-          lastMediaRecovery = now
-          hls.recoverMediaError()
+    const setup = async () => {
+      const { default: HlsRuntime } = await import('hls.js')
+      if (cancelled) return
+
+      if (!HlsRuntime.isSupported()) {
+        if (media.canPlayType('application/vnd.apple.mpegurl')) {
+          audioCallbackRef.current?.(null)
+          media.src = source
+          cleanup = () => {
+            media.removeAttribute('src')
+            media.load()
+          }
           return
         }
+        fail('HLS playback failed')
+        return
       }
-      const details = [
-        data.type,
-        data.details,
-        data.reason,
-        data.response?.code ? `HTTP ${data.response.code}` : null,
-        data.url,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      setHlsErrorDetails(details || 'HLS playback failed')
-      setHlsError(true)
-    }
-    let appliedAudioPreference = false
-    let appliedQualityPreference = false
-    const applyPreferences = () => {
-      const saved = readHlsPreferences(preferenceKeyRef.current)
-      if (!saved) return
-      if (
-        !appliedAudioPreference &&
-        (saved.audioName !== undefined || saved.audioLang !== undefined)
-      ) {
-        const tracks = hls.audioTracks ?? []
-        const match =
-          tracks.find(track => saved.audioName && track.name === saved.audioName) ??
-          tracks.find(track => saved.audioLang && track.lang === saved.audioLang)
-        if (match) {
-          appliedAudioPreference = true
-          hls.audioTrack = match.id
-        } else if (tracks.length > 0) {
-          appliedAudioPreference = true
+
+      const hls = new HlsRuntime({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 30,
+        maxBufferLength: 30,
+        maxBufferSize: 45 * 1024 * 1024,
+        maxMaxBufferLength: 120,
+        capLevelToPlayerSize: true,
+      })
+      hlsRef.current = hls
+      hls.loadSource(source)
+      hls.attachMedia(media)
+      let lastMediaRecovery = 0
+      const onError = (
+        _event: string,
+        data: {
+          fatal?: boolean
+          type?: string
+          details?: string
+          reason?: string
+          url?: string
+          response?: { code?: number }
+        },
+      ) => {
+        if (!data.fatal) return
+        if (data.type === HlsRuntime.ErrorTypes.MEDIA_ERROR) {
+          const now = Date.now()
+          if (now - lastMediaRecovery > 5_000) {
+            lastMediaRecovery = now
+            hls.recoverMediaError()
+            return
+          }
         }
+        const details = [
+          data.type,
+          data.details,
+          data.reason,
+          data.response?.code ? `HTTP ${data.response.code}` : null,
+          data.url,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        fail(details || 'HLS playback failed')
       }
-      if (
-        !appliedQualityPreference &&
-        Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
-      ) {
-        if (saved.qualityHeight === null) {
-          hls.currentLevel = -1
-          appliedQualityPreference = true
-        } else {
-          const levels = hls.levels ?? []
-          const index = levels.findIndex(level => level.height === saved.qualityHeight)
-          if (index >= 0) {
+      let appliedAudioPreference = false
+      let appliedQualityPreference = false
+      const applyPreferences = () => {
+        const saved = readHlsPreferences(preferenceKeyRef.current)
+        if (!saved) return
+        if (
+          !appliedAudioPreference &&
+          (saved.audioName !== undefined || saved.audioLang !== undefined)
+        ) {
+          const tracks = hls.audioTracks ?? []
+          const match =
+            tracks.find(track => saved.audioName && track.name === saved.audioName) ??
+            tracks.find(track => saved.audioLang && track.lang === saved.audioLang)
+          if (match) {
+            appliedAudioPreference = true
+            hls.audioTrack = match.id
+          } else if (tracks.length > 0) {
+            appliedAudioPreference = true
+          }
+        }
+        if (
+          !appliedQualityPreference &&
+          Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
+        ) {
+          if (saved.qualityHeight === null) {
+            hls.currentLevel = -1
             appliedQualityPreference = true
-            hls.currentLevel = index
-          } else if (levels.length > 0) {
-            appliedQualityPreference = true
+          } else {
+            const levels = hls.levels ?? []
+            const index = levels.findIndex(level => level.height === saved.qualityHeight)
+            if (index >= 0) {
+              appliedQualityPreference = true
+              hls.currentLevel = index
+            } else if (levels.length > 0) {
+              appliedQualityPreference = true
+            }
           }
         }
       }
+      const onAudio = () => {
+        applyPreferences()
+        publishAudio()
+      }
+      hls.on(HlsRuntime.Events.ERROR, onError)
+      hls.on(HlsRuntime.Events.MANIFEST_PARSED, onAudio)
+      hls.on(HlsRuntime.Events.AUDIO_TRACKS_UPDATED, onAudio)
+      hls.on(HlsRuntime.Events.AUDIO_TRACK_SWITCHED, onAudio)
+      hls.on(HlsRuntime.Events.LEVEL_SWITCHED, onAudio)
+      cleanup = () => {
+        hls.off(HlsRuntime.Events.ERROR, onError)
+        hls.off(HlsRuntime.Events.MANIFEST_PARSED, onAudio)
+        hls.off(HlsRuntime.Events.AUDIO_TRACKS_UPDATED, onAudio)
+        hls.off(HlsRuntime.Events.AUDIO_TRACK_SWITCHED, onAudio)
+        hls.off(HlsRuntime.Events.LEVEL_SWITCHED, onAudio)
+        hlsRef.current = null
+        audioCallbackRef.current?.(null)
+        hls.destroy()
+        media.removeAttribute('src')
+        media.load()
+      }
     }
-    const onAudio = () => {
-      applyPreferences()
-      publishAudio()
-    }
-    hls.on(Hls.Events.ERROR, onError)
-    hls.on(Hls.Events.MANIFEST_PARSED, onAudio)
-    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
-    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
-    hls.on(Hls.Events.LEVEL_SWITCHED, onAudio)
+
+    void setup().catch(error => {
+      if (cancelled) return
+      fail(error instanceof Error ? error.message : 'HLS playback failed')
+    })
+
     return () => {
-      hls.off(Hls.Events.ERROR, onError)
-      hls.off(Hls.Events.MANIFEST_PARSED, onAudio)
-      hls.off(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)
-      hls.off(Hls.Events.AUDIO_TRACK_SWITCHED, onAudio)
-      hls.off(Hls.Events.LEVEL_SWITCHED, onAudio)
-      hlsRef.current = null
-      audioCallbackRef.current?.(null)
-      hls.destroy()
-      media.removeAttribute('src')
-      media.load()
+      cancelled = true
+      cleanup?.()
     }
   }, [attempt, isHls, mediaRef, publishAudio, source])
 

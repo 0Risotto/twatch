@@ -34,6 +34,13 @@ jobs:
         run: |
           mkdir -p electron/resources
           cp target/release/twatchd electron/resources/twatchd
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: ${{ runner.os }}-electron-${{ hashFiles('electron/package-lock.json') }}
       - name: Install Electron shell dependencies
         working-directory: electron
         run: npm ci
@@ -81,6 +88,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force electron/resources | Out-Null
           Copy-Item target/release/twatchd.exe electron/resources/twatchd.exe
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.LOCALAPPDATA }}\electron\Cache
+            ${{ env.LOCALAPPDATA }}\electron-builder\Cache
+          key: ${{ runner.os }}-electron-${{ hashFiles('electron/package-lock.json') }}
       - name: Install Electron shell dependencies
         working-directory: electron
         run: npm ci

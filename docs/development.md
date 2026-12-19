@@ -112,6 +112,19 @@ Available packages: `twatch-electron` (default) and `twatchd`.
 
 See [`desktop.md`](desktop.md).
 
+## Nix binary cache
+
+The `Nix` workflow builds `.#twatchd` and `.#twatch-electron`. To publish and
+serve prebuilt packages instead of rebuilding Rust/npm on each machine:
+
+1. Create a Cachix cache (or other binary cache supported by the workflow).
+2. Add a repository variable `CACHIX_CACHE` with the cache name and a
+   `CACHIX_AUTH_TOKEN` secret for pushing.
+3. Add the cache substituter and public key to your NixOS configuration.
+
+When `CACHIX_CACHE` is unset the workflow still builds locally on CI but does not
+push to a remote cache.
+
 ## Coverage
 
 Rust coverage uses `cargo-llvm-cov`; CI enforces the current non-regression

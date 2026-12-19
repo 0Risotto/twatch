@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 import { fade, modalPanel } from '@/lib/motion'
@@ -42,7 +42,7 @@ export function Modal({
         {open && (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>
-              <motion.div
+              <m.div
                 variants={fade}
                 initial="initial"
                 animate="animate"
@@ -55,7 +55,7 @@ export function Modal({
               forceMount
               aria-describedby={description ? undefined : undefined}
             >
-              <motion.div
+              <m.div
                 variants={modalPanel}
                 initial="initial"
                 animate="animate"
@@ -119,7 +119,7 @@ export function Modal({
                     {footer}
                   </div>
                 )}
-              </motion.div>
+              </m.div>
             </Dialog.Content>
           </Dialog.Portal>
         )}

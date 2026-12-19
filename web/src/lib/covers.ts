@@ -5,13 +5,87 @@ import type { CoverInfo } from '@/types/api'
 import { api } from './api'
 import { mediaKind } from './fileIcons'
 
-const cache = new Map<string, CoverInfo | null>()
+interface CacheEntry {
+  value: CoverInfo | null
+  expiresAt: number
+}
+
+const STORAGE_KEY = 'twatch.cover-cache-v1'
+const COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const MISS_TTL_MS = 60 * 60 * 1000
+const MAX_CACHE_ENTRIES = 250
+
+const cache = new Map<string, CacheEntry>()
 const listeners = new Map<string, Set<() => void>>()
 const queue = new Map<string, { title: string; kind: string }>()
 let timer: ReturnType<typeof setTimeout> | null = null
+let hydrated = false
 
 function keyFor(title: string): string {
   return title.trim().toLowerCase()
+}
+
+function pruneCache() {
+  const now = Date.now()
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(key)
+  }
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
+function hydrate() {
+  if (hydrated) return
+  hydrated = true
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Record<string, CacheEntry>
+    if (!parsed || typeof parsed !== 'object') return
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry.expiresAt === 'number' &&
+        entry.expiresAt > Date.now() &&
+        (entry.value === null || typeof entry.value === 'object')
+      ) {
+        cache.set(key, entry)
+      }
+    }
+    pruneCache()
+  } catch {
+    // Corrupt or unavailable storage just means an empty cache.
+  }
+}
+
+function persist() {
+  try {
+    const entries = [...cache.entries()].filter(([, entry]) => entry.expiresAt > Date.now())
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+function getCached(key: string): { hit: boolean; value: CoverInfo | null } {
+  hydrate()
+  const entry = cache.get(key)
+  if (!entry) return { hit: false, value: null }
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key)
+    return { hit: false, value: null }
+  }
+  return { hit: true, value: entry.value }
+}
+
+function setCached(key: string, value: CoverInfo | null, ttl: number) {
+  cache.delete(key)
+  cache.set(key, { value, expiresAt: Date.now() + ttl })
+  pruneCache()
+  notify(key)
 }
 
 function notify(key: string) {
@@ -35,22 +109,19 @@ async function flush() {
     const covers = await api.covers(entries.map(([, item]) => item))
     for (const cover of covers) {
       const key = keyFor(cover.query)
-      cache.set(key, cover)
-      notify(key)
+      setCached(key, cover, COVER_TTL_MS)
     }
     for (const [key] of entries) {
       if (!cache.has(key)) {
-        cache.set(key, null)
-        notify(key)
+        setCached(key, null, MISS_TTL_MS)
       }
     }
+    persist()
   } catch {
-    for (const [key] of entries) {
-      cache.set(key, null)
-      notify(key)
-    }
+    // Do not permanently negative-cache transient provider/network failures.
+    for (const [key] of entries) notify(key)
   }
-  schedule()
+  if (queue.size > 0) schedule()
 }
 
 /** Batched, deduplicated cover lookup. Covers are optional decoration. */
@@ -62,19 +133,20 @@ export function useCover(
   const clean = title?.trim() ?? ''
   const resolvedKind = kind ?? (clean ? mediaKind(clean) : '')
   const key = keyFor(clean)
-  const [cover, setCover] = useState<CoverInfo | null>(() => cache.get(key) ?? null)
+  const [cover, setCover] = useState<CoverInfo | null>(() => getCached(key).value)
 
   useEffect(() => {
     if (!clean || !enabled) {
-      setCover(cache.get(key) ?? null)
+      setCover(getCached(key).value)
       return
     }
-    if (cache.has(key)) {
-      setCover(cache.get(key) ?? null)
+    const cached = getCached(key)
+    if (cached.hit) {
+      setCover(cached.value)
       return
     }
 
-    const listener = () => setCover(cache.get(key) ?? null)
+    const listener = () => setCover(getCached(key).value)
     const set = listeners.get(key) ?? new Set<() => void>()
     set.add(listener)
     listeners.set(key, set)

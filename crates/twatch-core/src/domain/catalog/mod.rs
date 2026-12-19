@@ -357,13 +357,33 @@ pub struct CatalogFailure {
     pub message: String,
 }
 
+/// Status of one plugin queried during aggregate search.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogPluginStatus {
+    pub plugin_id: String,
+    pub ok: bool,
+    pub duration_ms: u32,
+    pub item_count: usize,
+    pub timed_out: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 /// Aggregated search response. Local results can be added by the caller later.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CatalogSearchResponse {
+    #[serde(default)]
     pub items: Vec<CatalogItem>,
+    #[serde(default)]
     pub failures: Vec<CatalogFailure>,
+    #[serde(default)]
+    pub next_page: Option<u32>,
+    #[serde(default)]
+    pub plugin_statuses: Vec<CatalogPluginStatus>,
 }
 
 /// Catalog row declared by a plugin manifest.

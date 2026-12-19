@@ -1,4 +1,13 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
@@ -29,12 +38,25 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
-import { EpubReader } from '@/features/books/EpubReader'
 import { readerKeyAction } from '@/features/books/keyboard'
-import { PdfReader } from '@/features/books/PdfReader'
 import { nextScrollGesture, type ScrollGesture } from '@/features/books/scroll'
 import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/types'
 import { useReaderState } from '@/features/books/useReaderState'
+
+const EpubReader = lazy(() =>
+  import('@/features/books/EpubReader').then(module => ({ default: module.EpubReader })),
+)
+const PdfReader = lazy(() =>
+  import('@/features/books/PdfReader').then(module => ({ default: module.PdfReader })),
+)
+
+function ReaderFallback() {
+  return (
+    <div className="panel min-h-[360px] flex-1 p-6">
+      <SkeletonRows count={8} />
+    </div>
+  )
+}
 
 type SidebarTab = 'contents' | 'notes' | 'bookmarks'
 
@@ -725,31 +747,35 @@ export function BookPage() {
             }}
             className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] [&>.panel]:rounded-none [&>.panel]:border-0 [&>.panel]:shadow-none"
           >
-            {isEpub && (
-              <EpubReader
-                ref={reader}
-                entry={entry}
-                initialLocator={state.progress.locator}
-                fontSize={state.settings.fontSize}
-                spread={state.settings.spread}
-                annotations={notes}
-                onToc={setToc}
-                onProgress={setProgress}
-                onAddAnnotation={addAnnotation}
-              />
-            )}
+            {(isEpub || isPdf) && entry && (
+              <Suspense fallback={<ReaderFallback />}>
+                {isEpub && (
+                  <EpubReader
+                    ref={reader}
+                    entry={entry}
+                    initialLocator={state.progress.locator}
+                    fontSize={state.settings.fontSize}
+                    spread={state.settings.spread}
+                    annotations={notes}
+                    onToc={setToc}
+                    onProgress={setProgress}
+                    onAddAnnotation={addAnnotation}
+                  />
+                )}
 
-            {isPdf && (
-              <PdfReader
-                ref={reader}
-                entry={entry}
-                initialLocator={state.progress.locator}
-                spread={state.settings.spread}
-                annotations={notes}
-                onToc={setToc}
-                onProgress={setProgress}
-                onAddAnnotation={addAnnotation}
-              />
+                {isPdf && (
+                  <PdfReader
+                    ref={reader}
+                    entry={entry}
+                    initialLocator={state.progress.locator}
+                    spread={state.settings.spread}
+                    annotations={notes}
+                    onToc={setToc}
+                    onProgress={setProgress}
+                    onAddAnnotation={addAnnotation}
+                  />
+                )}
+              </Suspense>
             )}
 
             {isText && (

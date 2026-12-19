@@ -70,9 +70,17 @@ jobs:
       - name: Build web UI
         working-directory: web
         run: npm run build
-      - name: Install Playwright
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('web/package-lock.json') }}
+      - name: Install Playwright system dependencies
         working-directory: web
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install-deps chromium
+      - name: Install Playwright browser
+        working-directory: web
+        run: npx playwright install chromium
       - name: Run Playwright
         working-directory: web
         run: npx playwright test
