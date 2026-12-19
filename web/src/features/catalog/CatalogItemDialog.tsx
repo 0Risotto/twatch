@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { FileVideo, ListVideo, Loader2, Tv } from 'lucide-react'
+import { ArrowLeft, FileVideo, Loader2, Tv } from 'lucide-react'
 
 import type { CatalogEpisode, CatalogItem, CatalogRelease, PluginSummary } from '@/types/api'
 
@@ -73,34 +73,23 @@ function EpisodeStill({
   )
 }
 
-function EpisodeCard({
-  episode,
-  selected,
-  onSelect,
-}: {
-  episode: CatalogEpisode
-  selected: boolean
-  onSelect: () => void
-}) {
+function EpisodeCard({ episode, onSelect }: { episode: CatalogEpisode; onSelect: () => void }) {
   return (
     <button
       type="button"
       onClick={onSelect}
-      aria-pressed={selected}
-      className={cn(
-        'group flex w-full gap-3.5 rounded-[10px] border p-3 text-left transition-[border-color,background-color,transform] duration-150',
-        selected
-          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-          : 'border-[var(--border-soft)] bg-[var(--surface-2)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)]',
-      )}
+      className="group overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)]"
     >
-      <EpisodeStill episode={episode} className="w-[128px]" />
-      <div className="min-w-0 flex-1 py-0.5">
-        <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--fg)]">
+      <EpisodeStill
+        episode={episode}
+        className="w-full rounded-none border-0 border-b border-[var(--border-soft)]"
+      />
+      <div className="space-y-1.5 p-3.5">
+        <p className="line-clamp-2 text-[14px] font-semibold leading-snug text-[var(--fg)]">
           {episode.title}
         </p>
         {episode.description && (
-          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[var(--muted)]">
+          <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
             {episode.description}
           </p>
         )}
@@ -218,10 +207,11 @@ export function CatalogItemDialog({
     [activeSeason, episodes],
   )
   const selectedEpisode = episodes.find(episode => episode.id === episodeId) ?? null
+  const detailLoadingSeries = Boolean(
+    activeItem?.type === 'series' && detail.isLoading && !detail.data,
+  )
   const releasesEnabled =
-    item !== null &&
-    !(activeItem?.type === 'series' && detail.isLoading && !detail.data) &&
-    (!hasEpisodes || episodeId !== null)
+    item !== null && !detailLoadingSeries && (!hasEpisodes || episodeId !== null)
 
   const releases = useQuery({
     queryKey: ['catalog-releases', item?.pluginId, item?.type, item?.id, episodeId],
@@ -284,7 +274,8 @@ export function CatalogItemDialog({
     })
   }
 
-  const renderReleases = (scrollable: boolean) => {
+  const renderReleases = () => {
+    if (detailLoadingSeries) return <SkeletonRows count={2} />
     if (releases.isLoading) return <SkeletonRows count={2} />
     if (releases.isError) {
       return (
@@ -302,20 +293,16 @@ export function CatalogItemDialog({
       )
     }
     return (
-      <div
-        className={cn(scrollable ? 'max-h-[350px] space-y-2.5 overflow-y-auto pr-1' : 'space-y-3')}
-      >
-        <div className={cn(!scrollable && list.length > 1 && 'grid gap-3 md:grid-cols-2')}>
-          {list.map(release => (
-            <ReleaseCard
-              key={release.id}
-              release={release}
-              itemType={activeItem?.type ?? 'movie'}
-              importing={importingRelease === release.id}
-              onPreview={previewRelease}
-            />
-          ))}
-        </div>
+      <div className={cn('grid gap-3', list.length > 1 && 'md:grid-cols-2')}>
+        {list.map(release => (
+          <ReleaseCard
+            key={release.id}
+            release={release}
+            itemType={activeItem?.type ?? 'movie'}
+            importing={importingRelease === release.id}
+            onPreview={previewRelease}
+          />
+        ))}
       </div>
     )
   }
@@ -337,151 +324,154 @@ export function CatalogItemDialog({
       >
         {activeItem && (
           <div className="space-y-7">
-            <div className="flex flex-col gap-6 sm:flex-row sm:gap-8">
-              <CatalogPoster
-                item={activeItem}
-                className="h-[285px] w-[190px] shrink-0 rounded-[10px] shadow-[var(--shadow-md)]"
-              />
-              <div className="min-w-0 flex-1 space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="accent">
-                    {TYPE_ICONS[activeItem.type]}
-                    {typeLabel(activeItem.type)}
-                  </Badge>
-                  {activeItem.pluginId === 'local' && <Badge tone="success">Local</Badge>}
-                  {activeItem.year && (
-                    <span className="text-[13px] font-medium text-[var(--muted)]">
-                      {activeItem.year}
-                    </span>
-                  )}
-                  {activeItem.metadata.imdbRating && (
-                    <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg)]">
-                      ★ {activeItem.metadata.imdbRating}
-                    </span>
-                  )}
-                  {activeItem.metadata.runtime && (
-                    <span className="text-[13px] text-[var(--muted)]">
-                      {activeItem.metadata.runtime}
-                    </span>
-                  )}
+            {selectedEpisode ? (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setEpisodeId(null)}
+                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-semibold text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    All episodes
+                  </button>
+                  <span className="text-xs text-[var(--muted)]">
+                    {activeSeason === 0 ? 'Specials' : `Season ${activeSeason}`}
+                  </span>
                 </div>
-                {byline(activeItem) && (
-                  <p className="text-[15px] text-[var(--muted-strong)]">{byline(activeItem)}</p>
-                )}
-                {activeItem.description && (
-                  <p className="text-[15px] leading-7 text-[var(--muted)]">
-                    {activeItem.description}
-                  </p>
-                )}
-                {activeItem.genres.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {activeItem.genres.map(genre => (
-                      <Badge key={genre}>{genre}</Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
 
-            {hasEpisodes ? (
-              <div className="grid gap-7 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-                <section className="min-w-0 space-y-4">
-                  <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-col gap-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-5 sm:flex-row sm:gap-6">
+                  <EpisodeStill
+                    episode={selectedEpisode}
+                    className="w-full sm:w-[340px]"
+                    showCode={false}
+                  />
+                  <div className="min-w-0 flex-1 space-y-3">
                     <div>
-                      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
-                        Episodes
-                      </h3>
-                      <p className="mt-1 text-xs text-[var(--muted)]">
-                        Choose an episode to see its releases.
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                        {episodeCode(selectedEpisode) ?? 'Episode'}
                       </p>
+                      <h3 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.02em] text-[var(--fg)]">
+                        {selectedEpisode.title}
+                      </h3>
                     </div>
-                    {seasons.length > 1 && (
-                      <div className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
-                        {seasons.map(value => (
-                          <button
-                            key={value}
-                            type="button"
-                            onClick={() => selectSeason(value)}
-                            className={cn(
-                              'shrink-0 rounded-[6px] border px-3 py-1.5 text-[11px] font-semibold transition-colors',
-                              value === activeSeason
-                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                                : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
-                            )}
-                          >
-                            {value === 0 ? 'Specials' : `Season ${value}`}
-                          </button>
+                    {selectedEpisode.description && (
+                      <p className="text-[14px] leading-6 text-[var(--muted)]">
+                        {selectedEpisode.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <section className="space-y-4">
+                  <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                    <span>Releases</span>
+                    {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+                  </h3>
+                  {renderReleases()}
+                </section>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col gap-6 sm:flex-row sm:gap-8">
+                  <CatalogPoster
+                    item={activeItem}
+                    className="h-[285px] w-[190px] shrink-0 rounded-[10px] shadow-[var(--shadow-md)]"
+                  />
+                  <div className="min-w-0 flex-1 space-y-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="accent">
+                        {TYPE_ICONS[activeItem.type]}
+                        {typeLabel(activeItem.type)}
+                      </Badge>
+                      {activeItem.pluginId === 'local' && <Badge tone="success">Local</Badge>}
+                      {activeItem.year && (
+                        <span className="text-[13px] font-medium text-[var(--muted)]">
+                          {activeItem.year}
+                        </span>
+                      )}
+                      {activeItem.metadata.imdbRating && (
+                        <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg)]">
+                          ★ {activeItem.metadata.imdbRating}
+                        </span>
+                      )}
+                      {activeItem.metadata.runtime && (
+                        <span className="text-[13px] text-[var(--muted)]">
+                          {activeItem.metadata.runtime}
+                        </span>
+                      )}
+                    </div>
+                    {byline(activeItem) && (
+                      <p className="text-[15px] text-[var(--muted-strong)]">{byline(activeItem)}</p>
+                    )}
+                    {activeItem.description && (
+                      <p className="text-[15px] leading-7 text-[var(--muted)]">
+                        {activeItem.description}
+                      </p>
+                    )}
+                    {activeItem.genres.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {activeItem.genres.map(genre => (
+                          <Badge key={genre}>{genre}</Badge>
                         ))}
                       </div>
                     )}
                   </div>
-                  <div className="max-h-[360px] space-y-2.5 overflow-y-auto pr-1 lg:max-h-[460px]">
-                    {seasonEpisodes.map(episode => (
-                      <EpisodeCard
-                        key={episode.id}
-                        episode={episode}
-                        selected={episode.id === episodeId}
-                        onSelect={() => setEpisodeId(episode.id)}
-                      />
-                    ))}
-                  </div>
-                </section>
+                </div>
 
-                <section className="min-w-0">
-                  {selectedEpisode ? (
-                    <div className="space-y-4">
-                      <div className="rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
-                        <div className="flex gap-4">
-                          <EpisodeStill
-                            episode={selectedEpisode}
-                            className="w-[148px]"
-                            showCode={false}
-                          />
-                          <div className="min-w-0 flex-1 py-0.5">
-                            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-                              {episodeCode(selectedEpisode) ?? 'Episode'}
-                            </p>
-                            <p className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--fg)]">
-                              {selectedEpisode.title}
-                            </p>
-                          </div>
-                        </div>
-                        {selectedEpisode.description && (
-                          <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[var(--muted)]">
-                            {selectedEpisode.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="space-y-3">
-                        <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
-                          <span>Releases</span>
-                          {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+                {hasEpisodes ? (
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                          Episodes
                         </h3>
-                        {renderReleases(true)}
+                        <p className="mt-1 text-xs text-[var(--muted)]">
+                          Select an episode to see its releases.
+                        </p>
+                      </div>
+                      {seasons.length > 1 && (
+                        <div className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+                          {seasons.map(value => (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() => selectSeason(value)}
+                              className={cn(
+                                'shrink-0 rounded-[6px] border px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                                value === activeSeason
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]',
+                              )}
+                            >
+                              {value === 0 ? 'Specials' : `Season ${value}`}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="max-h-[460px] overflow-y-auto pr-1">
+                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {seasonEpisodes.map(episode => (
+                          <EpisodeCard
+                            key={episode.id}
+                            episode={episode}
+                            onSelect={() => setEpisodeId(episode.id)}
+                          />
+                        ))}
                       </div>
                     </div>
-                  ) : (
-                    <div className="flex h-full min-h-[280px] flex-col items-center justify-center rounded-[10px] border border-dashed border-[var(--border-strong)] bg-[var(--surface-2)] px-6 py-10 text-center">
-                      <ListVideo className="size-7 text-[var(--faint)]" />
-                      <p className="mt-3 text-sm font-semibold text-[var(--fg)]">
-                        Select an episode
-                      </p>
-                      <p className="mt-1.5 max-w-[260px] text-xs leading-relaxed text-[var(--muted)]">
-                        Choose an episode on the left to load available torrents.
-                      </p>
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : (
-              <section className="space-y-4">
-                <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
-                  <span>Releases</span>
-                  {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
-                </h3>
-                {renderReleases(false)}
-              </section>
+                  </section>
+                ) : (
+                  <section className="space-y-4">
+                    <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                      <span>Releases</span>
+                      {releases.isFetching && <Loader2 className="size-3.5 animate-spin" />}
+                    </h3>
+                    {renderReleases()}
+                  </section>
+                )}
+              </>
             )}
           </div>
         )}

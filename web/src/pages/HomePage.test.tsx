@@ -220,7 +220,7 @@ describe('HomePage', () => {
     expect(await screen.findByText('First Episode')).toBeInTheDocument()
     expect(screen.getByText('The story begins.')).toBeInTheDocument()
     expect(document.querySelector('img[src="https://example.test/ep-1.jpg"]')).toBeTruthy()
-    expect(screen.getByText('Select an episode')).toBeInTheDocument()
+    expect(screen.getByText('Select an episode to see its releases.')).toBeInTheDocument()
     expect(api.catalogReleases).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: /First Episode/ }))
@@ -232,8 +232,10 @@ describe('HomePage', () => {
         'ep-1',
       ),
     )
+    expect(await screen.findByRole('button', { name: /All episodes/ })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Second Episode/ }))
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Second Episode/ }))
     await waitFor(() =>
       expect(api.catalogReleases).toHaveBeenCalledWith(
         'demo.catalog',
