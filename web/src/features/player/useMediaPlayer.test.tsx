@@ -122,6 +122,23 @@ describe('useMediaPlayer bug fixes', () => {
     )
   })
 
+  it('ignores AbortError when pause interrupts an in-flight play request', async () => {
+    const media = videoElement(100)
+    media.play = vi
+      .fn()
+      .mockRejectedValue(
+        new DOMException('The play() request was interrupted by a call to pause().', 'AbortError'),
+      )
+    const ref = { current: media as HTMLMediaElement | null }
+    const { result } = renderHook(() => useMediaPlayer(null, ref, {}))
+
+    act(() => result.current.play())
+
+    await waitFor(() => expect(result.current.state.paused).toBe(true))
+    expect(result.current.state.error).toBe(false)
+    expect(result.current.state.errorDetails).toBeNull()
+  })
+
   it('restores audible volume when unmuting from zero', () => {
     const media = videoElement(100)
     const ref = { current: media as HTMLMediaElement | null }

@@ -67,6 +67,11 @@ function mediaErrorDetails(media: HTMLMediaElement): string {
   return `MediaError ${error.code} (${label})${error.message ? `: ${error.message}` : ''}`
 }
 
+function playErrorName(error: unknown): string {
+  if (!error || typeof error !== 'object' || !('name' in error)) return ''
+  return String((error as { name?: unknown }).name ?? '')
+}
+
 interface PlayerOptions {
   artworkUrl?: string | null
   duration?: number | null
@@ -463,7 +468,14 @@ export function useMediaPlayer(
       if (media) seekTo(media.currentTime + delta)
     }
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
-      ['play', () => void media?.play()],
+      [
+        'play',
+        () => {
+          void media?.play().catch(() => {
+            // AbortError/NotAllowedError are expected if the user pauses first.
+          })
+        },
+      ],
       ['pause', () => media?.pause()],
       ['seekbackward', details => skip(-(details.seekOffset ?? 10))],
       ['seekforward', details => skip(details.seekOffset ?? 10)],
@@ -497,8 +509,21 @@ export function useMediaPlayer(
 
   const play = useCallback(() => {
     void mediaRef.current?.play().catch(error => {
-      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+      const name = playErrorName(error)
+      if (name === 'NotAllowedError') {
         setState(previous => updateIfChanged(previous, { paused: true, waiting: false }))
+        return
+      }
+      if (name === 'AbortError') {
+        // Play was interrupted by pause(), a source swap, or a seek. Not a failure.
+        setState(previous =>
+          updateIfChanged(previous, {
+            paused: mediaRef.current?.paused ?? previous.paused,
+            waiting: false,
+            error: false,
+            errorDetails: null,
+          }),
+        )
         return
       }
       const details = error instanceof Error ? error.message : String(error)
