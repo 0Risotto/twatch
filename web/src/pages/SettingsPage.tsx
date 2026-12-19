@@ -683,7 +683,14 @@ function PluginRow({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[15px] font-medium text-[var(--fg)]">{plugin.name}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[15px] font-medium text-[var(--fg)]">{plugin.name}</p>
+            {!plugin.enabled && (
+              <Badge tone="neutral" className="px-2 py-0.5 text-[9px]">
+                Disabled
+              </Badge>
+            )}
+          </div>
           <p className="mt-1 font-mono text-[11px] text-[var(--faint)]">
             {plugin.id} · v{plugin.version}
           </p>

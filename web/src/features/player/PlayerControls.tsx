@@ -24,6 +24,8 @@ import { formatPlaybackTimes, formatTime } from '@/lib/format'
 import { subtitleLabel } from '@/lib/subtitles'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
+import { RangeSlider } from '@/components/ui/RangeSlider'
+
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
@@ -231,15 +233,14 @@ export function PlayerControls({
               return <Icon className="size-5" />
             })()}
           </button>
-          <input
-            type="range"
+          <RangeSlider
             min={0}
             max={1}
             step={0.01}
             value={state.muted ? 0 : state.volume}
-            onChange={event => onVolume(Number(event.target.value))}
-            aria-label="Volume"
-            className="hidden h-1 w-20 cursor-pointer appearance-none rounded-[2px] bg-white/25 accent-white sm:block [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-[2px] [&::-webkit-slider-thumb]:bg-white"
+            onChange={onVolume}
+            ariaLabel="Volume"
+            className="hidden w-24 sm:block"
           />
         </div>
 

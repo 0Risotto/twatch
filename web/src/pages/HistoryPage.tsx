@@ -406,10 +406,28 @@ export function HistoryPage() {
   const resetProgress = async (entry: HistoryEntry) => {
     setBusy(`reset:${entry.url}`)
     try {
+      const previousProgress = { ...entry.progress }
       await api.resetProgress({ source: 'history', url: entry.url })
       await history.refetch()
       refreshProgressQueries()
-      addToast('success', 'Progress reset')
+      addToast('success', 'Progress reset', {
+        label: 'Undo',
+        onClick: () => {
+          void (async () => {
+            for (const [file, point] of Object.entries(previousProgress)) {
+              await api.saveProgress(entry.url, file, point.position, point.duration)
+            }
+            await history.refetch()
+            refreshProgressQueries()
+            addToast('success', 'Progress restored')
+          })().catch(error =>
+            addToast(
+              'error',
+              error instanceof Error ? error.message : 'Could not restore progress',
+            ),
+          )
+        },
+      })
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not reset progress')
     } finally {
@@ -418,13 +436,33 @@ export function HistoryPage() {
   }
 
   const toggleWatched = async (entry: HistoryEntry) => {
-    const next = !(entry.watched || entry.watchedFiles.length > 0)
+    const wasWatched = entry.watched || entry.watchedFiles.length > 0
+    const next = !wasWatched
+    const previousProgress = { ...entry.progress }
     setBusy(`watch:${entry.url}`)
     try {
       await api.setHistoryWatched(entry.url, next)
       await history.refetch()
       refreshProgressQueries()
-      addToast('success', next ? 'Marked as watched' : 'Marked as unwatched')
+      addToast('success', next ? 'Marked as watched' : 'Marked as unwatched', {
+        label: 'Undo',
+        onClick: () => {
+          void (async () => {
+            await api.setHistoryWatched(entry.url, wasWatched)
+            for (const [file, point] of Object.entries(previousProgress)) {
+              await api.saveProgress(entry.url, file, point.position, point.duration)
+            }
+            await history.refetch()
+            refreshProgressQueries()
+            addToast('success', 'Watched state restored')
+          })().catch(error =>
+            addToast(
+              'error',
+              error instanceof Error ? error.message : 'Could not restore watched state',
+            ),
+          )
+        },
+      })
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not update watched state')
     } finally {

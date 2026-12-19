@@ -577,6 +577,8 @@ describe('HomePage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Search' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Local library' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Popular filters')).not.toBeInTheDocument()
+    expect(screen.queryByText('Recent searches')).not.toBeInTheDocument()
   })
 
   it('renders manifest catalog rows when the search is empty', async () => {

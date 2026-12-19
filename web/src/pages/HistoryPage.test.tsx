@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
     deleteHistory: vi.fn(),
     deleteHistoryEntries: vi.fn(),
     clearHistory: vi.fn(),
+    saveProgress: vi.fn(),
     resetProgress: vi.fn(),
     setHistoryWatched: vi.fn(),
   },

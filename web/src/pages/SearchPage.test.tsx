@@ -98,6 +98,7 @@ describe('SearchPage', () => {
     expect(
       await screen.findByText('Search installed plugins and your local library.'),
     ).toBeInTheDocument()
+    expect(screen.getByText('Popular filters')).toBeInTheDocument()
     expect(api.catalogSearch).not.toHaveBeenCalled()
   })
 
@@ -204,6 +205,30 @@ describe('SearchPage', () => {
       .filter(button => /Demo Movie|Older Movie/.test(button.textContent ?? ''))
       .map(button => (button.textContent?.includes('Older Movie') ? 'Older Movie' : 'Demo Movie'))
     expect(titles).toEqual(['Demo Movie', 'Older Movie'])
+  })
+
+  it('focuses search with slash and moves between result cards with arrow keys', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogSearch).mockResolvedValue({
+      items: [item, secondItem],
+      failures: [],
+      nextPage: null,
+      pluginStatuses: [],
+    })
+    renderPage()
+    const input = await screen.findByLabelText('Search catalog')
+    await screen.findByText('Demo Movie')
+    input.blur()
+    fireEvent.keyDown(window, { key: '/' })
+    expect(input).toHaveFocus()
+
+    const first = screen.getByRole('button', { name: /Demo Movie/ })
+    const second = screen.getByRole('button', { name: /Older Movie/ })
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    expect(second).toHaveFocus()
+    fireEvent.keyDown(second, { key: 'ArrowLeft' })
+    expect(first).toHaveFocus()
   })
 
   it('remembers recent searches across an empty query', async () => {

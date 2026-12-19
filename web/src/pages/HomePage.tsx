@@ -54,6 +54,12 @@ function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: Catalog
   )
 }
 
+function episodeCode(name: string): string | null {
+  const match = name.match(/(?:^|[\s._-])s(\d{1,2})[\s._-]*e(\d{1,3})(?=$|[\s._-])/i)
+  if (!match) return null
+  return `S${match[1].padStart(2, '0')}E${match[2].padStart(2, '0')}`
+}
+
 function ContinueWatchingShelf({
   entries,
   busy,
@@ -84,15 +90,16 @@ function ContinueWatchingShelf({
           View history
         </Button>
       </div>
-      <div className="-mx-2 overflow-x-auto pb-2">
+      <div className="-mx-2 snap-x snap-mandatory overflow-x-auto pb-2">
         <div className="flex gap-4 px-2">
           {entries.map(entry => {
+            const code = episodeCode(entry.subtitle)
             const resumeBusy = busy === `resume:${entry.id}`
             const clearBusy = busy === `clear:${entry.id}`
             const watchedBusy = busy === `watched:${entry.id}`
             const entryBusy = resumeBusy || clearBusy || watchedBusy
             return (
-              <div key={entry.id} className="group relative w-[184px] shrink-0">
+              <div key={entry.id} className="group relative w-[184px] shrink-0 snap-start">
                 <button
                   type="button"
                   aria-label={`Resume ${entry.title}`}
@@ -102,6 +109,11 @@ function ContinueWatchingShelf({
                 >
                   <div className="relative aspect-[2/3] overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)] transition-[transform,border-color] duration-200 group-hover:-translate-y-1 group-hover:border-[var(--border-strong)]">
                     <CoverArt title={entry.title} className="h-full w-full" />
+                    {code && (
+                      <span className="absolute left-2 top-2 rounded-[5px] border border-white/10 bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white/90 backdrop-blur">
+                        {code}
+                      </span>
+                    )}
                     <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/25" />
                     <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
                       {resumeBusy ? (
@@ -281,7 +293,30 @@ export function HomePage() {
         libraryId: entry.libraryId ?? undefined,
       })
       refreshProgressQueries()
-      addToast('success', 'Removed from Continue watching')
+      addToast('success', 'Removed from Continue watching', {
+        label: 'Undo',
+        onClick: () => {
+          const target =
+            entry.source === 'library'
+              ? entry.libraryId
+                ? `library:${entry.libraryId}`
+                : null
+              : entry.url
+          if (!target) return
+          void api
+            .saveProgress(target, entry.subtitle, entry.position, entry.duration)
+            .then(() => {
+              refreshProgressQueries()
+              addToast('success', 'Progress restored')
+            })
+            .catch(error =>
+              addToast(
+                'error',
+                error instanceof Error ? error.message : 'Could not restore progress',
+              ),
+            )
+        },
+      })
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not clear progress')
     } finally {
@@ -295,7 +330,27 @@ export function HomePage() {
     try {
       await api.setHistoryWatched(entry.url, true)
       refreshProgressQueries()
-      addToast('success', 'Marked as watched')
+      addToast('success', 'Marked as watched', {
+        label: 'Undo',
+        onClick: () => {
+          if (!entry.url) return
+          void api
+            .setHistoryWatched(entry.url, false)
+            .then(() =>
+              api.saveProgress(entry.url!, entry.subtitle, entry.position, entry.duration),
+            )
+            .then(() => {
+              refreshProgressQueries()
+              addToast('success', 'Marked as unwatched')
+            })
+            .catch(error =>
+              addToast(
+                'error',
+                error instanceof Error ? error.message : 'Could not undo watched state',
+              ),
+            )
+        },
+      })
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not mark watched')
     } finally {
@@ -381,7 +436,7 @@ export function HomePage() {
         </div>
       )}
 
-      <CatalogSearchExperience autoFocus idleContent={renderIdle} />
+      <CatalogSearchExperience autoFocus idleContent={renderIdle} showDiscovery={false} />
 
       {selected !== null && (
         <Suspense fallback={null}>

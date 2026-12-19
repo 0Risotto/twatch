@@ -37,12 +37,36 @@ const TorrentPage = lazy(() =>
   import('@/pages/TorrentPage').then(module => ({ default: module.TorrentPage })),
 )
 
-function RouteFallback() {
+function RouteFallback({ dark = false }: { dark?: boolean }) {
+  if (dark) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-black text-[var(--muted)]" role="status">
+        <Loader2 className="size-6 animate-spin" aria-label="Loading" />
+      </div>
+    )
+  }
   return (
-    <div className="grid min-h-[60vh] place-items-center text-[var(--muted)]" role="status">
-      <Loader2 className="size-6 animate-spin" aria-label="Loading" />
+    <div className="space-y-5 py-2" role="status" aria-label="Loading">
+      <div className="flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--faint)]">
+        <Loader2 className="size-3.5 animate-spin text-[var(--accent)]" />
+        Loading
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div
+            key={index}
+            className="h-28 rounded-[var(--radius-lg)] border border-[var(--border-soft)] bg-[var(--surface-2)]"
+          >
+            <div className="shimmer h-full w-full rounded-[var(--radius-lg)] opacity-60" />
+          </div>
+        ))}
+      </div>
     </div>
   )
+}
+
+function lazyPage(element: React.ReactNode) {
+  return <Suspense fallback={<RouteFallback />}>{element}</Suspense>
 }
 
 import { Shell } from './Shell'
@@ -72,23 +96,28 @@ function AppShell() {
       <MotionConfig reducedMotion={motion === 'reduced' ? 'always' : 'user'}>
         <BrowserRouter>
           <PlaybackProvider>
-            <Suspense fallback={<RouteFallback />}>
-              <Routes>
-                <Route path="player" element={<PlayerPage />} />
-                <Route element={<Shell />}>
-                  <Route index element={<HomePage />} />
-                  <Route path="catalog" element={<Navigate to="/" replace />} />
-                  <Route path="book" element={<BookPage />} />
-                  <Route path="search" element={<SearchPage />} />
-                  <Route path="torrent" element={<TorrentPage />} />
-                  <Route path="downloads" element={<DownloadsPage />} />
-                  <Route path="library" element={<LibraryPage />} />
-                  <Route path="history" element={<HistoryPage />} />
-                  <Route path="settings" element={<SettingsPage />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Route>
-              </Routes>
-            </Suspense>
+            <Routes>
+              <Route
+                path="player"
+                element={
+                  <Suspense fallback={<RouteFallback dark />}>
+                    <PlayerPage />
+                  </Suspense>
+                }
+              />
+              <Route element={<Shell />}>
+                <Route index element={<HomePage />} />
+                <Route path="catalog" element={<Navigate to="/" replace />} />
+                <Route path="book" element={lazyPage(<BookPage />)} />
+                <Route path="search" element={<SearchPage />} />
+                <Route path="torrent" element={lazyPage(<TorrentPage />)} />
+                <Route path="downloads" element={lazyPage(<DownloadsPage />)} />
+                <Route path="library" element={lazyPage(<LibraryPage />)} />
+                <Route path="history" element={lazyPage(<HistoryPage />)} />
+                <Route path="settings" element={lazyPage(<SettingsPage />)} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
           </PlaybackProvider>
         </BrowserRouter>
         <ToastViewport />

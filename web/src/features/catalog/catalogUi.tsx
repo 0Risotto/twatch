@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { BookOpen, Disc3, Film, Gamepad2, Sparkles, Tv } from 'lucide-react'
 import { m } from 'motion/react'
@@ -92,8 +92,9 @@ export function CatalogResultCard({
     <m.button
       variants={riseItem}
       type="button"
+      data-catalog-card
       onClick={() => onOpen(item)}
-      className="group min-w-0 text-left"
+      className="group min-w-0 rounded-[10px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
     >
       <div className="transition-transform duration-200 group-hover:-translate-y-1">
         <CatalogPoster
@@ -132,8 +133,34 @@ export function CatalogResultGrid({
   plugins: PluginSummary[] | undefined
   onOpen: (item: CatalogItem) => void
 }) {
+  const gridRef = useRef<HTMLDivElement>(null)
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null
+    const card = target?.closest<HTMLElement>('[data-catalog-card]')
+    const grid = gridRef.current
+    if (!card || !grid) return
+    const cards = [...grid.querySelectorAll<HTMLElement>('[data-catalog-card]')]
+    const index = cards.indexOf(card)
+    if (index < 0) return
+    const columns = Math.max(
+      1,
+      getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length,
+    )
+    let next = -1
+    if (event.key === 'ArrowRight') next = index + 1
+    else if (event.key === 'ArrowLeft') next = index - 1
+    else if (event.key === 'ArrowDown') next = index + columns
+    else if (event.key === 'ArrowUp') next = index - columns
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = cards.length - 1
+    if (next < 0 || next >= cards.length || next === index) return
+    event.preventDefault()
+    cards[next]?.focus()
+  }
   return (
     <m.div
+      ref={gridRef}
+      onKeyDown={onKeyDown}
       variants={stagger}
       initial="initial"
       animate="animate"

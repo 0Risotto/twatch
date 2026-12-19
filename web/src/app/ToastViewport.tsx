@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
@@ -26,14 +26,27 @@ const accents: Record<ToastLevel, string> = {
 function Toast({ toast }: { toast: ToastItem }) {
   const dismissToast = useAppStore(state => state.dismissToast)
   const Icon = icons[toast.level]
+  const timer = useRef<number | undefined>(undefined)
+  const duration = toast.level === 'error' ? 6500 : toast.action ? 6000 : 4200
+
+  const armTimer = useCallback(() => {
+    if (timer.current) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => dismissToast(toast.id), duration)
+  }, [dismissToast, duration, toast.id])
+
+  const pauseTimer = useCallback(() => {
+    if (timer.current) {
+      window.clearTimeout(timer.current)
+      timer.current = undefined
+    }
+  }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(
-      () => dismissToast(toast.id),
-      toast.level === 'error' ? 6500 : 4200,
-    )
-    return () => window.clearTimeout(timer)
-  }, [dismissToast, toast.id, toast.level])
+    armTimer()
+    return () => {
+      if (timer.current) window.clearTimeout(timer.current)
+    }
+  }, [armTimer])
 
   return (
     <m.div
@@ -42,7 +55,11 @@ function Toast({ toast }: { toast: ToastItem }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.12 } }}
       transition={springs.snappy}
-      className="glass-strong pointer-events-auto flex w-[min(360px,calc(100vw-2rem))] items-start gap-3 rounded-[var(--radius-lg)] border-l-2 p-3.5"
+      onPointerEnter={pauseTimer}
+      onPointerLeave={armTimer}
+      onFocusCapture={pauseTimer}
+      onBlurCapture={armTimer}
+      className="glass-strong pointer-events-auto flex w-[min(380px,calc(100vw-2rem))] items-start gap-3 rounded-[var(--radius-lg)] border-l-2 p-3.5"
       style={{ borderLeftColor: accents[toast.level] }}
     >
       <Icon
@@ -51,6 +68,19 @@ function Toast({ toast }: { toast: ToastItem }) {
         aria-hidden
       />
       <p className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--fg)]">{toast.message}</p>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            const action = toast.action
+            dismissToast(toast.id)
+            action?.onClick()
+          }}
+          className="shrink-0 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-1 text-[11px] font-semibold text-[var(--accent)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)]"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => dismissToast(toast.id)}
@@ -66,7 +96,11 @@ function Toast({ toast }: { toast: ToastItem }) {
 export function ToastViewport() {
   const toasts = useAppStore(state => state.toasts)
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2">
+    <div
+      aria-live="polite"
+      aria-atomic="false"
+      className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2"
+    >
       <AnimatePresence initial={false}>
         {toasts.map(toast => (
           <Toast key={toast.id} toast={toast} />

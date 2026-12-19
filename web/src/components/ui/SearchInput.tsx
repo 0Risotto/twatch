@@ -1,5 +1,6 @@
+import { forwardRef, type KeyboardEventHandler } from 'react'
+
 import { Loader2, Search } from 'lucide-react'
-import type { KeyboardEventHandler } from 'react'
 
 import { cn } from '@/lib/cn'
 
@@ -15,17 +16,20 @@ interface SearchInputProps {
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>
 }
 
-export function SearchInput({
-  value,
-  onChange,
-  ariaLabel,
-  placeholder,
-  loading = false,
-  autoFocus = false,
-  size = 'md',
-  className,
-  onKeyDown,
-}: SearchInputProps) {
+export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(function SearchInput(
+  {
+    value,
+    onChange,
+    ariaLabel,
+    placeholder,
+    loading = false,
+    autoFocus = false,
+    size = 'md',
+    className,
+    onKeyDown,
+  },
+  ref,
+) {
   const large = size === 'lg'
   return (
     <div className={cn('relative', className)}>
@@ -44,6 +48,7 @@ export function SearchInput({
         />
       )}
       <input
+        ref={ref}
         value={value}
         onChange={event => onChange(event.target.value)}
         placeholder={placeholder}
@@ -59,4 +64,4 @@ export function SearchInput({
       />
     </div>
   )
-}
+})

@@ -158,6 +158,7 @@ describe('Settings plugin repositories', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
     await waitFor(() => expect(api.setPluginEnabled).toHaveBeenCalledWith('repo.demo', false))
     expect(await screen.findByRole('button', { name: 'Enable' })).toBeInTheDocument()
+    expect(screen.getByText('Disabled')).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('Remove Repository demo'))
     expect(await screen.findByRole('heading', { name: 'Remove this plugin?' })).toBeInTheDocument()

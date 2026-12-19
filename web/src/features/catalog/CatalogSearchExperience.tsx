@@ -92,14 +92,17 @@ function statusLabel(status: CatalogPluginStatus): string {
 export function CatalogSearchExperience({
   autoFocus = false,
   idleContent,
+  showDiscovery = true,
 }: {
   autoFocus?: boolean
   idleContent?: (type: MediaType | 'all') => ReactNode
+  showDiscovery?: boolean
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
   const queryParam = searchParams.get('q') ?? ''
   const writtenQuery = useRef<string | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState(queryParam)
   const [type, setType] = useState<MediaType | 'all'>('all')
   const [pluginId, setPluginId] = useState('all')
@@ -140,6 +143,24 @@ export function CatalogSearchExperience({
     // Only mirror the debounced query into the URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        target.closest('input, textarea, select, button, a, [contenteditable="true"]')
+      ) {
+        return
+      }
+      if (document.querySelector('[role="dialog"]')) return
+      event.preventDefault()
+      searchInputRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const search = useInfiniteQuery({
     queryKey: ['catalog-search', debounced, type],
@@ -274,11 +295,17 @@ export function CatalogSearchExperience({
     <div className="space-y-6">
       <div className="panel p-4 sm:p-5">
         <SearchInput
+          ref={searchInputRef}
           size="lg"
           value={query}
           onChange={setQuery}
           onKeyDown={event => {
-            if (event.key === 'Enter') rememberSearch(query)
+            if (event.key === 'Enter') {
+              rememberSearch(query)
+            } else if (event.key === 'Escape') {
+              if (query) setQuery('')
+              else event.currentTarget.blur()
+            }
           }}
           placeholder="Search movies, shows, anime, books, music…"
           ariaLabel="Search catalog"
@@ -346,108 +373,112 @@ export function CatalogSearchExperience({
 
       {!canSearch && (
         <div className="space-y-5">
-          {(recentSearches.length > 0 || recentFilters.length > 0) && (
-            <div className="space-y-3">
-              {recentSearches.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
-                    <History className="size-3.5" />
-                    Recent searches
-                  </span>
-                  {recentSearches.map(term => (
-                    <button
-                      key={term}
-                      type="button"
-                      onClick={() => {
-                        setQuery(term)
-                        rememberSearch(term)
-                      }}
-                      className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
-                    >
-                      {term}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecentSearches([])
-                      writeStorage(RECENT_SEARCHES_KEY, [])
-                    }}
-                    className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
-                  >
-                    Clear
-                  </button>
+          {showDiscovery && (
+            <>
+              {(recentSearches.length > 0 || recentFilters.length > 0) && (
+                <div className="space-y-3">
+                  {recentSearches.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
+                        <History className="size-3.5" />
+                        Recent searches
+                      </span>
+                      {recentSearches.map(term => (
+                        <button
+                          key={term}
+                          type="button"
+                          onClick={() => {
+                            setQuery(term)
+                            rememberSearch(term)
+                          }}
+                          className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+                        >
+                          {term}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecentSearches([])
+                          writeStorage(RECENT_SEARCHES_KEY, [])
+                        }}
+                        className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                  {recentFilters.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
+                        Recent filters
+                      </span>
+                      {recentFilters.map(filter => (
+                        <button
+                          key={filter.signature}
+                          type="button"
+                          onClick={() => applyFilter(filter)}
+                          className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+                        >
+                          {filter.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecentFilters([])
+                          writeStorage(RECENT_FILTERS_KEY, [])
+                        }}
+                        className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-              {recentFilters.length > 0 && (
+
+              {query.trim().length === 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
-                    Recent filters
+                    Popular filters
                   </span>
-                  {recentFilters.map(filter => (
+                  {TYPE_FILTERS.filter(option => option.value !== 'all').map(option => (
                     <button
-                      key={filter.signature}
+                      key={option.value}
                       type="button"
-                      onClick={() => applyFilter(filter)}
-                      className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+                      onClick={() => {
+                        setType(option.value)
+                        setPluginId('all')
+                      }}
+                      className={cn(
+                        'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                        type === option.value && pluginId === 'all'
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
+                      )}
                     >
-                      {filter.label}
+                      {option.label}
                     </button>
                   ))}
                   <button
                     type="button"
                     onClick={() => {
-                      setRecentFilters([])
-                      writeStorage(RECENT_FILTERS_KEY, [])
+                      setType('all')
+                      setPluginId('local')
                     }}
-                    className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
+                    className={cn(
+                      'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                      pluginId === 'local'
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
+                    )}
                   >
-                    Clear
+                    Local library
                   </button>
                 </div>
               )}
-            </div>
-          )}
-
-          {query.trim().length === 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
-                Popular filters
-              </span>
-              {TYPE_FILTERS.filter(option => option.value !== 'all').map(option => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => {
-                    setType(option.value)
-                    setPluginId('all')
-                  }}
-                  className={cn(
-                    'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                    type === option.value && pluginId === 'all'
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setType('all')
-                  setPluginId('local')
-                }}
-                className={cn(
-                  'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                  pluginId === 'local'
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
-                )}
-              >
-                Local library
-              </button>
-            </div>
+            </>
           )}
 
           {idleContent ? (

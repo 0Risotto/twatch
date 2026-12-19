@@ -7,6 +7,7 @@ import type {
   PluginUiSlot,
   SessionSnapshot,
   ThemeSpec,
+  ToastAction,
   ToastItem,
   ToastLevel,
   WsFrame,
@@ -33,7 +34,7 @@ interface AppState {
   optimisticSelect: (indices: number[], selected: boolean) => void
   optimisticRemoveDownload: (id: number) => void
   optimisticRename: (index: number, name: string) => void
-  addToast: (level: ToastLevel, message: string) => number
+  addToast: (level: ToastLevel, message: string, action?: ToastAction) => number
   dismissToast: (id: number) => void
 }
 
@@ -138,9 +139,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     })
   },
-  addToast: (level, message) => {
+  addToast: (level, message, action) => {
     const id = ++toastSeq
-    set(state => ({ toasts: [...state.toasts, { id, level, message }] }))
+    set(state => ({ toasts: [...state.toasts, { id, level, message, action }] }))
     return id
   },
   dismissToast: id => set(state => ({ toasts: state.toasts.filter(toast => toast.id !== id) })),

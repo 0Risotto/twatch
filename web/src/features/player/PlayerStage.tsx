@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { m } from 'motion/react'
 import type { RefObject } from 'react'
 
 import type { QueueFile } from '@/types/api'
@@ -116,11 +117,19 @@ function NextUpOverlay({
       : detail.title
     : file.name
   return (
-    <div
+    <m.div
       data-player-controls
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.18 }}
       className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6"
     >
-      <div className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl">
+      <m.div
+        initial={{ opacity: 0, y: 10, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
+        className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl"
+      >
         {detail?.thumbnail ? (
           <div className="relative aspect-video w-full overflow-hidden bg-black">
             <img
@@ -138,6 +147,12 @@ function NextUpOverlay({
             <ListVideo className="size-8" />
           </div>
         )}
+        <div className="h-[3px] w-full bg-white/10">
+          <div
+            className="h-full bg-[var(--accent)] transition-[width] duration-1000 ease-linear"
+            style={{ width: `${(remaining / NEXT_UP_SECONDS) * 100}%` }}
+          />
+        </div>
         <div className="space-y-3 p-5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
             Up next · playing in {remaining}s
@@ -166,8 +181,8 @@ function NextUpOverlay({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   )
 }
 
@@ -763,16 +778,14 @@ export function PlayerStage({
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
             className={cn(
-              'flex flex-col items-center justify-center bg-black/55 backdrop-blur',
-              compact ? 'gap-1 rounded-[10px] px-3 py-2' : 'size-16 rounded-full',
+              'flex items-center justify-center gap-2 rounded-full border border-white/10 bg-black/55 font-semibold uppercase tracking-[0.08em] text-white/75 shadow-lg backdrop-blur-md',
+              compact ? 'px-3 py-2 text-[9px]' : 'px-4 py-2.5 text-[10px]',
             )}
           >
-            <Loader2 className={cn('animate-spin text-white/85', compact ? 'size-4' : 'size-7')} />
-            {compact && (
-              <span className="text-[9px] font-semibold uppercase tracking-[0.08em] text-white/70">
-                Buffering
-              </span>
-            )}
+            <Loader2
+              className={cn('animate-spin text-white/85', compact ? 'size-3.5' : 'size-4')}
+            />
+            <span>Buffering</span>
           </div>
         </div>
       )}

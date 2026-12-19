@@ -65,10 +65,16 @@ export interface EmbeddedSubtitle {
   url: string
 }
 
+export interface ToastAction {
+  label: string
+  onClick: () => void
+}
+
 export interface ToastItem {
   id: number
   level: ToastLevel
   message: string
+  action?: ToastAction
 }
 
 export type WsFrame =
