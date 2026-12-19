@@ -10,6 +10,7 @@ impl Gateway {
         let mut changed = false;
         let mut completed: Vec<(String, Vec<String>, String)> = Vec::new();
         let mut unseeded_completed: Vec<(TorrentId, String)> = Vec::new();
+        let mut resurfaced = false;
 
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -61,10 +62,13 @@ impl Gateway {
                     let was_seeding = entry.seeding;
                     let seed = was_seeding || self.config().seed_after_completion;
                     entry.mark_completed(seed);
+                    changed = true;
                     if !entry.seeding {
                         unseeded_completed.push((torrent_id, entry.url.clone()));
                     }
-                    if !was_seeding {
+                    if was_seeding {
+                        resurfaced = true;
+                    } else {
                         completed.push((
                             entry.url.clone(),
                             entry.file_names.clone(),
@@ -139,8 +143,9 @@ impl Gateway {
             });
             self.emit(GatewayEvent::DownloadsChanged);
         }
-        if had_completed {
-            // A completed batch just appeared under the downloads root.
+        if had_completed || resurfaced {
+            // Completed or re-verified files appeared/changed under the
+            // downloads root, so the local index may be stale.
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
             self.persist_downloads();
         }
