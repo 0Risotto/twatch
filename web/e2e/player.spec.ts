@@ -38,7 +38,7 @@ test('plays a local MP4, persists progress, resumes, and exposes player overlays
   await page.locator('video').evaluate(video => {
     ;(video as HTMLVideoElement).playbackRate = 3
   })
-  const play = page.getByRole('button', { name: 'Play' }).first()
+  const play = page.getByRole('button', { name: 'Play', exact: true }).first()
   if (await play.isVisible().catch(() => false)) await play.click()
   await page.waitForFunction(
     () => {

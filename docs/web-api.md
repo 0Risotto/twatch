@@ -35,6 +35,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/downloads/{id}/pause` | Pause |
 | POST | `/api/downloads/{id}/resume` | Resume (or re-add a restored transfer) |
 | POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
+| POST | `/api/downloads/{id}/release` | Release a stream lease immediately and pause its transfer |
 | DELETE | `/api/downloads/{id}` | Remove torrent from the engine |
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
@@ -61,6 +62,12 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
 | GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
 | GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file |
+| POST | `/api/transcode/download/{id}/lease` | `{clientId}` — renew a client's transcode lease |
+| POST | `/api/transcode/download/{id}/release` | `{clientId}` — release a client lease; stops ffmpeg on the last client |
+| POST | `/api/transcode/download/{id}/stop` | Force-stop a download transcode session |
+| POST | `/api/transcode/library/{id}/lease` | `{clientId}` — renew a library transcode lease |
+| POST | `/api/transcode/library/{id}/release` | `{clientId}` — release a library transcode lease |
+| POST | `/api/transcode/library/{id}/stop` | Force-stop a library transcode session |
 | GET | `/api/subtitles/{torrentId}/{fileIndex}` | SRT/ASS/SSA/VTT as WebVTT (or `?format=raw`) |
 
 All response bodies are camelCase JSON. Errors use:
@@ -199,8 +206,10 @@ download card is shown instead.
 
 A stream file stays selected while at least one player is heartbeating it.
 `POST /api/downloads/{id}/heartbeat` renews the lease for 90 seconds. The player
-sends it every 25 seconds while a stream is open; closing a tab stops the
-heartbeat and its file drops out of the shared torrent selection after the TTL.
+sends it every 25 seconds while a stream is open. Closing or switching away
+releases the lease immediately via `POST /api/downloads/{id}/release`; a
+crashed tab expires after the TTL and also pauses the torrent when nothing else
+needs it.
 
 Multiple streams from the same torrent can hold leases at once. Their files are
 combined with active batch selections in the torrent's `only_files` set, so two
@@ -283,8 +292,12 @@ metadata, audio-probe, and transcode requests do not re-run ffprobe. H.264
 video is stream-copied; other video codecs are transcoded with libx264. Audio
 is transcoded to AAC. The first playlist and segment are produced before the
 playlist request returns, so the browser does not need a separate prepare
-call. Temporary segments live under `$XDG_CONFIG_HOME/twatch/transcode/` and
-are cleaned up on session expiry and daemon restart. The web player uses
+call. Temporary segments live under `$XDG_CONFIG_HOME/twatch/transcode/`. The player
+holds per-client transcode leases while a stream is attached (including while
+paused), releases them immediately on close/switch/pagehide, and the server
+kills ffmpeg when the last client leaves. Abandoned sessions are reaped after
+the lease/idle TTL, and SIGTERM/SIGINT shut down the daemon gracefully after
+stopping all transcoders. The web player uses
 hls.js, so it remains a single browser `<video>` element with the existing
 controls and subtitles.
 
