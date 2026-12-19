@@ -46,6 +46,25 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
       const current = actionsRef.current
 
       const key = event.key
+      if (event.repeat) {
+        const repeatable = new Set([
+          'ArrowLeft',
+          'ArrowRight',
+          'ArrowUp',
+          'ArrowDown',
+          'j',
+          'J',
+          'l',
+          'L',
+          's',
+          'S',
+          'r',
+          'R',
+          '[',
+          ']',
+        ])
+        if (!repeatable.has(key)) return
+      }
       let handled = false
 
       switch (key) {

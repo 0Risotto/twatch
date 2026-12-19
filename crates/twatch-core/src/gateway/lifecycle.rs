@@ -278,8 +278,8 @@ impl Gateway {
         for (torrent_id, files, can_pause) in updates {
             let torrent = self.torrent.clone();
             self.spawner.spawn(Box::pin(async move {
-                let result = if files.is_empty() {
-                    if can_pause { torrent.pause(&torrent_id).await } else { Ok(()) }
+                let result = if files.is_empty() && can_pause {
+                    torrent.pause(&torrent_id).await
                 } else {
                     torrent.update_files(&torrent_id, &files).await
                 };
@@ -415,8 +415,8 @@ impl Gateway {
             return Ok(());
         }
         if let Some(torrent_id) = torrent_id {
-            if files.is_empty() {
-                if can_pause && let Err(error) = self.torrent.pause(&torrent_id).await {
+            if files.is_empty() && can_pause {
+                if let Err(error) = self.torrent.pause(&torrent_id).await {
                     tracing::warn!(
                         torrent = torrent_id.raw(),
                         "Could not pause seeding torrent: {error:#}"
@@ -457,7 +457,10 @@ impl Gateway {
         }
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
-        self.spawn_seeding_add(id, url, file_indices, output_subfolder);
+        let revived = self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        if !revived {
+            self.spawn_seeding_add(id, url, file_indices, output_subfolder);
+        }
         Ok(())
     }
 
@@ -505,13 +508,18 @@ impl Gateway {
             None
         };
 
-        if let Some((torrent_id, files)) = selection_update
-            && let Err(error) = self.torrent.update_files(&torrent_id, &files).await
-        {
-            tracing::warn!(
-                torrent = torrent_id.raw(),
-                "Could not update selected files after removal: {error:#}"
-            );
+        if let Some((torrent_id, files)) = selection_update {
+            let result = if files.is_empty() {
+                self.torrent.pause(&torrent_id).await
+            } else {
+                self.torrent.update_files(&torrent_id, &files).await
+            };
+            if let Err(error) = result {
+                tracing::warn!(
+                    torrent = torrent_id.raw(),
+                    "Could not update selected files after removal: {error:#}"
+                );
+            }
         }
 
         let session_changed = {

@@ -284,6 +284,7 @@ impl TranscodeService {
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
         let mut command = Command::new("ffmpeg");
+        command.kill_on_drop(true);
         command.arg("-hide_banner").arg("-loglevel").arg("warning").arg("-y");
         if let Some(header) = &auth_header {
             command.args(["-headers", header]);

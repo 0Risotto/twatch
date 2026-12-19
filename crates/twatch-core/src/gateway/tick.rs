@@ -100,8 +100,8 @@ impl Gateway {
             for (torrent_id, files, can_pause) in actions {
                 let torrent = self.torrent.clone();
                 self.spawner.spawn(Box::pin(async move {
-                    let result = if files.is_empty() {
-                        if can_pause { torrent.pause(&torrent_id).await } else { Ok(()) }
+                    let result = if files.is_empty() && can_pause {
+                        torrent.pause(&torrent_id).await
                     } else {
                         torrent.update_files(&torrent_id, &files).await
                     };
@@ -165,13 +165,27 @@ impl Gateway {
         let mut session_dirty = false;
         let mut toasts: Vec<(ToastLevel, String)> = Vec::new();
         let mut orphaned = Vec::new();
+        let mut park_torrents = Vec::new();
         let mut selection_torrents = Vec::new();
         let mut paused_ready = Vec::new();
 
         for (id, torrent_id, stream_path) in ready {
             let cancelled = self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             if cancelled {
-                orphaned.push(torrent_id);
+                let (still_needed, files) = {
+                    let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                    (
+                        torrent_has_references(&downloads, torrent_id),
+                        desired_files(&downloads, torrent_id),
+                    )
+                };
+                if !still_needed {
+                    orphaned.push(torrent_id);
+                } else if files.is_empty() {
+                    park_torrents.push(torrent_id);
+                } else {
+                    selection_torrents.push(torrent_id);
+                }
                 continue;
             }
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -277,6 +291,12 @@ impl Gateway {
                 let _ = torrent.remove(&torrent_id, false).await;
             }));
         }
+        for torrent_id in park_torrents {
+            let torrent = self.torrent.clone();
+            self.spawner.spawn(Box::pin(async move {
+                let _ = torrent.pause(&torrent_id).await;
+            }));
+        }
 
         if dirty {
             self.emit(GatewayEvent::DownloadsChanged);
@@ -334,9 +354,6 @@ impl Gateway {
                     !torrent_needs_handle(&downloads, torrent_id, now) && !has_pending;
                 (files, pause_engine)
             };
-            if files.is_empty() && !pause_engine {
-                continue;
-            }
             let torrent = self.torrent.clone();
             self.spawner.spawn(Box::pin(async move {
                 if pause_engine {

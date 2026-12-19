@@ -525,9 +525,12 @@ async fn removing_the_last_active_transfer_clears_shared_selection() {
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     gateway.pause_download(DownloadId::new(2)).await.unwrap();
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
     gateway.remove_download(DownloadId::new(1)).await.unwrap();
     assert!(!*torrent.removed.lock().unwrap());
-    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&Vec::new()));
+    // The only remaining reference is paused, so the engine pauses instead of
+    // keeping an empty live selection.
+    assert_eq!(*torrent.pauses.lock().unwrap(), 1);
 
     gateway.remove_download(DownloadId::new(2)).await.unwrap();
     assert!(*torrent.removed.lock().unwrap());

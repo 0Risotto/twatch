@@ -321,8 +321,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           const list = await api.downloads()
           useAppStore.getState().setDownloads(list)
           const entry = list.find(item => item.id === id)
-          if (entry?.media?.streamPath || entry?.state === 'failed') return
-          if (!resumeRequested && (entry?.state === 'paused' || entry?.state === 'completed')) {
+          if (!entry || entry.media?.streamPath || entry.state === 'failed') return
+          if (!entry.isStreaming) return
+          if (!resumeRequested && (entry.state === 'paused' || entry.state === 'completed')) {
             await api.resumeDownload(id)
             resumeRequested = true
           }

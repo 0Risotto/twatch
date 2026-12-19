@@ -289,11 +289,57 @@ impl Gateway {
                         output_root.join(&file.name).exists()
                             || cache_root.join(&file.name).exists()
                     })
-                    .map(DownloadEntry::snapshot)
+                    .map(|entry| (entry.id, entry.state, entry.pending_add, entry.snapshot()))
             };
-            if let Some(snapshot) = existing {
-                snapshots.push(snapshot);
-                continue;
+            if let Some((id, state, pending_add, snapshot)) = existing {
+                if state != DownloadState::Paused {
+                    snapshots.push(snapshot);
+                    continue;
+                }
+                // A paused transfer with the same file should resume instead of
+                // silently returning the old paused snapshot. If an add task is
+                // already in flight, only mark the entry active again.
+                let resumed = {
+                    let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                    if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
+                        entry.state = DownloadState::Starting;
+                        entry.pending_add = true;
+                        entry.error = None;
+                        Some(entry.snapshot())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(snapshot) = resumed {
+                    snapshots.push(snapshot);
+                    started_names.push(file.name.clone());
+                    changed = true;
+                    if !pending_add {
+                        let torrent = self.torrent.clone();
+                        let tx = self.internal_tx.clone();
+                        let indices = vec![file.index];
+                        let url = url.clone();
+                        let output_dir = output_dir.clone();
+                        self.spawner.spawn(Box::pin(async move {
+                            match torrent.download_to_folder(&url, &indices, &output_dir).await {
+                                Ok(torrent_id) => {
+                                    let _ = tx.send(InternalEvent::Ready {
+                                        id,
+                                        torrent_id,
+                                        stream_path: None,
+                                    });
+                                }
+                                Err(error) => {
+                                    let _ = tx.send(InternalEvent::Failed {
+                                        id,
+                                        message: format!("Download failed: {error}"),
+                                    });
+                                }
+                            }
+                        }));
+                    }
+                    continue;
+                }
             }
 
             // If the complete file already exists locally, reuse it without
@@ -345,7 +391,8 @@ impl Gateway {
                     uploaded: 0,
                     stream_lease: None,
                     stream_path: library_entry.as_ref().map(|entry| entry.stream_path.clone()),
-                    subtitles: subtitles.clone(),
+                    // Sidecar subtitles require a live torrent handle.
+                    subtitles: Vec::new(),
                     error: None,
                     file_index: file.index,
                     file_indices: vec![file.index],

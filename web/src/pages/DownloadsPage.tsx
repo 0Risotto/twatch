@@ -433,6 +433,24 @@ export function DownloadsPage() {
     })
   }
 
+  const stopAllSeeding = async () => {
+    if (seeding.length === 0 || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const results = await Promise.allSettled(
+        seeding.map(item => api.setDownloadSeeding(item.id, false)),
+      )
+      const stopped = results.filter(result => result.status === 'fulfilled').length
+      const failures = results.length - stopped
+      if (stopped > 0) {
+        addToast('success', `Stopped seeding ${stopped} ${stopped === 1 ? 'file' : 'files'}`)
+      }
+      if (failures > 0) addToast('warning', `${failures} could not be stopped`)
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   const removeIds = async (ids: number[]) => {
     if (ids.length === 0 || bulkBusy) return
     setBulkBusy(true)
@@ -564,7 +582,17 @@ export function DownloadsPage() {
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
         </Button>
-        {(tab === 'completed' || tab === 'failed' || tab === 'seeding') && tabItems.length > 0 && (
+        {tab === 'seeding' && seeding.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={bulkBusy}
+            onClick={() => void stopAllSeeding()}
+          >
+            Stop all
+          </Button>
+        )}
+        {(tab === 'completed' || tab === 'failed') && tabItems.length > 0 && (
           <Button
             variant="ghost"
             size="sm"

@@ -189,6 +189,7 @@ pub async fn embedded_subtitles(
 ) -> Result<Json<Vec<EmbeddedSubtitle>>, ApiError> {
     let input = input_url(&state, &kind, &id, &headers).await?;
     let mut command = Command::new("ffprobe");
+    command.kill_on_drop(true);
     command.args([
         "-v",
         "error",
@@ -267,6 +268,7 @@ pub async fn embedded_subtitle(
     let input = input_url(&state, &kind, &id, &headers).await?;
     let raw = params.format.as_deref() == Some("raw");
     let mut command = Command::new("ffmpeg");
+    command.kill_on_drop(true);
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     command.args(["-headers", &format!("Authorization: Bearer {}\r\n", state.token)]);
     command.args(["-i", &input, "-map", &format!("0:{stream_index}")]);

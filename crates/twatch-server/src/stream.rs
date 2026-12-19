@@ -56,7 +56,7 @@ pub(crate) async fn open_stream(
         let Some(status) = stream_service.status(torrent, file_idx) else {
             return Err((StatusCode::NOT_FOUND, "Torrent file not found"));
         };
-        match status.phase {
+        let initializing = match status.phase {
             StreamPhase::Error => {
                 tracing::warn!("Torrent failed while opening stream {}/{file_idx}", torrent.raw());
                 return Err((StatusCode::SERVICE_UNAVAILABLE, "Torrent failed to initialize"));
@@ -64,13 +64,17 @@ pub(crate) async fn open_stream(
             StreamPhase::Paused => {
                 return Err((StatusCode::CONFLICT, "Torrent is paused"));
             }
-            StreamPhase::Initializing | StreamPhase::Live => {}
-        }
+            StreamPhase::Initializing => true,
+            StreamPhase::Live => false,
+        };
 
         if status.progress_bytes > last_progress {
             last_progress = status.progress_bytes;
             last_progress_at = now;
-        } else if now.duration_since(last_progress_at) >= STREAM_STALL_WAIT && status.peers == 0 {
+        } else if !initializing
+            && now.duration_since(last_progress_at) >= STREAM_STALL_WAIT
+            && status.peers == 0
+        {
             tracing::warn!(
                 "Stream is waiting for peers for {}/{file_idx} after {:.1}s",
                 torrent.raw(),

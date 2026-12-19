@@ -129,7 +129,13 @@ export function useSubtitleTracks(
   const torrentId = track?.torrentId ?? null
   const fileName = track?.media.filename ?? ''
   const streamPath = track?.streamPath ?? null
-  const baseTracks = useMemo(() => track?.subtitles ?? [], [track?.subtitles])
+  const baseTracks = useMemo(() => {
+    // Sidecar subtitles are served through the torrent handle. A completed
+    // local copy without a torrent id can still expose embedded subtitles,
+    // but its torrent sidecars are not available.
+    if (track?.source === 'download' && track.torrentId === null) return []
+    return track?.subtitles ?? []
+  }, [track?.source, track?.subtitles, track?.torrentId])
   const [embeddedTracks, setEmbeddedTracks] = useState<SubtitleSource[]>([])
   const [embeddedLoading, setEmbeddedLoading] = useState(false)
   const embeddedSource = track?.source ?? null
@@ -227,7 +233,7 @@ export function useSubtitleTracks(
         const language = subtitleLanguage(track.name)
         const label = subtitleLabel(track)
         return {
-          key: `${track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`,
+          key: `${track.external ? 'external' : track.embedded ? 'embedded' : 'torrent'}:${track.index}:${track.name}`,
           name: track.name,
           url:
             track.url ??

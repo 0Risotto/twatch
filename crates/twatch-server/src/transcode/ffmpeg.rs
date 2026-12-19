@@ -13,13 +13,50 @@ pub(super) async fn playlist_ready(dir: &Path) -> bool {
         return has_segment(dir).await;
     }
     if playlist.contains("#EXT-X-STREAM-INF") {
-        let Ok(variant) = tokio::fs::read_to_string(dir.join("v0.m3u8")).await else {
-            return false;
-        };
-        return variant.contains("#EXTINF")
-            && tokio::fs::metadata(dir.join("v0-seg00000.ts")).await.is_ok();
+        let mut variants: Vec<String> = Vec::new();
+        for line in playlist.lines() {
+            let line = line.trim();
+            if let Some(start) = line.find("URI=\"") {
+                let rest = &line[start + 5..];
+                if let Some(end) = rest.find('"') {
+                    let uri = &rest[..end];
+                    if uri.ends_with(".m3u8") && !variants.iter().any(|item| item == uri) {
+                        variants.push(uri.to_owned());
+                    }
+                }
+            } else if !line.starts_with('#')
+                && line.ends_with(".m3u8")
+                && !variants.iter().any(|item| item == line)
+            {
+                variants.push(line.to_owned());
+            }
+        }
+        if variants.is_empty() {
+            variants.push("v0.m3u8".to_owned());
+        }
+        for variant_name in variants {
+            if !variant_ready(dir, &variant_name).await {
+                return false;
+            }
+        }
+        return true;
     }
     false
+}
+
+async fn variant_ready(dir: &Path, name: &str) -> bool {
+    let Ok(playlist) = tokio::fs::read_to_string(dir.join(name)).await else {
+        return false;
+    };
+    if !playlist.contains("#EXTINF") {
+        return false;
+    }
+    let Some(segment) =
+        playlist.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))
+    else {
+        return false;
+    };
+    tokio::fs::metadata(dir.join(segment)).await.is_ok()
 }
 
 async fn has_segment(dir: &Path) -> bool {
@@ -62,6 +99,7 @@ pub(super) struct MediaProbe {
 pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> MediaProbe {
     let output = tokio::time::timeout(Duration::from_secs(15), async {
         let mut command = Command::new("ffprobe");
+        command.kill_on_drop(true);
         command.args([
             "-v",
             "error",
