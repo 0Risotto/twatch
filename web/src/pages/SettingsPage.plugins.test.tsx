@@ -142,14 +142,22 @@ describe('Settings plugin repositories', () => {
   })
 
   it('disables and removes an installed plugin', async () => {
-    vi.mocked(api.plugins).mockResolvedValue([plugin])
-    vi.mocked(api.setPluginEnabled).mockResolvedValue({ ...plugin, enabled: false })
-    vi.mocked(api.removePlugin).mockResolvedValue({ ok: true })
+    let current = plugin
+    vi.mocked(api.plugins).mockImplementation(async () => [current])
+    vi.mocked(api.setPluginEnabled).mockImplementation(async (_id, enabled) => {
+      current = { ...current, enabled }
+      return current
+    })
+    vi.mocked(api.removePlugin).mockImplementation(async () => {
+      current = { ...current, enabled: false }
+      return { ok: true }
+    })
 
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
     await waitFor(() => expect(api.setPluginEnabled).toHaveBeenCalledWith('repo.demo', false))
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('Remove Repository demo'))
     expect(await screen.findByRole('heading', { name: 'Remove this plugin?' })).toBeInTheDocument()

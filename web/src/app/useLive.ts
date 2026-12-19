@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import type { WsFrame } from '@/types/api'
 
 import { api } from '@/lib/api'
@@ -12,6 +14,8 @@ const MAX_RETRY_MS = 5000
 
 /** Bootstrap the SPA and keep it in sync over the WebSocket. */
 export function useLive(): void {
+  const queryClient = useQueryClient()
+
   useEffect(() => {
     let cancelled = false
     let socket: WebSocket | null = null
@@ -45,6 +49,18 @@ export function useLive(): void {
         try {
           const frame = JSON.parse(event.data as string) as WsFrame
           useAppStore.getState().applyFrame(frame)
+          if (frame.type === 'plugins') {
+            queryClient.setQueryData(['plugins'], frame.plugins)
+            for (const queryKey of [
+              ['catalog-rows'],
+              ['catalog-row'],
+              ['catalog-search'],
+              ['catalog-item'],
+              ['catalog-releases'],
+            ]) {
+              void queryClient.invalidateQueries({ queryKey })
+            }
+          }
           notifyLiveFrame(frame)
         } catch {
           // Ignore malformed frames.
@@ -68,7 +84,7 @@ export function useLive(): void {
       if (socket) clearLiveSocket(socket)
       socket?.close()
     }
-  }, [])
+  }, [queryClient])
 }
 
 /** Apply the active theme from config/themes as CSS custom properties. */

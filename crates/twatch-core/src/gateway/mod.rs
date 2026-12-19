@@ -92,6 +92,7 @@ const STREAM_LEASE_TTL: Duration = Duration::from_secs(90);
 pub enum GatewayEvent {
     SessionChanged,
     DownloadsChanged,
+    PluginsChanged,
     Toast { level: ToastLevel, message: String },
 }
 
@@ -510,6 +511,12 @@ impl Gateway {
     pub fn subscribe(&self) -> broadcast::Receiver<GatewayEvent> {
         self.events.subscribe()
     }
+
+    /// Notify connected clients that the installed/enabled plugin set changed.
+    pub fn notify_plugins_changed(&self) {
+        self.emit(GatewayEvent::PluginsChanged);
+    }
+
     fn emit(&self, event: GatewayEvent) {
         self.revision.fetch_add(1, Ordering::SeqCst);
         let _ = self.events.send(event);

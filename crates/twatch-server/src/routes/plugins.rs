@@ -44,6 +44,7 @@ pub async fn list_plugins(State(state): State<AppState>) -> Json<Vec<PluginSumma
 
 pub async fn rescan_plugins(State(state): State<AppState>) -> Json<Vec<PluginSummary>> {
     state.plugins.reload();
+    state.gateway.notify_plugins_changed();
     Json(state.plugins.summaries())
 }
 
@@ -57,11 +58,11 @@ pub async fn set_plugin_enabled(
     Path(id): Path<String>,
     Json(request): Json<PluginEnabledRequest>,
 ) -> Result<Json<PluginSummary>, ApiError> {
-    state
-        .plugins
-        .set_enabled(&id, request.enabled)?
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found("plugin is not installed"))
+    let updated = state.plugins.set_enabled(&id, request.enabled)?;
+    if updated.is_some() {
+        state.gateway.notify_plugins_changed();
+    }
+    updated.map(Json).ok_or_else(|| ApiError::not_found("plugin is not installed"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,12 +86,14 @@ pub async fn put_plugin_settings(
     Path(id): Path<String>,
     Json(request): Json<PluginSettingsRequest>,
 ) -> Result<Json<PluginSettingsView>, ApiError> {
-    state
+    let updated = state
         .plugins
         .update_settings(&id, request.values)
-        .map_err(|error| ApiError::bad_request(error.to_string()))?
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found("plugin is not installed"))
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    if updated.is_some() {
+        state.gateway.notify_plugins_changed();
+    }
+    updated.map(Json).ok_or_else(|| ApiError::not_found("plugin is not installed"))
 }
 
 pub async fn remove_plugin(
@@ -100,6 +103,7 @@ pub async fn remove_plugin(
     if !state.plugins.remove(&id)? {
         return Err(ApiError::not_found("plugin is not installed"));
     }
+    state.gateway.notify_plugins_changed();
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -131,6 +135,7 @@ pub async fn install_plugins(
     let result =
         state.repositories.install(&request.url, &request.plugin_ids, state.plugins.root()).await;
     state.plugins.reload();
+    state.gateway.notify_plugins_changed();
     Json(result)
 }
 

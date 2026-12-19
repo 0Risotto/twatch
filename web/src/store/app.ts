@@ -96,6 +96,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (frame.type === 'playbackCommands' || frame.type === 'playbackSeekDecision') return
     if (frame.revision <= state.revision) return
     switch (frame.type) {
+      case 'plugins':
+        set({ revision: frame.revision, pluginSlots: frame.slots })
+        break
       case 'session':
         set({ session: frame.session, revision: frame.revision })
         break

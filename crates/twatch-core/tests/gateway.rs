@@ -17,7 +17,7 @@ use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
-use twatch_core::gateway::{DownloadId, DownloadState, Gateway};
+use twatch_core::gateway::{DownloadId, DownloadState, Gateway, GatewayEvent};
 
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
@@ -656,6 +656,17 @@ async fn batch_download_starts_and_tracks_progress() {
     // The mock's stats are behind a private field; this test is intentionally
     // covered by the watch test for state transitions.
     assert_eq!(gateway.history()[0].downloaded_files.len(), 0);
+}
+
+#[tokio::test]
+async fn plugin_changes_are_broadcast() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    let mut events = gateway.subscribe();
+    let before = gateway.revision();
+    gateway.notify_plugins_changed();
+    assert!(gateway.revision() > before);
+    assert!(matches!(events.recv().await.unwrap(), GatewayEvent::PluginsChanged));
 }
 
 #[tokio::test]

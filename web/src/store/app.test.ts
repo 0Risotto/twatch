@@ -94,6 +94,21 @@ describe('realtime store', () => {
     expect(useAppStore.getState().downloads).toHaveLength(0)
   })
 
+  it('stores plugin updates and clears plugin slots', () => {
+    useAppStore.setState({
+      revision: 2,
+      pluginSlots: [{ pluginId: 'demo', slot: 'player', value: {} }],
+    })
+    useAppStore.getState().applyFrame({
+      type: 'plugins',
+      revision: 3,
+      plugins: [],
+      slots: [],
+    })
+    expect(useAppStore.getState().revision).toBe(3)
+    expect(useAppStore.getState().pluginSlots).toEqual([])
+  })
+
   it('updates selection optimistically', () => {
     useAppStore.setState({ session: session() })
     useAppStore.getState().optimisticSelect([0], true)

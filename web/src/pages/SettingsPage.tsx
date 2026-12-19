@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Database,
   ExternalLink,
@@ -66,6 +66,7 @@ function tabForHash(hash: string): SettingsTab | null {
 export function SettingsPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const config = useAppStore(state => state.config)
   const bootstrap = useAppStore(state => state.bootstrap)
   const connected = useAppStore(state => state.connected)
@@ -75,6 +76,19 @@ export function SettingsPage() {
   const setMotion = useUiStore(state => state.setMotion)
 
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const invalidatePluginCatalogQueries = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['catalog-rows'] }),
+      queryClient.invalidateQueries({ queryKey: ['catalog-row'] }),
+      queryClient.invalidateQueries({ queryKey: ['catalog-search'] }),
+      queryClient.invalidateQueries({ queryKey: ['catalog-item'] }),
+      queryClient.invalidateQueries({ queryKey: ['catalog-releases'] }),
+    ])
+  }
+  const refreshPlugins = async () => {
+    await plugins.refetch()
+    await invalidatePluginCatalogQueries()
+  }
   const [rescanningPlugins, setRescanningPlugins] = useState(false)
   const [togglingPlugin, setTogglingPlugin] = useState<string | null>(null)
   const [removePluginTarget, setRemovePluginTarget] = useState<PluginSummary | null>(null)
@@ -136,7 +150,7 @@ export function SettingsPage() {
     setRescanningPlugins(true)
     try {
       await api.rescanPlugins()
-      await plugins.refetch()
+      await refreshPlugins()
       addToast('success', 'Plugin directory rescanned')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not rescan plugins')
@@ -149,7 +163,7 @@ export function SettingsPage() {
     setTogglingPlugin(plugin.id)
     try {
       await api.setPluginEnabled(plugin.id, !plugin.enabled)
-      await plugins.refetch()
+      await refreshPlugins()
       addToast('success', plugin.enabled ? 'Plugin disabled' : 'Plugin enabled')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not update plugin')
@@ -163,7 +177,7 @@ export function SettingsPage() {
     setRemovingPlugin(true)
     try {
       await api.removePlugin(removePluginTarget.id)
-      await plugins.refetch()
+      await refreshPlugins()
       setRemovePluginTarget(null)
       addToast('success', 'Plugin removed')
     } catch (error) {
@@ -197,6 +211,7 @@ export function SettingsPage() {
       setSettingsView(view)
       setSettingsValues({ ...view.values })
       setSettingsTarget(null)
+      await invalidatePluginCatalogQueries()
       addToast('success', 'Plugin settings saved')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not save plugin settings')
@@ -247,7 +262,7 @@ export function SettingsPage() {
     setInstallingRepository(true)
     try {
       const result = await api.installPlugins(url, selectedRepositoryPlugins)
-      await plugins.refetch()
+      await refreshPlugins()
       if (result.installed.length) {
         setRepositoryPreview(null)
         setSelectedRepositoryPlugins([])

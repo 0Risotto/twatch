@@ -1,5 +1,6 @@
 import type { DownloadSnapshot } from './generated/DownloadSnapshot'
 import type { PlaybackCommand } from './generated/PlaybackCommand'
+import type { PluginSummary } from './generated/PluginSummary'
 import type { PluginUiSlot } from './generated/PluginUiSlot'
 import type { SessionSnapshot } from './generated/SessionSnapshot'
 import type { ToastLevel } from './generated/ToastLevel'
@@ -94,4 +95,10 @@ export type WsFrame =
       reason: string | null
     }
   | { type: 'pluginUi'; revision: number; slots: PluginUiSlot[] }
+  | {
+      type: 'plugins'
+      revision: number
+      plugins: PluginSummary[]
+      slots: PluginUiSlot[]
+    }
   | { type: 'resync'; revision: number }

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::interval;
 
 use twatch_core::domain::playback::{PlaybackCommand, PlaybackSeekRequest, PlaybackSnapshot};
-use twatch_core::domain::plugin::PluginUiSlot;
+use twatch_core::domain::plugin::{PluginSummary, PluginUiSlot};
 use twatch_core::gateway::{DownloadSnapshot, GatewayEvent, SessionSnapshot, ToastLevel};
 
 use crate::state::AppState;
@@ -49,6 +49,11 @@ enum WsFrame {
     },
     PluginUi {
         revision: u64,
+        slots: Vec<PluginUiSlot>,
+    },
+    Plugins {
+        revision: u64,
+        plugins: Vec<PluginSummary>,
         slots: Vec<PluginUiSlot>,
     },
 }
@@ -97,12 +102,11 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         return;
     }
     let initial_ui = state.plugins.ui_slots();
-    if !initial_ui.is_empty()
-        && let Some(frame) = text_frame(&WsFrame::PluginUi {
-            revision: state.gateway.revision(),
-            slots: initial_ui.clone(),
-        })
-        && sender.send(frame).await.is_err()
+    if let Some(frame) = text_frame(&WsFrame::Plugins {
+        revision: state.gateway.revision(),
+        plugins: state.plugins.summaries(),
+        slots: initial_ui.clone(),
+    }) && sender.send(frame).await.is_err()
     {
         return;
     }
@@ -129,6 +133,15 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         level,
                         message,
                     },
+                    Ok(GatewayEvent::PluginsChanged) => {
+                        let slots = state.plugins.ui_slots();
+                        last_ui = Some(slots.clone());
+                        WsFrame::Plugins {
+                            revision: state.gateway.revision(),
+                            plugins: state.plugins.summaries(),
+                            slots,
+                        }
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         // The client is behind. A full snapshot is cheaper than
                         // replaying a burst of deltas, and the revision guard on
@@ -242,6 +255,16 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serializes_plugin_frames() {
+        let frame = WsFrame::Plugins { revision: 3, plugins: Vec::new(), slots: Vec::new() };
+        let value = serde_json::to_value(&frame).unwrap();
+        assert_eq!(value["type"], "plugins");
+        assert_eq!(value["revision"], 3);
+        assert_eq!(value["plugins"], serde_json::json!([]));
+        assert_eq!(value["slots"], serde_json::json!([]));
+    }
 
     #[test]
     fn parses_client_playback_frames() {
