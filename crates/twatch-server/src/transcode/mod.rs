@@ -512,7 +512,10 @@ async fn rewrite_master_names(dir: &Path, labels: &[String]) -> std::io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
     async fn ffmpeg_available() -> bool {
         Command::new("ffmpeg")
@@ -526,7 +529,8 @@ mod tests {
 
     fn scratch_dir() -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
-        std::env::temp_dir().join(format!("twatch-transcode-{}-{nanos}", std::process::id()))
+        let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("twatch-transcode-{}-{nanos}-{seq}", std::process::id()))
     }
 
     #[tokio::test]

@@ -2,6 +2,7 @@
   lib,
   rustPlatform,
   buildNpmPackage,
+  importNpmLock,
   cmake,
   perl,
   pkg-config,
@@ -11,7 +12,7 @@
   go,
 }:
 let
-  version = "0.3.1";
+  version = "0.3.2";
 
   sourceFilter =
     path: type:
@@ -36,7 +37,8 @@ let
       src = ../web;
       filter = sourceFilter;
     };
-    npmDepsHash = "sha256-UOkxMp1uM5Rp9Ch//Bv1Hxr84fJzBXlmzF9G1L7yPSI=";
+    npmDeps = importNpmLock { npmRoot = ../web; };
+    npmConfigHook = importNpmLock.npmConfigHook;
     installPhase = ''
       runHook preInstall
       mkdir -p $out
