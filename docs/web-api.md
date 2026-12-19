@@ -49,6 +49,8 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/history` | History entries |
 | PATCH | `/api/history` | `{url, name}` — rename a history entry |
 | DELETE | `/api/history` | `{url}` — remove a history entry |
+| POST | `/api/history/delete` | `{urls}` — remove multiple history entries |
+| POST | `/api/history/clear` | Remove all history entries and resume points (files remain on disk) |
 | POST | `/api/history/open` | `{url}` — re-preview a history entry |
 | PUT | `/api/history/progress` | `{url, file, position, duration}` — persist a resume point |
 | GET | `/api/playback` | Live playback session snapshots |

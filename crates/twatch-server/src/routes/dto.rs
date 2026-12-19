@@ -47,6 +47,11 @@ pub struct HistoryUrlRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct HistoryDeleteRequest {
+    pub urls: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ProgressRequest {
     pub url: String,
     pub file: String,

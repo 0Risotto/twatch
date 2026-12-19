@@ -288,6 +288,33 @@ async fn playback_and_plugin_ui_endpoints_start_empty() {
 }
 
 #[tokio::test]
+async fn history_bulk_delete_and_clear_endpoints_are_well_formed() {
+    let response = app()
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/history/delete",
+            serde_json::json!({ "urls": ["magnet:missing"] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["deleted"], 0);
+    assert_eq!(report["failed"][0], "magnet:missing");
+
+    let response = app()
+        .oneshot(json_request("POST", "/api/history/clear", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["deleted"], 0);
+}
+
+#[tokio::test]
 async fn playback_progress_accepts_a_put() {
     let request = Request::builder()
         .uri("/api/history/progress")

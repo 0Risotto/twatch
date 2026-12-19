@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::extract::State;
 
-use twatch_core::gateway::SessionSnapshot;
+use twatch_core::gateway::{DeleteReport, SessionSnapshot};
 
 use super::dto::{
-    HistoryEntryDto, HistoryRenameRequest, HistoryUrlRequest, OkResponse, ProgressRequest,
+    HistoryDeleteRequest, HistoryEntryDto, HistoryRenameRequest, HistoryUrlRequest, OkResponse,
+    ProgressRequest,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -27,6 +28,17 @@ pub async fn delete_history(
 ) -> Result<Json<OkResponse>, ApiError> {
     state.gateway.delete_history(&request.url)?;
     Ok(Json(OkResponse { ok: true }))
+}
+
+pub async fn delete_history_entries(
+    State(state): State<AppState>,
+    Json(request): Json<HistoryDeleteRequest>,
+) -> Json<DeleteReport> {
+    Json(state.gateway.delete_history_entries(&request.urls))
+}
+
+pub async fn clear_history(State(state): State<AppState>) -> Json<DeleteReport> {
+    Json(state.gateway.clear_history())
 }
 
 pub async fn open_history(

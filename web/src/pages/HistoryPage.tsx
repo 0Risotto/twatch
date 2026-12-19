@@ -2,14 +2,25 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Clock3, Download, Pencil, Play, Search, Trash2 } from 'lucide-react'
+import {
+  ArrowUpRight,
+  Check,
+  Clock3,
+  Download,
+  Pencil,
+  Play,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { motion } from 'motion/react'
 
 import type { HistoryEntry, PlaybackProgress } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { displayName, formatDate, formatRelative, formatTime } from '@/lib/format'
-import { riseItem, stagger } from '@/lib/motion'
+import { springs } from '@/lib/motion'
 
 import { useAppStore } from '@/store/app'
 import { useUiStore } from '@/store/ui'
@@ -24,16 +35,191 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
 
+type StatusFilter = 'all' | 'in-progress' | 'finished' | 'watched' | 'saved'
+type HistorySort = 'recent' | 'oldest' | 'progress' | 'name'
+
 interface ResumePoint {
   name: string
   progress: PlaybackProgress
+  fraction: number
+}
+
+interface HistoryRowData {
+  entry: HistoryEntry
+  point: ResumePoint | null
+  fraction: number
+  lastActivity: number
 }
 
 function resumePoint(entry: HistoryEntry): ResumePoint | null {
   const points = Object.entries(entry.progress ?? {})
   if (points.length === 0) return null
   const [name, progress] = points.sort(([, left], [, right]) => right.updatedAt - left.updatedAt)[0]
-  return { name, progress }
+  const fraction = progress.duration > 0 ? Math.min(1, progress.position / progress.duration) : 0
+  return { name, progress, fraction }
+}
+
+function isFinished(fraction: number): boolean {
+  return fraction >= 0.95
+}
+
+function isInProgress(point: ResumePoint | null): boolean {
+  return Boolean(point && point.fraction > 0.01 && point.fraction < 0.95)
+}
+
+function HistoryRow({
+  entry,
+  point,
+  selected,
+  selectMode,
+  busy,
+  onToggleSelect,
+  onOpen,
+  onResume,
+  onRename,
+  onDelete,
+}: {
+  entry: HistoryEntry
+  point: ResumePoint | null
+  selected: boolean
+  selectMode: boolean
+  busy: string | null
+  onToggleSelect: () => void
+  onOpen: () => void
+  onResume: () => void
+  onRename: () => void
+  onDelete: () => void
+}) {
+  const openBusy = busy === `open:${entry.url}`
+  const resumeBusy = busy === `resume:${entry.url}`
+  const rowBusy = openBusy || resumeBusy || busy === 'delete' || busy === 'clear'
+  const fraction = point?.fraction ?? 0
+  const finished = Boolean(point && isFinished(fraction))
+  const inProgress = isInProgress(point)
+  const watchedCount = entry.watchedFiles.length || (entry.watched ? 1 : 0)
+  const savedCount = entry.downloadedFiles.length || (entry.downloaded ? 1 : 0)
+  const lastActivity = Math.max(
+    entry.addedAt,
+    ...Object.values(entry.progress ?? {}).map(progress => progress.updatedAt),
+  )
+
+  return (
+    <motion.article
+      layout
+      transition={springs.smooth}
+      className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
+    >
+      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
+        {selectMode && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selected}
+            aria-label={`Select ${displayName(entry)}`}
+            onClick={onToggleSelect}
+            className={cn(
+              'grid size-5 shrink-0 place-items-center rounded-[4px] border transition-colors',
+              selected
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
+            )}
+          >
+            <Check className="size-3.5" />
+          </button>
+        )}
+        <CoverArt
+          title={displayName(entry)}
+          className="h-[96px] w-16 shrink-0 self-start rounded-[6px]"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 truncate text-[15px] font-semibold text-[var(--fg)]">
+              {displayName(entry)}
+            </p>
+            {inProgress && point && (
+              <Badge tone="stream" dot>
+                In progress · {Math.round(point.fraction * 100)}%
+              </Badge>
+            )}
+            {finished && (
+              <Badge tone="success" dot>
+                Finished
+              </Badge>
+            )}
+            {watchedCount > 0 && <Badge tone="stream">{watchedCount} watched</Badge>}
+            {savedCount > 0 && <Badge tone="success">{savedCount} saved</Badge>}
+          </div>
+          <p
+            className="mt-1.5 truncate font-mono text-[11px] text-[var(--faint)]"
+            title={entry.url}
+          >
+            {entry.url}
+          </p>
+          {point && (
+            <div className="mt-3 max-w-lg">
+              <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
+                <span className="truncate font-mono" title={point.name}>
+                  {point.name}
+                </span>
+                <span className="shrink-0 font-mono tabular">
+                  {formatTime(point.progress.position)} / {formatTime(point.progress.duration)}
+                </span>
+              </div>
+              <div className="mt-1.5">
+                <ProgressBar
+                  progress={fraction}
+                  tone={finished ? 'success' : 'stream'}
+                  height={5}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="hidden shrink-0 text-right sm:block">
+          <p className="text-xs text-[var(--muted)]">{formatRelative(lastActivity)}</p>
+          <p className="mt-0.5 text-[11px] text-[var(--faint)]">{formatDate(entry.addedAt)}</p>
+        </div>
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {point && (
+            <Button
+              variant="primary"
+              size="sm"
+              loading={resumeBusy}
+              disabled={rowBusy}
+              onClick={onResume}
+            >
+              <Play className="size-3.5" />
+              Resume
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={openBusy}
+            disabled={rowBusy}
+            onClick={onOpen}
+          >
+            Reopen
+            <ArrowUpRight className="size-3.5" />
+          </Button>
+          <IconButton label="Rename history entry" size="sm" onClick={onRename} disabled={rowBusy}>
+            <Pencil className="size-3.5" />
+          </IconButton>
+          <IconButton
+            label="Delete history entry"
+            variant="danger"
+            size="sm"
+            onClick={onDelete}
+            disabled={rowBusy}
+          >
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        </div>
+      </div>
+    </motion.article>
+  )
 }
 
 export function HistoryPage() {
@@ -44,19 +230,106 @@ export function HistoryPage() {
 
   const history = useQuery({ queryKey: ['history'], queryFn: api.history })
   const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [sort, setSort] = useState<HistorySort>('recent')
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedUrls, setSelectedUrls] = useState<Set<string>>(() => new Set())
   const [renameTarget, setRenameTarget] = useState<HistoryEntry | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [deleteTarget, setDeleteTarget] = useState<HistoryEntry | null>(null)
+  const [deleteTargets, setDeleteTargets] = useState<HistoryEntry[]>([])
+  const [clearOpen, setClearOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
 
-  const entries = useMemo(() => {
-    const all = [...(history.data ?? [])].reverse()
+  const rows = useMemo<HistoryRowData[]>(() => {
+    const list = [...(history.data ?? [])].reverse()
+    return list.map(entry => {
+      const point = resumePoint(entry)
+      const fraction = point?.fraction ?? 0
+      const lastActivity = Math.max(
+        entry.addedAt,
+        ...Object.values(entry.progress ?? {}).map(progress => progress.updatedAt),
+      )
+      return { entry, point, fraction, lastActivity }
+    })
+  }, [history.data])
+
+  const total = rows.length
+  const inProgressCount = rows.filter(row => isInProgress(row.point)).length
+  const watchedCount = rows.filter(
+    row => row.entry.watched || row.entry.watchedFiles.length > 0,
+  ).length
+  const savedCount = rows.filter(
+    row => row.entry.downloaded || row.entry.downloadedFiles.length > 0,
+  ).length
+
+  const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    if (!needle) return all
-    return all.filter(entry =>
-      `${displayName(entry)} ${entry.torrentName} ${entry.url}`.toLowerCase().includes(needle),
-    )
-  }, [history.data, query])
+    const list = rows.filter(({ entry, point, fraction }) => {
+      if (status === 'in-progress' && !isInProgress(point)) return false
+      if (status === 'finished' && !(point && isFinished(fraction))) return false
+      if (status === 'watched' && !(entry.watched || entry.watchedFiles.length > 0)) {
+        return false
+      }
+      if (status === 'saved' && !(entry.downloaded || entry.downloadedFiles.length > 0)) {
+        return false
+      }
+      if (!needle) return true
+      const haystack = [
+        displayName(entry),
+        entry.torrentName,
+        entry.url,
+        ...entry.watchedFiles,
+        ...entry.downloadedFiles,
+        ...Object.keys(entry.progress ?? {}),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(needle)
+    })
+    return list.sort((left, right) => {
+      if (sort === 'recent') return right.lastActivity - left.lastActivity
+      if (sort === 'oldest') return left.lastActivity - right.lastActivity
+      if (sort === 'progress') {
+        return right.fraction - left.fraction || right.lastActivity - left.lastActivity
+      }
+      return displayName(left.entry).localeCompare(displayName(right.entry))
+    })
+  }, [query, rows, sort, status])
+
+  const selectedEntries = useMemo(
+    () => rows.map(row => row.entry).filter(entry => selectedUrls.has(entry.url)),
+    [rows, selectedUrls],
+  )
+  const allVisibleSelected =
+    visible.length > 0 && visible.every(({ entry }) => selectedUrls.has(entry.url))
+
+  const toggleSelected = (url: string) => {
+    setSelectedUrls(current => {
+      const next = new Set(current)
+      if (next.has(url)) next.delete(url)
+      else next.add(url)
+      return next
+    })
+  }
+
+  const toggleSelectAllVisible = () => {
+    setSelectedUrls(current => {
+      const next = new Set(current)
+      if (allVisibleSelected) {
+        for (const { entry } of visible) next.delete(entry.url)
+      } else {
+        for (const { entry } of visible) next.add(entry.url)
+      }
+      return next
+    })
+  }
+
+  const toggleSelectMode = () => {
+    setSelectMode(current => {
+      if (current) setSelectedUrls(new Set())
+      return !current
+    })
+  }
 
   const open = async (entry: HistoryEntry) => {
     setBusy(`open:${entry.url}`)
@@ -78,7 +351,10 @@ export function HistoryPage() {
     try {
       const session = await api.openHistory(entry.url)
       setSession(session)
-      const file = session.files.find(item => item.name === point.name)
+      const base = point.name.split(/[\\/]/).pop()
+      const file =
+        session.files.find(item => item.name === point.name) ??
+        session.files.find(item => item.name.split(/[\\/]/).pop() === base)
       if (!file) {
         addToast('warning', 'That file is no longer in the torrent')
         navigate('/torrent')
@@ -108,19 +384,64 @@ export function HistoryPage() {
     }
   }
 
-  const remove = async () => {
-    if (!deleteTarget) return
+  const removeTargets = async () => {
+    if (deleteTargets.length === 0) return
     setBusy('delete')
     try {
-      await api.deleteHistory(deleteTarget.url)
+      const urls = deleteTargets.map(entry => entry.url)
+      const report =
+        urls.length === 1
+          ? await api.deleteHistory(urls[0]).then(() => ({ deleted: 1, failed: [] as string[] }))
+          : await api.deleteHistoryEntries(urls)
       await history.refetch()
-      setDeleteTarget(null)
-      addToast('success', 'Removed from history')
+      const failed = new Set(report.failed)
+      setSelectedUrls(
+        current => new Set([...current].filter(url => !urls.includes(url) || failed.has(url))),
+      )
+      setDeleteTargets([])
+      if (report.failed.length > 0) {
+        addToast('warning', `Removed ${report.deleted}; ${report.failed.length} failed`)
+      } else {
+        addToast(
+          'success',
+          urls.length === 1 ? 'Removed from history' : `Removed ${urls.length} entries`,
+        )
+      }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not delete entry')
+      addToast('error', error instanceof Error ? error.message : 'Could not delete entries')
     } finally {
       setBusy(null)
     }
+  }
+
+  const clearHistory = async () => {
+    setBusy('clear')
+    try {
+      const report = await api.clearHistory()
+      await history.refetch()
+      setClearOpen(false)
+      setSelectedUrls(new Set())
+      if (report.failed.length > 0) {
+        addToast('warning', `Cleared ${report.deleted}; ${report.failed.length} failed`)
+      } else {
+        addToast(
+          'success',
+          report.deleted === 1
+            ? 'Cleared 1 history entry'
+            : `Cleared ${report.deleted} history entries`,
+        )
+      }
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not clear history')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const resetFilters = () => {
+    setQuery('')
+    setStatus('all')
+    setSort('recent')
   }
 
   return (
@@ -128,33 +449,142 @@ export function HistoryPage() {
       <PageHeader
         title="History"
         actions={
-          <Button variant="primary" size="sm" onClick={() => setAddTorrentOpen(true)}>
-            <Download className="size-4" />
-            Add torrent
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={total === 0}
+              onClick={() => setClearOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              Clear history
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setAddTorrentOpen(true)}>
+              <Download className="size-4" />
+              Add torrent
+            </Button>
+          </>
         }
       />
 
-      <div className="panel p-4 sm:p-5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[var(--muted)]" />
-          <input
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Filter by name or URL…"
-            aria-label="Filter history"
-            className="h-12 w-full rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-11 pr-4 text-[15px] text-[var(--fg)] outline-none transition placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
-          />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Entries
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{total}</p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            In progress
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">
+            {inProgressCount}
+          </p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Watched
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{watchedCount}</p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Saved
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--success)]">{savedCount}</p>
         </div>
       </div>
 
+      <div className="panel flex flex-wrap items-center gap-4 p-4">
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+          <input
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Filter by title, file, or URL…"
+            aria-label="Filter history"
+            className="h-11 w-full rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] pl-10 pr-4 text-[13px] text-[var(--fg)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--accent)]"
+          />
+        </div>
+        <select
+          value={status}
+          onChange={event => setStatus(event.target.value as StatusFilter)}
+          aria-label="Filter by status"
+          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        >
+          <option value="all">All entries</option>
+          <option value="in-progress">In progress</option>
+          <option value="finished">Finished</option>
+          <option value="watched">Watched</option>
+          <option value="saved">Saved</option>
+        </select>
+        <select
+          value={sort}
+          onChange={event => setSort(event.target.value as HistorySort)}
+          aria-label="Sort history"
+          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        >
+          <option value="recent">Recent activity</option>
+          <option value="oldest">Oldest activity</option>
+          <option value="progress">Progress</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        <span className="text-xs text-[var(--muted)]">{visible.length} shown</span>
+        <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
+          {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
+          {selectMode ? 'Done' : 'Select'}
+        </Button>
+      </div>
+
+      {selectMode && (
+        <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+          <span className="text-[13px] font-medium text-[var(--fg)]">
+            {selectedUrls.size} selected
+          </span>
+          <Button variant="secondary" size="sm" onClick={toggleSelectAllVisible}>
+            {allVisibleSelected ? 'Clear shown' : 'Select all shown'}
+          </Button>
+          {selectedUrls.size > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setSelectedUrls(new Set())}>
+              Clear
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            size="sm"
+            className="ml-auto"
+            disabled={selectedEntries.length === 0}
+            onClick={() => setDeleteTargets(selectedEntries)}
+          >
+            <Trash2 className="size-3.5" />
+            Remove {selectedEntries.length > 0 ? selectedEntries.length : ''}
+          </Button>
+        </div>
+      )}
+
       {history.isLoading && <SkeletonRows count={5} />}
 
-      {!history.isLoading && entries.length === 0 && (
+      {history.isError && (
         <EmptyState
           icon={<Clock3 className="size-6" />}
-          title={query ? 'No matching history' : 'No history'}
-          description={query ? 'Try a different filter.' : 'Opened torrents appear here.'}
+          title="Could not read history"
+          description={
+            history.error instanceof Error ? history.error.message : 'The daemon did not respond.'
+          }
+          action={
+            <Button variant="secondary" onClick={() => void history.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      )}
+
+      {!history.isLoading && !history.isError && total === 0 && (
+        <EmptyState
+          icon={<Clock3 className="size-6" />}
+          title="No history"
+          description="Opened torrents appear here."
           action={
             <Button variant="secondary" onClick={() => setAddTorrentOpen(true)}>
               Add torrent
@@ -163,99 +593,40 @@ export function HistoryPage() {
         />
       )}
 
-      {entries.length > 0 && (
-        <motion.div variants={stagger} initial="initial" animate="animate" className="space-y-3">
-          {entries.map(entry => {
-            const point = resumePoint(entry)
-            const fraction = point?.progress.duration
-              ? Math.min(1, point.progress.position / point.progress.duration)
-              : 0
-            return (
-              <motion.div
-                key={entry.url}
-                variants={riseItem}
-                className="group flex flex-wrap items-center gap-4 rounded-[14px] border border-[var(--border-soft)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] px-4 py-4 transition-colors hover:border-[var(--border-strong)]"
-              >
-                <CoverArt title={displayName(entry)} className="h-[84px] w-14 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-[15px] font-medium text-[var(--fg)]">
-                      {displayName(entry)}
-                    </p>
-                    {entry.watchedFiles.length > 0 && (
-                      <Badge tone="stream">{entry.watchedFiles.length} watched</Badge>
-                    )}
-                    {entry.downloadedFiles.length > 0 && (
-                      <Badge tone="success">{entry.downloadedFiles.length} saved</Badge>
-                    )}
-                  </div>
-                  <p className="mt-1.5 truncate font-mono text-[11px] text-[var(--faint)]">
-                    {entry.url}
-                  </p>
-                  {point && (
-                    <div className="mt-3 max-w-md">
-                      <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
-                        <span className="truncate">{point.name}</span>
-                        <span className="shrink-0 font-mono tabular">
-                          {formatTime(point.progress.position)} /{' '}
-                          {formatTime(point.progress.duration)}
-                        </span>
-                      </div>
-                      <div className="mt-1.5">
-                        <ProgressBar progress={fraction} tone="stream" height={4} />
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <div className="hidden shrink-0 text-right sm:block">
-                  <p className="text-xs text-[var(--muted)]">{formatRelative(entry.addedAt)}</p>
-                  <p className="mt-0.5 text-[11px] text-[var(--faint)]">
-                    {formatDate(entry.addedAt)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {point && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={busy === `resume:${entry.url}`}
-                      onClick={() => void resume(entry)}
-                    >
-                      <Play className="size-3.5" />
-                      Resume
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={busy === `open:${entry.url}`}
-                    onClick={() => void open(entry)}
-                  >
-                    Reopen
-                    <ArrowUpRight className="size-3.5" />
-                  </Button>
-                  <IconButton
-                    label="Rename history entry"
-                    size="sm"
-                    onClick={() => {
-                      setRenameTarget(entry)
-                      setRenameValue(displayName(entry))
-                    }}
-                  >
-                    <Pencil className="size-3.5" />
-                  </IconButton>
-                  <IconButton
-                    label="Delete history entry"
-                    size="sm"
-                    onClick={() => setDeleteTarget(entry)}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </IconButton>
-                </div>
-              </motion.div>
-            )
-          })}
-        </motion.div>
+      {!history.isLoading && !history.isError && total > 0 && visible.length === 0 && (
+        <EmptyState
+          icon={<Search className="size-6" />}
+          title="No matching history"
+          description="Try a different search or status filter."
+          action={
+            <Button variant="secondary" onClick={resetFilters}>
+              Clear filters
+            </Button>
+          }
+        />
+      )}
+
+      {visible.length > 0 && (
+        <div className="space-y-3">
+          {visible.map(({ entry, point }) => (
+            <HistoryRow
+              key={entry.url}
+              entry={entry}
+              point={point}
+              selected={selectedUrls.has(entry.url)}
+              selectMode={selectMode}
+              busy={busy}
+              onToggleSelect={() => toggleSelected(entry.url)}
+              onOpen={() => void open(entry)}
+              onResume={() => void resume(entry)}
+              onRename={() => {
+                setRenameTarget(entry)
+                setRenameValue(displayName(entry))
+              }}
+              onDelete={() => setDeleteTargets([entry])}
+            />
+          ))}
+        </div>
       )}
 
       <Modal
@@ -289,26 +660,67 @@ export function HistoryPage() {
       </Modal>
 
       <Modal
-        open={deleteTarget !== null}
+        open={deleteTargets.length > 0}
         onOpenChange={open => {
-          if (!open) setDeleteTarget(null)
+          if (!open) setDeleteTargets([])
         }}
-        title="Remove from history?"
+        title={
+          deleteTargets.length === 1
+            ? 'Remove from history?'
+            : `Remove ${deleteTargets.length} entries from history?`
+        }
         description="The files on disk are not touched. You can add the torrent again later with its magnet."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+            <Button variant="ghost" onClick={() => setDeleteTargets([])}>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy === 'delete'} onClick={() => void remove()}>
+            <Button
+              variant="danger"
+              loading={busy === 'delete'}
+              onClick={() => void removeTargets()}
+            >
               <Trash2 className="size-4" />
-              Remove entry
+              {deleteTargets.length === 1 ? 'Remove entry' : 'Remove entries'}
             </Button>
           </>
         }
       >
-        <p className="truncate text-sm text-[var(--fg)]">
-          {deleteTarget ? displayName(deleteTarget) : ''}
+        {deleteTargets.length === 1 ? (
+          <p className="truncate text-sm text-[var(--fg)]">
+            {deleteTargets[0] ? displayName(deleteTargets[0]) : ''}
+          </p>
+        ) : (
+          <ul className="max-h-64 space-y-1.5 overflow-y-auto text-xs text-[var(--muted)]">
+            {deleteTargets.slice(0, 20).map(entry => (
+              <li key={entry.url} className="truncate">
+                {displayName(entry)}
+              </li>
+            ))}
+            {deleteTargets.length > 20 && <li>+{deleteTargets.length - 20} more</li>}
+          </ul>
+        )}
+      </Modal>
+
+      <Modal
+        open={clearOpen}
+        onOpenChange={setClearOpen}
+        title="Clear all history?"
+        description="This removes all history entries and resume points. Files on disk are not touched."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setClearOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={busy === 'clear'} onClick={() => void clearHistory()}>
+              <Trash2 className="size-4" />
+              Clear history
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--fg)]">
+          This will remove {total} {total === 1 ? 'entry' : 'entries'} from history.
         </p>
       </Modal>
     </div>

@@ -645,6 +645,24 @@ async fn history_is_available() {
 }
 
 #[tokio::test]
+async fn bulk_history_management_removes_entries_and_reports_missing() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:first").await.unwrap();
+    gateway.preview("magnet:second").await.unwrap();
+    gateway.preview("magnet:third").await.unwrap();
+
+    let report = gateway.delete_history_entries(&["magnet:first".into(), "magnet:missing".into()]);
+    assert_eq!(report.deleted, 1);
+    assert_eq!(report.failed, vec!["magnet:missing".to_string()]);
+    assert_eq!(gateway.history().len(), 2);
+
+    let cleared = gateway.clear_history();
+    assert_eq!(cleared.deleted, 2);
+    assert!(gateway.history().is_empty());
+}
+
+#[tokio::test]
 async fn playback_progress_is_persisted_and_clamped() {
     let dir = temp_dir();
     let gateway = gateway(&dir);

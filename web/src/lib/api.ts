@@ -162,6 +162,8 @@ export const api = {
   renameHistory: (url: string, name: string) =>
     patch<{ ok: boolean }>('/api/history', { url, name }),
   deleteHistory: (url: string) => del<{ ok: boolean }>('/api/history', { url }),
+  deleteHistoryEntries: (urls: string[]) => post<DeleteReport>('/api/history/delete', { urls }),
+  clearHistory: () => post<DeleteReport>('/api/history/clear'),
   openHistory: (url: string) => post<SessionSnapshot>('/api/history/open', { url }),
   saveProgress: (url: string, file: string, position: number, duration: number) =>
     put<{ ok: boolean }>('/api/history/progress', { url, file, position, duration }),

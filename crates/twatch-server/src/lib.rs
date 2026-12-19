@@ -70,6 +70,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/history", get(routes::history))
         .route("/api/history", patch(routes::rename_history))
         .route("/api/history", delete(routes::delete_history))
+        .route("/api/history/delete", post(routes::delete_history_entries))
+        .route("/api/history/clear", post(routes::clear_history))
         .route("/api/history/open", post(routes::open_history))
         .route("/api/history/progress", put(routes::save_progress))
         .route("/api/themes", get(routes::themes))
