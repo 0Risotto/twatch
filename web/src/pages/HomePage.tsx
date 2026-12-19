@@ -3,13 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Loader2, Plus, Search, Settings2 } from 'lucide-react'
-import { motion } from 'motion/react'
 
 import type { CatalogItem, CatalogRow, MediaType, PluginSummary } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { formatBytes, pluralize } from '@/lib/format'
-import { stagger } from '@/lib/motion'
 import { useDebounced } from '@/lib/useDebounced'
 
 import { useAppStore } from '@/store/app'
@@ -26,7 +24,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { CatalogItemDialog } from '@/features/catalog/CatalogItemDialog'
 import {
   CatalogPoster,
-  CatalogResultCard,
+  CatalogResultGrid,
   pluginName,
   TYPE_FILTERS,
   typeLabel,
@@ -315,21 +313,7 @@ export function HomePage() {
       )}
 
       {items.length > 0 && (
-        <motion.div
-          variants={stagger}
-          initial="initial"
-          animate="animate"
-          className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3"
-        >
-          {items.map(item => (
-            <CatalogResultCard
-              key={`${item.pluginId}:${item.id}`}
-              item={item}
-              plugins={plugins.data}
-              onOpen={openItem}
-            />
-          ))}
-        </motion.div>
+        <CatalogResultGrid items={items} plugins={plugins.data} onOpen={openItem} />
       )}
 
       <CatalogItemDialog item={selected} plugins={plugins.data} onClose={() => setSelected(null)} />

@@ -6,9 +6,7 @@ import { motion } from 'motion/react'
 import type { CatalogItem, MediaType, PluginSummary } from '@/types/api'
 
 import { cn } from '@/lib/cn'
-import { riseItem } from '@/lib/motion'
-
-import { Badge } from '@/components/ui/Badge'
+import { riseItem, stagger } from '@/lib/motion'
 
 import { CoverArt } from '@/components/CoverArt'
 
@@ -61,7 +59,7 @@ export function CatalogPoster({ item, className }: { item: CatalogItem; classNam
     return (
       <div
         className={cn(
-          'relative overflow-hidden rounded-[2px] border border-[var(--border)] bg-[var(--surface-2)]',
+          'relative overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)]',
           className,
         )}
       >
@@ -95,30 +93,60 @@ export function CatalogResultCard({
       variants={riseItem}
       type="button"
       onClick={() => onOpen(item)}
-      className="panel panel-hover group flex min-w-0 gap-4 overflow-hidden p-4 text-left"
+      className="group min-w-0 text-left"
     >
-      <CatalogPoster item={item} className="h-[150px] w-[102px] shrink-0" />
-      <div className="min-w-0 flex-1">
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          <Badge tone="accent">
-            {TYPE_ICONS[item.type]}
-            {typeLabel(item.type)}
-          </Badge>
-          {item.year && <span className="text-xs text-[var(--muted)]">{item.year}</span>}
-        </div>
-        <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--fg)]">
+      <div className="transition-transform duration-200 group-hover:-translate-y-1">
+        <CatalogPoster
+          item={item}
+          className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
+        />
+      </div>
+      <div className="mt-3 min-w-0 space-y-1.5 px-0.5">
+        <p className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
           {item.title}
         </p>
-        {creators && <p className="mt-1.5 line-clamp-1 text-xs text-[var(--muted)]">{creators}</p>}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[var(--muted)]">
+          <span className="font-semibold text-[var(--accent)]">{typeLabel(item.type)}</span>
+          {item.year && <span>{item.year}</span>}
+          {creators && <span className="line-clamp-1 min-w-0">{creators}</span>}
+        </div>
         {item.description && (
-          <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[var(--muted)]">
+          <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
             {item.description}
           </p>
         )}
-        <p className="mt-3 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
+        <p className="pt-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
           {pluginName(plugins, item.pluginId)}
         </p>
       </div>
     </motion.button>
+  )
+}
+
+export function CatalogResultGrid({
+  items,
+  plugins,
+  onOpen,
+}: {
+  items: CatalogItem[]
+  plugins: PluginSummary[] | undefined
+  onOpen: (item: CatalogItem) => void
+}) {
+  return (
+    <motion.div
+      variants={stagger}
+      initial="initial"
+      animate="animate"
+      className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6"
+    >
+      {items.map(item => (
+        <CatalogResultCard
+          key={`${item.pluginId}:${item.id}`}
+          item={item}
+          plugins={plugins}
+          onOpen={onOpen}
+        />
+      ))}
+    </motion.div>
   )
 }
