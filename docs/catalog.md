@@ -82,7 +82,8 @@ album, isbn, metadata
 Type-specific data stays in the same normalized shape:
 
 - series/anime: `episodes` (with normalized `season`, `episode`, and
-  `absoluteNumber`; `id` remains an opaque plugin-local reference)
+  `absoluteNumber`, plus optional `thumbnail` and `description`; `id` remains an
+  opaque plugin-local reference)
 - music: `tracks`, `artists`, `album`
 - books: `authors`, `isbn`
 
@@ -539,7 +540,7 @@ Library, downloads, and player routes are unchanged.
 - **Home** page: unified catalog browsing with query, media-type filters, merged plugin/local results, source labels, a local library shelf, browse shelves from manifest-declared catalog rows, and an active-session resume card. `/catalog` redirects here for compatibility.
 - **Search** page: focused search across installed plugin and local library catalog items with media-type filters and item/release details.
 - **Add torrent** dialog: opened from Home, History, or the command palette on any page; previews magnet/`.torrent` links and routes plain titles to Search.
-- **Item detail**: artwork, description, creators, episodes/tracks, releases.
+- **Item detail**: artwork, description, creators, visual episodes/tracks, and releases with file hints.
 - **Book reader**: custom shell with compact title bar, contents/notes/bookmarks and the reading surface combined in one card, a collapsible chapter pane with active-section highlighting and auto-expansion, scrollable EPUB/PDF stages, a translucent bottom-center page navigator, a full-width bottom progress line, EPUB selections with highlights/notes/copy, PDF text selection and page notes, accelerated keyboard scrolling, font sizing, two-page EPUB/PDF modes, multi-book tabs, bookmarks, and resumable local state.
 - **Book import**: HTTP book releases are downloaded into `downloads/books` and
   opened through the local reader.

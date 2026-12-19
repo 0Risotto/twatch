@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { ArrowRight, Eye, Play, RefreshCw, TriangleAlert } from 'lucide-react'
+import { ArrowRight, ChevronDown, Eye, Play, RefreshCw, TriangleAlert } from 'lucide-react'
 
 import type { FileSnapshot, SessionSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { canPreview, fileKind, FileTypeIcon, isAudio, isImage, MediaIcon } from '@/lib/fileIcons'
 import { formatBytes, pluralize } from '@/lib/format'
 
@@ -70,6 +71,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [watching, setWatching] = useState<number | null>(null)
+  const [showAllFiles, setShowAllFiles] = useState(false)
 
   const targetUrl = target?.url ?? null
 
@@ -80,6 +82,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
     setError(null)
     setLoading(true)
     setWatching(null)
+    setShowAllFiles(false)
     api
       .preview(targetUrl)
       .then(session => {
@@ -130,6 +133,9 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
   const visibleFiles = orderedFiles.slice(0, MAX_VISIBLE_FILES)
   const hasFileHint = target?.fileIndex != null || Boolean(target?.filename?.trim())
   const hintMissed = Boolean(current && hasFileHint && !suggested)
+  const focusedSuggested = Boolean(suggested) && !showAllFiles
+  const suggestedAction = suggested ? actionFor(suggested.name) : null
+  const SuggestedActionIcon = suggestedAction?.icon
 
   return (
     <Modal
@@ -139,7 +145,11 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
       }}
       title={title}
       description={description}
-      maxWidth={640}
+      maxWidth={780}
+      className="rounded-[10px]"
+      headerClassName="px-7 py-6"
+      titleClassName="text-[20px] leading-tight tracking-[-0.02em]"
+      bodyClassName="max-h-[min(82vh,860px)] px-7 py-7"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -157,11 +167,11 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         </>
       }
     >
-      <div className="flex gap-4">
+      <div className="flex gap-5">
         {coverTitle ? (
           <CoverArt title={coverTitle} className="h-[150px] w-[100px] shrink-0" eager />
         ) : (
-          <div className="grid h-[150px] w-[100px] shrink-0 place-items-center rounded-[2px] border border-[var(--border)] bg-[var(--surface-2)]">
+          <div className="grid h-[150px] w-[100px] shrink-0 place-items-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)]">
             <MediaIcon name="torrent" className="size-10 opacity-70" />
           </div>
         )}
@@ -170,16 +180,16 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               {loading ? 'Reading torrent' : error ? 'Preview unavailable' : 'Ready'}
             </p>
-            <p className="mt-1 break-words text-sm font-medium leading-snug text-[var(--fg)]">
+            <p className="mt-1 break-words text-[15px] font-semibold leading-snug text-[var(--fg)]">
               {title}
             </p>
           </div>
           {current && (
             <div className="flex flex-wrap gap-2 text-[11px] text-[var(--muted)]">
-              <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
+              <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
                 {pluralize(current.files.length, 'file')}
               </span>
-              <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
+              <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-1">
                 {formatBytes(current.totalSize)}
               </span>
             </div>
@@ -191,7 +201,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
             </div>
           )}
           {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-[color-mix(in_srgb,var(--danger)_24%,var(--border-soft))] bg-[color-mix(in_srgb,var(--danger)_7%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">
+            <div className="flex items-start gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--danger)_24%,var(--border-soft))] bg-[color-mix(in_srgb,var(--danger)_7%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>
             </div>
@@ -199,8 +209,8 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         </div>
       </div>
 
-      <section className="mt-5 border-t border-[var(--border-soft)] pt-4" aria-busy={loading}>
-        <div className="mb-2 flex items-center justify-between gap-3">
+      <section className="mt-6 border-t border-[var(--border-soft)] pt-5" aria-busy={loading}>
+        <div className="mb-3 flex items-center justify-between gap-3">
           <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
             Files
           </h3>
@@ -214,7 +224,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         {loading && <SkeletonRows count={5} />}
 
         {!loading && error && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-3">
+          <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-3">
             <p className="text-xs text-[var(--muted)]">The file list could not be loaded.</p>
             <Button variant="secondary" size="sm" onClick={() => setAttempt(value => value + 1)}>
               <RefreshCw className="size-3.5" />
@@ -224,7 +234,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         )}
 
         {!loading && !error && visibleFiles.length === 0 && (
-          <p className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-3 text-xs text-[var(--muted)]">
+          <p className="rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-3 text-xs text-[var(--muted)]">
             This torrent did not report any files.
           </p>
         )}
@@ -232,58 +242,118 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
         {!loading && !error && visibleFiles.length > 0 && (
           <>
             {hintMissed && (
-              <p className="mb-2 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2 text-[10px] text-[var(--muted)]">
+              <p className="mb-3 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2 text-[10px] text-[var(--muted)]">
                 The suggested file was not found in this torrent.
               </p>
             )}
-            <ul className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-lg border border-[var(--border-soft)] bg-[var(--surface-2)]">
-              {visibleFiles.map(file => {
-                const action = actionFor(file.name)
-                const ActionIcon = action?.icon
-                const isSuggested = suggested?.index === file.index
-                return (
-                  <li
-                    key={file.index}
-                    data-suggested={isSuggested ? 'true' : undefined}
-                    className={
-                      isSuggested
-                        ? 'flex items-center gap-2.5 bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-3 py-2.5'
-                        : 'flex items-center gap-2.5 px-3 py-2.5'
-                    }
-                  >
-                    <FileTypeIcon name={file.name} className="size-4" />
-                    <span
-                      title={file.name}
-                      className="min-w-0 flex-1 truncate text-xs text-[var(--fg)]"
+
+            {suggested && files.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllFiles(value => !value)}
+                className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--fg)]"
+              >
+                <ChevronDown
+                  className={cn('size-3.5 transition-transform', showAllFiles && 'rotate-180')}
+                />
+                {showAllFiles
+                  ? 'Show suggested file only'
+                  : `Show all ${files.length} files in torrent`}
+              </button>
+            )}
+
+            {focusedSuggested && suggested ? (
+              <div
+                data-suggested="true"
+                className="rounded-[10px] border border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface-2))] p-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                    Suggested file
+                  </h4>
+                  <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                    Suggested
+                  </span>
+                </div>
+                <div className="mt-3 flex items-center gap-3">
+                  <FileTypeIcon name={suggested.name} className="size-5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className="truncate text-sm font-semibold text-[var(--fg)]"
+                      title={suggested.name}
                     >
-                      {file.name}
-                    </span>
-                    {isSuggested && (
-                      <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-                        Suggested
-                      </span>
-                    )}
-                    <span className="shrink-0 text-[10px] tabular-nums text-[var(--muted)]">
-                      {formatBytes(file.size)}
-                    </span>
-                    {action && ActionIcon && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={watching === file.index}
-                        disabled={watching !== null && watching !== file.index}
-                        aria-label={`${action.label} ${file.name}`}
-                        onClick={() => void watch(file)}
-                        className="h-7 shrink-0 gap-1 px-2 text-[10px]"
+                      {suggested.name}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--muted)]">
+                      {formatBytes(suggested.size)}
+                    </p>
+                  </div>
+                  {suggestedAction && SuggestedActionIcon && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={watching === suggested.index}
+                      disabled={watching !== null && watching !== suggested.index}
+                      aria-label={`${suggestedAction.label} ${suggested.name}`}
+                      onClick={() => void watch(suggested)}
+                      className="shrink-0 gap-1.5"
+                    >
+                      <SuggestedActionIcon className="size-3.5" />
+                      {suggestedAction.label}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)]">
+                {visibleFiles.map(file => {
+                  const action = actionFor(file.name)
+                  const ActionIcon = action?.icon
+                  const isSuggested = suggested?.index === file.index
+                  return (
+                    <li
+                      key={file.index}
+                      data-suggested={isSuggested ? 'true' : undefined}
+                      className={
+                        isSuggested
+                          ? 'flex items-center gap-2.5 bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] px-3 py-2.5'
+                          : 'flex items-center gap-2.5 px-3 py-2.5'
+                      }
+                    >
+                      <FileTypeIcon name={file.name} className="size-4" />
+                      <span
+                        title={file.name}
+                        className="min-w-0 flex-1 truncate text-xs text-[var(--fg)]"
                       >
-                        <ActionIcon className="size-3" />
-                        {action.label}
-                      </Button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+                        {file.name}
+                      </span>
+                      {isSuggested && (
+                        <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                          Suggested
+                        </span>
+                      )}
+                      <span className="shrink-0 text-[10px] tabular-nums text-[var(--muted)]">
+                        {formatBytes(file.size)}
+                      </span>
+                      {action && ActionIcon && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={watching === file.index}
+                          disabled={watching !== null && watching !== file.index}
+                          aria-label={`${action.label} ${file.name}`}
+                          onClick={() => void watch(file)}
+                          className="h-7 shrink-0 gap-1 px-2 text-[10px]"
+                        >
+                          <ActionIcon className="size-3" />
+                          {action.label}
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
             {files.length > visibleFiles.length && (
               <p className="mt-2 text-[10px] text-[var(--faint)]">
                 Showing {visibleFiles.length} of {files.length} files. Open the torrent to see the

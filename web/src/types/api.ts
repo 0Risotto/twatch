@@ -5,6 +5,7 @@ import type { SessionSnapshot } from './generated/SessionSnapshot'
 import type { ToastLevel } from './generated/ToastLevel'
 
 export type { BootstrapSnapshot } from './generated/BootstrapSnapshot'
+export type { CatalogEpisode } from './generated/CatalogEpisode'
 export type { CatalogFailure } from './generated/CatalogFailure'
 export type { CatalogItem } from './generated/CatalogItem'
 export type { CatalogItemPage } from './generated/CatalogItemPage'

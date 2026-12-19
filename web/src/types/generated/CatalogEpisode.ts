@@ -7,4 +7,12 @@
  * `absolute_number` are normalized identities so release providers can match
  * an episode without knowing how the metadata plugin labels it.
  */
-export type CatalogEpisode = { id: string, title: string, season: number | null, episode: number | null, absoluteNumber: number | null, released: string | null, };
+export type CatalogEpisode = { id: string, title: string, season: number | null, episode: number | null, absoluteNumber: number | null, released: string | null, 
+/**
+ * Optional artwork for the episode (usually a 16:9 still).
+ */
+thumbnail: string | null, 
+/**
+ * Optional episode summary.
+ */
+description: string | null, };

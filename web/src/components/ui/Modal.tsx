@@ -16,6 +16,9 @@ interface ModalProps {
   footer?: React.ReactNode
   maxWidth?: number
   className?: string
+  headerClassName?: string
+  titleClassName?: string
+  bodyClassName?: string
 }
 
 export function Modal({
@@ -27,6 +30,9 @@ export function Modal({
   footer,
   maxWidth = 560,
   className,
+  headerClassName,
+  titleClassName,
+  bodyClassName,
 }: ModalProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -58,9 +64,19 @@ export function Modal({
                 )}
                 style={{ maxWidth }}
               >
-                <div className="flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-6 py-5">
+                <div
+                  className={cn(
+                    'flex items-start justify-between gap-4 border-b border-[var(--border-soft)] px-6 py-5',
+                    headerClassName,
+                  )}
+                >
                   <div className="min-w-0">
-                    <Dialog.Title className="break-words pr-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--fg)]">
+                    <Dialog.Title
+                      className={cn(
+                        'break-words pr-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--fg)]',
+                        titleClassName,
+                      )}
+                    >
                       {title}
                     </Dialog.Title>
                     {description && (
@@ -75,7 +91,11 @@ export function Modal({
                     </IconButton>
                   </Dialog.Close>
                 </div>
-                <div className="max-h-[min(72vh,680px)] overflow-y-auto px-6 py-5">{children}</div>
+                <div
+                  className={cn('max-h-[min(72vh,680px)] overflow-y-auto px-6 py-5', bodyClassName)}
+                >
+                  {children}
+                </div>
                 {footer && (
                   <div className="flex items-center justify-end gap-3 border-t border-[var(--border-soft)] px-6 py-4">
                     {footer}

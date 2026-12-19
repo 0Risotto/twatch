@@ -71,6 +71,12 @@ pub struct CatalogEpisode {
     pub absolute_number: Option<u16>,
     #[serde(default)]
     pub released: Option<String>,
+    /// Optional artwork for the episode (usually a 16:9 still).
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+    /// Optional episode summary.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 /// A request for artwork matching an optional title and media kind.

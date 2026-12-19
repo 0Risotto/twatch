@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom'
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionSnapshot } from '@/types/api'
@@ -62,6 +62,12 @@ describe('PreviewDialog release hints', () => {
     vi.mocked(api.covers).mockResolvedValue([])
     renderDialog({ url: session.url, fileIndex: 2 })
 
+    expect(await screen.findByText('Season 1/Episode.02.mkv')).toBeInTheDocument()
+    expect(screen.getByText('Suggested')).toBeInTheDocument()
+    expect(screen.getByText('Suggested file')).toBeInTheDocument()
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 3 files in torrent' }))
     const list = await screen.findByRole('list')
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
     const items = within(list).getAllByRole('listitem')
@@ -75,11 +81,9 @@ describe('PreviewDialog release hints', () => {
     vi.mocked(api.covers).mockResolvedValue([])
     renderDialog({ url: session.url, fileIndex: 99, filename: 'episode.02.mkv' })
 
-    const list = await screen.findByRole('list')
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
-    const items = within(list).getAllByRole('listitem')
-    expect(within(items[0]).getByText('Season 1/Episode.02.mkv')).toBeInTheDocument()
-    expect(within(items[0]).getByText('Suggested')).toBeInTheDocument()
+    expect(await screen.findByText('Season 1/Episode.02.mkv')).toBeInTheDocument()
+    expect(screen.getByText('Suggested')).toBeInTheDocument()
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
   it('notes when the hinted file is not present', async () => {

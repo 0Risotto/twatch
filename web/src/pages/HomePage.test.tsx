@@ -171,10 +171,73 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Preview' }))
 
+    expect(await screen.findByText('Episode.02.mkv')).toBeInTheDocument()
+    expect(screen.getByText('Suggested')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 2 files in torrent' }))
     const list = await screen.findByRole('list')
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
     expect(list).toHaveTextContent('Episode.02.mkv')
-    expect(screen.getByText('Suggested')).toBeInTheDocument()
+  })
+
+  it('shows visual episodes and requests releases for the selected episode', async () => {
+    const seriesItem: CatalogItem = {
+      ...item,
+      id: 'demo-show',
+      type: 'series',
+      title: 'Demo Show',
+      episodes: [
+        {
+          id: 'ep-1',
+          title: 'First Episode',
+          season: 1,
+          episode: 1,
+          absoluteNumber: null,
+          released: null,
+          thumbnail: 'https://example.test/ep-1.jpg',
+          description: 'The story begins.',
+        },
+        {
+          id: 'ep-2',
+          title: 'Second Episode',
+          season: 1,
+          episode: 2,
+          absoluteNumber: null,
+          released: null,
+          thumbnail: 'https://example.test/ep-2.jpg',
+          description: 'Things escalate.',
+        },
+      ],
+    }
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [seriesItem], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(seriesItem)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases: [release] })
+
+    renderPage('/?q=show')
+    await screen.findByText('Demo Show')
+    fireEvent.click(screen.getByRole('button', { name: /Demo Show/ }))
+
+    expect(await screen.findByText('First Episode')).toBeInTheDocument()
+    expect(screen.getByText('The story begins.')).toBeInTheDocument()
+    expect(document.querySelector('img[src="https://example.test/ep-1.jpg"]')).toBeTruthy()
+    await waitFor(() =>
+      expect(api.catalogReleases).toHaveBeenCalledWith(
+        'demo.catalog',
+        'series',
+        'demo-show',
+        'ep-1',
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Second Episode/ }))
+    await waitFor(() =>
+      expect(api.catalogReleases).toHaveBeenCalledWith(
+        'demo.catalog',
+        'series',
+        'demo-show',
+        'ep-2',
+      ),
+    )
   })
 
   it('shows an active torrent session resume card', async () => {
