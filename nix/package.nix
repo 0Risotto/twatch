@@ -11,7 +11,7 @@
   go,
 }:
 let
-  version = "0.3.0";
+  version = "0.3.1";
 
   sourceFilter =
     path: type:
