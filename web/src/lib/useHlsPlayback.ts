@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Hls from 'hls.js'
 import type { RefObject } from 'react'
 
+import { readHlsPreferences, writeHlsPreferences } from './playerPreferences'
+
 export interface HlsAudioTrack {
   id: number
   name: string
@@ -29,6 +31,7 @@ export interface HlsAudioController {
 
 interface HlsPlaybackOptions {
   onAudioController?: (controller: HlsAudioController | null) => void
+  preferenceKey?: string
 }
 
 /**
@@ -46,17 +49,26 @@ export function useHlsPlayback(
   const hlsRef = useRef<Hls | null>(null)
   const audioCallbackRef = useRef(options.onAudioController)
   audioCallbackRef.current = options.onAudioController
+  const preferenceKeyRef = useRef(options.preferenceKey)
+  preferenceKeyRef.current = options.preferenceKey
 
   const selectAudio = useCallback((id: number) => {
     const hls = hlsRef.current
     if (!hls) return
     hls.audioTrack = id
+    const track = (hls.audioTracks ?? []).find(item => item.id === id)
+    writeHlsPreferences(preferenceKeyRef.current, {
+      audioName: track?.name,
+      audioLang: track?.lang,
+    })
   }, [])
 
   const selectQuality = useCallback((id: number | null) => {
     const hls = hlsRef.current
     if (!hls) return
     hls.currentLevel = id === null ? -1 : id
+    const level = id === null ? null : hls.levels?.[id]
+    writeHlsPreferences(preferenceKeyRef.current, { qualityHeight: level?.height ?? null })
   }, [])
 
   const publishAudio = useCallback(() => {
@@ -140,7 +152,49 @@ export function useHlsPlayback(
       }
       setHlsError(true)
     }
-    const onAudio = () => publishAudio()
+    let appliedAudioPreference = false
+    let appliedQualityPreference = false
+    const applyPreferences = () => {
+      const saved = readHlsPreferences(preferenceKeyRef.current)
+      if (!saved) return
+      if (
+        !appliedAudioPreference &&
+        (saved.audioName !== undefined || saved.audioLang !== undefined)
+      ) {
+        const tracks = hls.audioTracks ?? []
+        const match =
+          tracks.find(track => saved.audioName && track.name === saved.audioName) ??
+          tracks.find(track => saved.audioLang && track.lang === saved.audioLang)
+        if (match) {
+          appliedAudioPreference = true
+          hls.audioTrack = match.id
+        } else if (tracks.length > 0) {
+          appliedAudioPreference = true
+        }
+      }
+      if (
+        !appliedQualityPreference &&
+        Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
+      ) {
+        if (saved.qualityHeight === null) {
+          hls.currentLevel = -1
+          appliedQualityPreference = true
+        } else {
+          const levels = hls.levels ?? []
+          const index = levels.findIndex(level => level.height === saved.qualityHeight)
+          if (index >= 0) {
+            appliedQualityPreference = true
+            hls.currentLevel = index
+          } else if (levels.length > 0) {
+            appliedQualityPreference = true
+          }
+        }
+      }
+    }
+    const onAudio = () => {
+      applyPreferences()
+      publishAudio()
+    }
     hls.on(Hls.Events.ERROR, onError)
     hls.on(Hls.Events.MANIFEST_PARSED, onAudio)
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, onAudio)

@@ -829,6 +829,50 @@ async fn local_files_merge_into_plugin_catalog_and_releases() {
 }
 
 #[tokio::test]
+async fn library_files_can_be_deleted_in_bulk() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("One.mp4"), b"one").unwrap();
+    std::fs::write(cache.join("Two.mp4"), b"two").unwrap();
+    std::fs::write(cache.join("Three.mp4"), b"three").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ids: Vec<String> = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .take(2)
+        .map(|entry| entry["id"].as_str().unwrap().to_owned())
+        .collect();
+    let mut request_ids = ids.clone();
+    request_ids.push("missing-id".into());
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/library/delete",
+            serde_json::json!({ "ids": request_ids }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["deleted"], 2);
+    assert_eq!(report["failed"].as_array().unwrap().len(), 1);
+
+    let response = app.oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn recorded_catalog_origin_merges_custom_local_filenames() {
     let dir = temp_dir();
     write_demo_plugin(&dir);

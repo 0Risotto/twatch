@@ -22,8 +22,10 @@ import {
 } from '@/lib/subtitles'
 
 import type { PlaybackTrack } from './playbackTrack'
+import { trackPreferenceKey } from './playbackTrack'
 
 export type SubtitleSize = 'sm' | 'md' | 'lg'
+export type SubtitleBackground = 'soft' | 'solid' | 'none'
 
 export interface ExternalSubtitle {
   name: string
@@ -57,17 +59,34 @@ interface SubtitlePreference {
   name: string | null
   delay: number
   size: SubtitleSize
+  background: SubtitleBackground
+  outline: boolean
 }
 
 const STORAGE_KEY = 'twatch.subtitle-preferences'
 const SIZES: SubtitleSize[] = ['sm', 'md', 'lg']
+const BACKGROUNDS: SubtitleBackground[] = ['soft', 'solid', 'none']
+
+function normalizePreference(value: Partial<SubtitlePreference>): SubtitlePreference {
+  return {
+    name: typeof value.name === 'string' ? value.name : null,
+    delay: typeof value.delay === 'number' && Number.isFinite(value.delay) ? value.delay : 0,
+    size: value.size && SIZES.includes(value.size) ? value.size : 'md',
+    background:
+      value.background && BACKGROUNDS.includes(value.background) ? value.background : 'soft',
+    outline: typeof value.outline === 'boolean' ? value.outline : true,
+  }
+}
 
 function readStore(): Record<string, SubtitlePreference> {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, SubtitlePreference>
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    const parsed = JSON.parse(raw) as Record<string, Partial<SubtitlePreference>>
+    if (!parsed || typeof parsed !== 'object') return {}
+    return Object.fromEntries(
+      Object.entries(parsed).map(([key, value]) => [key, normalizePreference(value)]),
+    )
   } catch {
     return {}
   }
@@ -106,7 +125,7 @@ export function useSubtitleTracks(
   subtitleCanvasRef: RefObject<HTMLCanvasElement | null>,
   externalSubtitle: ExternalSubtitle | null,
 ) {
-  const torrentName = track?.torrentName ?? ''
+  const preferenceKey = trackPreferenceKey(track)
   const torrentId = track?.torrentId ?? null
   const fileName = track?.media.filename ?? ''
   const streamPath = track?.streamPath ?? null
@@ -176,6 +195,8 @@ export function useSubtitleTracks(
   const [selected, setSelected] = useState<string | null>(null)
   const [delay, setDelay] = useState(0)
   const [size, setSize] = useState<SubtitleSize>('md')
+  const [background, setBackground] = useState<SubtitleBackground>('soft')
+  const [outline, setOutline] = useState(true)
   const [assFailed, setAssFailed] = useState(false)
   const baseTimes = useRef(new WeakMap<TextTrackCue, { start: number; end: number }>())
   const tracksRef = useRef(tracks)
@@ -218,17 +239,19 @@ export function useSubtitleTracks(
     setAssFailed(false)
   }, [selected, selectedExtension, selectedExternalContent, streamPath, torrentId])
 
-  // Restore the last choice for this torrent.
+  // Restore the last choice for this series or file.
   useEffect(() => {
-    if (!torrentName || tracks.length === 0) {
+    if (!preferenceKey || tracks.length === 0) {
       setSelected(null)
       return
     }
     const current = tracksRef.current
-    const saved = readStore()[torrentName]
+    const saved = readStore()[preferenceKey]
     if (saved) {
       setDelay(saved.delay)
-      setSize(SIZES.includes(saved.size) ? saved.size : 'md')
+      setSize(saved.size)
+      setBackground(saved.background)
+      setOutline(saved.outline)
       if (saved.name === null) {
         setSelected(null)
         return
@@ -242,7 +265,7 @@ export function useSubtitleTracks(
         setSelected(preferred)
         if (preferred) {
           const store = readStore()
-          store[torrentName] = { ...saved, name: preferred }
+          store[preferenceKey] = { ...saved, name: preferred }
           writeStore(store)
         }
         return
@@ -252,8 +275,10 @@ export function useSubtitleTracks(
     }
     setDelay(0)
     setSize('md')
+    setBackground('soft')
+    setOutline(true)
     setSelected(defaultTrack(fileName, current))
-  }, [fileName, torrentName, trackKey, tracks.length])
+  }, [fileName, preferenceKey, trackKey, tracks.length])
 
   // Loading an external file should select it immediately, after restore.
   useEffect(() => {
@@ -432,21 +457,32 @@ export function useSubtitleTracks(
     }
   }, [applyDelay, mediaRef, streamPath, syncNativeModes, torrentId, trackKey])
 
-  // Apply subtitle size through a CSS variable.
+  // Apply subtitle size, background, and outline through CSS variables.
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
     const pixels = size === 'sm' ? 16 : size === 'lg' ? 26 : 21
+    const backgroundValue =
+      background === 'soft'
+        ? 'rgba(0, 0, 0, 0.62)'
+        : background === 'solid'
+          ? 'rgba(0, 0, 0, 0.92)'
+          : 'transparent'
+    const shadowValue = outline
+      ? '0 1px 3px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9)'
+      : 'none'
     container.style.setProperty('--subtitle-size', `${pixels}px`)
-  }, [containerRef, size, streamPath])
+    container.style.setProperty('--subtitle-bg', backgroundValue)
+    container.style.setProperty('--subtitle-shadow', shadowValue)
+  }, [background, containerRef, outline, size, streamPath])
 
-  // Persist the preference for this torrent.
+  // Persist the preference for this series or file.
   useEffect(() => {
-    if (!torrentName || tracks.length === 0) return
+    if (!preferenceKey || tracks.length === 0) return
     const store = readStore()
-    store[torrentName] = { name: selected, delay, size }
+    store[preferenceKey] = { name: selected, delay, size, background, outline }
     writeStore(store)
-  }, [delay, selected, size, torrentName, trackKey, tracks.length])
+  }, [background, delay, outline, preferenceKey, selected, size, trackKey, tracks.length])
 
   const selectTrack = useCallback((name: string | null) => setSelected(name), [])
   const adjustDelay = useCallback(
@@ -471,6 +507,10 @@ export function useSubtitleTracks(
     resetDelay,
     size,
     setSize,
+    background,
+    setBackground,
+    outline,
+    setOutline,
     selectedIsAss,
   }
 }

@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => ({
     library: vi.fn(),
     rescanLibrary: vi.fn(),
     deleteLibraryFile: vi.fn(),
+    deleteLibraryFiles: vi.fn(),
   },
 }))
 
@@ -175,6 +176,62 @@ describe('LibraryPage', () => {
     renderPage()
 
     expect(await screen.findByText('Demo Show (2026)')).toBeInTheDocument()
+  })
+
+  it('deletes selected files in bulk', async () => {
+    vi.mocked(api.library).mockResolvedValue(entries)
+    vi.mocked(api.deleteLibraryFiles).mockResolvedValue({ deleted: 2, failed: [] })
+    renderPage()
+
+    expect(await screen.findByText('Movie.mkv')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Delete 2/ }))
+    expect(await screen.findByRole('heading', { name: 'Delete 2 files?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete files' }))
+
+    await waitFor(() =>
+      expect(api.deleteLibraryFiles).toHaveBeenCalledWith(
+        expect.arrayContaining(['cache-6d6f766965', 'downloads-73686f77']),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByText('Movie.mkv')).not.toBeInTheDocument())
+    expect(screen.queryByText('Show.mp4')).not.toBeInTheDocument()
+  })
+
+  it('filters linked and unmatched files', async () => {
+    const linked: LibraryEntry = {
+      ...entries[0],
+      catalogLink: {
+        pluginId: 'demo.catalog',
+        itemId: 'demo-show',
+        mediaType: 'series',
+        title: 'Demo Show',
+        year: 2026,
+        episodeId: 'ep-2',
+        season: 1,
+        episode: 2,
+        episodeTitle: 'Second Episode',
+        episodeDescription: null,
+        episodeThumbnail: null,
+      },
+    }
+    vi.mocked(api.library).mockResolvedValue([linked, entries[1]])
+    renderPage()
+
+    await screen.findByText('Movie.mkv')
+    fireEvent.change(screen.getByLabelText('Catalog link filter'), {
+      target: { value: 'linked' },
+    })
+    await waitFor(() => expect(screen.queryByText('Show.mp4')).not.toBeInTheDocument())
+    expect(screen.getByText('Movie.mkv')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Catalog link filter'), {
+      target: { value: 'unmatched' },
+    })
+    await waitFor(() => expect(screen.queryByText('Movie.mkv')).not.toBeInTheDocument())
+    expect(screen.getByText('Show.mp4')).toBeInTheDocument()
   })
 
   it('rescans and updates the list', async () => {

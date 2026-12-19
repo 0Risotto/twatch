@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
@@ -59,7 +59,10 @@ function renderWith(download: Omit<DownloadSnapshot, 'media'>) {
   )
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  window.localStorage.clear()
+})
 
 describe('PlayerPage media modes', () => {
   it('renders video for a movie file', () => {
@@ -131,6 +134,62 @@ describe('PlayerPage media modes', () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     expect(container.textContent).not.toContain('Stream health')
     expect(container.textContent).not.toContain('Playback queue')
+  })
+
+  it('toggles the player shortcuts overlay with question mark', async () => {
+    renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+
+    fireEvent.keyDown(window, { key: '?' })
+    expect(await screen.findByRole('heading', { name: 'Player shortcuts' })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Player shortcuts' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('accepts a dragged subtitle file', async () => {
+    const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    const stage = container.querySelector('.player-stage')
+    expect(stage).not.toBeNull()
+    const content = '1\n00:00:00,000 --> 00:00:02,000\nHello\n'
+    const file = new File([content], 'movie.en.srt', { type: 'application/x-subrip' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
+    const dataTransfer = { types: ['Files'], files: [file] }
+
+    fireEvent.dragOver(stage!, { dataTransfer })
+    expect(await screen.findByText('Drop subtitle file')).toBeInTheDocument()
+    fireEvent.drop(stage!, { dataTransfer })
+
+    await waitFor(() =>
+      expect(
+        Object.keys(window.localStorage).some(
+          key =>
+            key.startsWith('twatch.external-subtitle:') &&
+            window.localStorage.getItem(key)?.includes('movie.en.srt'),
+        ),
+      ).toBe(true),
+    )
+    expect(screen.queryByText('Drop subtitle file')).not.toBeInTheDocument()
+  })
+
+  it('remembers volume and playback rate for the same torrent', async () => {
+    const first = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    const firstVideo = first.container.querySelector('video') as HTMLVideoElement
+    act(() => {
+      firstVideo.volume = 0.35
+      fireEvent(firstVideo, new Event('volumechange'))
+      firstVideo.playbackRate = 1.5
+      fireEvent(firstVideo, new Event('ratechange'))
+    })
+    await waitFor(() =>
+      expect(window.localStorage.getItem('twatch.playback-preferences')).toContain('Test Torrent'),
+    )
+    first.unmount()
+
+    const second = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+    const nextVideo = second.container.querySelector('video') as HTMLVideoElement
+    await waitFor(() => expect(nextVideo.volume).toBeCloseTo(0.35, 2))
+    expect(nextVideo.playbackRate).toBe(1.5)
   })
 
   it('shows a next-up overlay at the end of an episode and lets the user cancel it', async () => {

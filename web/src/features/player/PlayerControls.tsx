@@ -28,7 +28,7 @@ import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
 import type { MediaPlayerState } from './useMediaPlayer'
-import type { SubtitleSize, SubtitleSource } from './useSubtitleTracks'
+import type { SubtitleBackground, SubtitleSize, SubtitleSource } from './useSubtitleTracks'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -41,6 +41,8 @@ interface PlayerControlsProps {
   selectedSubtitle: string | null
   subtitleDelay: number
   subtitleSize: SubtitleSize
+  subtitleBackground: SubtitleBackground
+  subtitleOutline: boolean
   audio: HlsAudioController | null
   externalSubtitleName: string | null
   autoFullscreen: boolean
@@ -63,6 +65,8 @@ interface PlayerControlsProps {
   onSubtitleDelay: (delta: number) => void
   onResetSubtitleDelay: () => void
   onSubtitleSize: (size: SubtitleSize) => void
+  onSubtitleBackground: (background: SubtitleBackground) => void
+  onToggleSubtitleOutline: () => void
 }
 
 function iconButton(active = false) {
@@ -106,6 +110,8 @@ export function PlayerControls({
   selectedSubtitle,
   subtitleDelay,
   subtitleSize,
+  subtitleBackground,
+  subtitleOutline,
   audio,
   externalSubtitleName,
   autoFullscreen,
@@ -128,6 +134,8 @@ export function PlayerControls({
   onSubtitleDelay,
   onResetSubtitleDelay,
   onSubtitleSize,
+  onSubtitleBackground,
+  onToggleSubtitleOutline,
 }: PlayerControlsProps) {
   const [menu, setMenu] = useState<'captions' | 'settings' | 'audio' | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -509,6 +517,47 @@ export function PlayerControls({
                           +.1
                         </button>
                       </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Background
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {(['soft', 'solid', 'none'] as SubtitleBackground[]).map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => onSubtitleBackground(value)}
+                            aria-pressed={subtitleBackground === value}
+                            className={cn(
+                              'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                              subtitleBackground === value
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'text-white/55',
+                            )}
+                          >
+                            {value === 'soft' ? 'Soft' : value === 'solid' ? 'Solid' : 'None'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Outline
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onToggleSubtitleOutline}
+                        aria-pressed={subtitleOutline}
+                        className={cn(
+                          'rounded-[1px] px-2 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                          subtitleOutline
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                            : 'text-white/55',
+                        )}
+                      >
+                        {subtitleOutline ? 'On' : 'Off'}
+                      </button>
                     </div>
                     <div className="my-1 border-t border-white/10" />
                   </>

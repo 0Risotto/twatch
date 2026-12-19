@@ -37,6 +37,17 @@ export interface PlaybackTrack {
   libraryQueue: LibraryEntry[]
 }
 
+/** Stable key used to remember playback/subtitle/HLS choices per series or file. */
+export function trackPreferenceKey(track: PlaybackTrack | null): string {
+  if (!track) return ''
+  const link = track.library?.catalogLink
+  if (link && (link.mediaType === 'series' || link.mediaType === 'anime')) {
+    return `catalog:${link.pluginId}:${link.itemId}`
+  }
+  if (track.source === 'download') return track.torrentName
+  return `library:${track.library?.id ?? track.key}`
+}
+
 function episodeCode(season?: number | null, episode?: number | null): string | null {
   if (season == null || episode == null) return null
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`

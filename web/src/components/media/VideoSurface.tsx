@@ -26,6 +26,7 @@ interface VideoSurfaceProps {
   reloadOnRetry?: boolean
   errorCopy?: VideoSurfaceError | null
   onHlsAudioController?: (controller: HlsAudioController | null) => void
+  preferenceKey?: string
   children?: ReactNode
 }
 
@@ -46,12 +47,14 @@ export function VideoSurface({
   reloadOnRetry = false,
   errorCopy,
   onHlsAudioController,
+  preferenceKey,
   children,
 }: VideoSurfaceProps) {
   const localRef = useRef<HTMLVideoElement | null>(null)
   const resolvedRef = mediaRef ?? localRef
   const { attempt, hlsError, isHls, retry } = useHlsPlayback(source, resolvedRef, {
     onAudioController: onHlsAudioController,
+    preferenceKey,
   })
   useNativeAudioTracks(resolvedRef, !isHls, onHlsAudioController, source)
 

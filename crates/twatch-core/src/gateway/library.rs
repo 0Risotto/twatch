@@ -57,6 +57,22 @@ impl Gateway {
         Ok(DeleteReport { deleted: 1, failed: Vec::new() })
     }
 
+    /// Delete several indexed library files in one request, collecting failures.
+    #[must_use]
+    pub fn delete_library_files(&self, ids: &[String]) -> DeleteReport {
+        let mut report = DeleteReport { deleted: 0, failed: Vec::new() };
+        for id in ids {
+            match self.delete_library_file(id) {
+                Ok(result) => {
+                    report.deleted += result.deleted;
+                    report.failed.extend(result.failed);
+                }
+                Err(_) => report.failed.push(id.clone()),
+            }
+        }
+        report
+    }
+
     fn forget_library_file(&self, id: &str) {
         let mut guard = self.library.write().unwrap_or_else(|e| e.into_inner());
         if let Some(files) = guard.as_mut() {

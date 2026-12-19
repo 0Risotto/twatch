@@ -4,10 +4,12 @@ import type { RefObject } from 'react'
 
 import { api } from '@/lib/api'
 import { formatTime } from '@/lib/format'
+import { readPlaybackPreferences, writePlaybackPreferences } from '@/lib/playerPreferences'
 
 import { useAppStore } from '@/store/app'
 
 import type { PlaybackTrack } from './playbackTrack'
+import { trackPreferenceKey } from './playbackTrack'
 import { PlayerClock } from './playerClock'
 
 export type { BufferedRange } from './playerClock'
@@ -99,6 +101,7 @@ export function useMediaPlayer(
   const label = track?.title ?? ''
   const torrentName = track?.torrentName ?? ''
   const resumePosition = track?.resumePosition ?? null
+  const preferenceKey = trackPreferenceKey(track)
 
   const saveProgress = useCallback(
     (force = false) => {
@@ -187,10 +190,14 @@ export function useMediaPlayer(
       sync()
       setState(previous => updateIfChanged(previous, { waiting: false, error: false }))
     }
-    const onVolume = () =>
+    const onVolume = () => {
       setState(previous => updateIfChanged(previous, { volume: media.volume, muted: media.muted }))
-    const onRate = () =>
+      writePlaybackPreferences(preferenceKey, { volume: media.volume, muted: media.muted })
+    }
+    const onRate = () => {
       setState(previous => updateIfChanged(previous, { rate: media.playbackRate }))
+      writePlaybackPreferences(preferenceKey, { rate: media.playbackRate })
+    }
     const onError = () =>
       setState(previous => updateIfChanged(previous, { error: true, waiting: false }))
     const onLoaded = () => {
@@ -255,6 +262,7 @@ export function useMediaPlayer(
     advertisedDuration,
     clock,
     mediaRef,
+    preferenceKey,
     resumePosition,
     saveProgress,
     streamPath,
@@ -289,16 +297,26 @@ export function useMediaPlayer(
     lastSaved.current = 0
     resumeApplied.current = false
     clock.reset()
+    const saved = readPlaybackPreferences(preferenceKey)
+    const media = mediaRef.current
+    if (media) {
+      if (typeof saved.volume === 'number') media.volume = Math.max(0, Math.min(1, saved.volume))
+      if (typeof saved.muted === 'boolean') media.muted = saved.muted
+      if (typeof saved.rate === 'number') {
+        media.playbackRate = Math.max(0.25, Math.min(4, saved.rate))
+      }
+    }
     setState({
       ...initialState,
-      paused: mediaRef.current?.paused ?? true,
+      paused: media?.paused ?? true,
       duration: advertisedDuration ?? 0,
-      volume: state.volume,
-      muted: state.muted,
+      volume: typeof saved.volume === 'number' ? saved.volume : state.volume,
+      muted: typeof saved.muted === 'boolean' ? saved.muted : state.muted,
+      rate: typeof saved.rate === 'number' ? saved.rate : 1,
     })
     // Intentionally do not depend on volume; this must only run per stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [advertisedDuration, clock, mediaRef, streamPath, track?.key])
+  }, [advertisedDuration, clock, mediaRef, preferenceKey, streamPath, track?.key])
 
   useEffect(() => {
     if (!advertisedDuration || advertisedDuration <= 0) return

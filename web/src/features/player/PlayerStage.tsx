@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { ListVideo, Loader2, Maximize2, Pause, Play, TriangleAlert, X } from 'lucide-react'
+import { ListVideo, Loader2, Maximize2, Pause, Play, TriangleAlert, Upload, X } from 'lucide-react'
 import type { RefObject } from 'react'
 
 import type { QueueFile } from '@/types/api'
@@ -13,6 +13,7 @@ import { VideoSurface } from '@/components/media/VideoSurface'
 
 import { NEXT_UP_SECONDS } from './playbackContext'
 import type { PlaybackQueueDetail, PlaybackTrack } from './playbackTrack'
+import { trackPreferenceKey } from './playbackTrack'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
@@ -23,6 +24,23 @@ import type { useSubtitleTracks } from './useSubtitleTracks'
 
 type Player = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
+
+const PLAYER_SHORTCUTS: Array<[string, string]> = [
+  ['Space / K', 'Play or pause'],
+  ['J / L', 'Seek −10s / +10s'],
+  ['← / →', 'Seek −5s / +5s'],
+  ['Shift + ←/→', 'Seek −30s / +30s'],
+  ['↑ / ↓', 'Volume up / down'],
+  ['M', 'Mute'],
+  ['F', 'Fullscreen'],
+  ['P', 'Picture in picture'],
+  ['C', 'Cycle subtitles'],
+  ['N / B', 'Next / previous file'],
+  ['[ / ]', 'Playback speed − / +'],
+  ['\\', 'Reset speed'],
+  ['Home', 'Start of video'],
+  ['?', 'Toggle this help'],
+]
 
 function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration: number }) {
   const { currentTime } = usePlayerClock(clock)
@@ -188,6 +206,8 @@ export function PlayerStage({
   const [controlsVisible, setControlsVisible] = useState(true)
   const [audioController, setAudioController] = useState<HlsAudioController | null>(null)
   const [playlistOpen, setPlaylistOpen] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const hideTimer = useRef(0)
   const streamUrlRef = useRef(streamUrl)
   const lastTouchAt = useRef(0)
@@ -212,6 +232,24 @@ export function PlayerStage({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [playlistOpen])
+
+  useEffect(() => {
+    if (compact) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key === '?') {
+        event.preventDefault()
+        event.stopPropagation()
+        setShortcutsOpen(open => !open)
+      } else if (event.key === 'Escape' && shortcutsOpen) {
+        event.preventDefault()
+        event.stopPropagation()
+        setShortcutsOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [compact, shortcutsOpen])
 
   useEffect(() => {
     if (streamUrlRef.current === streamUrl) return
@@ -280,6 +318,21 @@ export function PlayerStage({
       onTouchMove={touchGestures.handlers.onTouchMove}
       onTouchEnd={touchGestures.handlers.onTouchEnd}
       onTouchCancel={touchGestures.handlers.onTouchCancel}
+      onDragOver={event => {
+        if (!Array.from(event.dataTransfer.types).includes('Files')) return
+        event.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={event => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        setDragOver(false)
+      }}
+      onDrop={event => {
+        event.preventDefault()
+        setDragOver(false)
+        const file = event.dataTransfer.files?.[0]
+        if (file) onLoadExternalSubtitle(file)
+      }}
     >
       {kind === 'video' && streamUrl && !state.error && (
         <VideoSurface
@@ -295,6 +348,7 @@ export function PlayerStage({
           }}
           onDoubleClick={toggleFullscreen}
           onHlsAudioController={setAudioController}
+          preferenceKey={trackPreferenceKey(track)}
           errorCopy={{
             title: 'Could not prepare browser playback',
             description:
@@ -545,6 +599,16 @@ export function PlayerStage({
         </div>
       )}
 
+      {dragOver && !compact && (
+        <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-2 border-dashed border-[var(--accent)] bg-black/80 p-6 text-center text-white">
+          <div>
+            <Upload className="mx-auto size-8 text-[var(--accent)]" />
+            <p className="mt-3 text-lg font-semibold">Drop subtitle file</p>
+            <p className="mt-1 text-sm text-white/55">SRT, VTT, ASS, or SSA</p>
+          </div>
+        </div>
+      )}
+
       {!compact && nextUpOpen && hasNext && nextQueueFile && (
         <NextUpOverlay
           file={nextQueueFile}
@@ -552,6 +616,46 @@ export function PlayerStage({
           onPlayNow={onNext}
           onCancel={onDismissNextUp}
         />
+      )}
+
+      {shortcutsOpen && !compact && (
+        <div
+          className="absolute inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="w-full max-w-[560px] rounded-[12px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-semibold tracking-[-0.02em]">Player shortcuts</h3>
+                <p className="mt-0.5 text-xs text-white/45">Press Esc or ? to close</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close shortcuts"
+                onClick={() => setShortcutsOpen(false)}
+                className="grid size-8 place-items-center rounded-[6px] text-white/60 hover:bg-white/10 hover:text-white"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <dl className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+              {PLAYER_SHORTCUTS.map(([keys, label]) => (
+                <div
+                  key={keys}
+                  className="flex items-center justify-between gap-3 border-b border-white/8 py-1.5 last:border-0"
+                >
+                  <dt className="text-[12px] text-white/75">{label}</dt>
+                  <dd className="whitespace-nowrap rounded-[4px] border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+                    {keys}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
       )}
 
       {showOverlay && kind !== 'image' && streamUrl && !state.error && (
@@ -626,6 +730,8 @@ export function PlayerStage({
                 selectedSubtitle={subtitles.selected}
                 subtitleDelay={subtitles.delay}
                 subtitleSize={subtitles.size}
+                subtitleBackground={subtitles.background}
+                subtitleOutline={subtitles.outline}
                 audio={audioController}
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
@@ -648,6 +754,8 @@ export function PlayerStage({
                 onSubtitleDelay={subtitles.adjustDelay}
                 onResetSubtitleDelay={subtitles.resetDelay}
                 onSubtitleSize={subtitles.setSize}
+                onSubtitleBackground={subtitles.setBackground}
+                onToggleSubtitleOutline={() => subtitles.setOutline(value => !value)}
               />
             </div>
           )}

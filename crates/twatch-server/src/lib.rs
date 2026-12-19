@@ -46,6 +46,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/downloads/{id}", delete(routes::remove_download))
         .route("/api/library", get(routes::library))
         .route("/api/library/rescan", post(routes::rescan_library))
+        .route("/api/library/delete", post(routes::delete_library_files))
         .route("/api/library/{id}", delete(routes::delete_library))
         .route("/api/books/import", post(routes::import_book))
         .route("/api/plugins", get(routes::list_plugins))

@@ -156,6 +156,7 @@ export const api = {
       `/api/embedded-subtitles/${source}/${encodeURIComponent(String(id))}`,
     ),
   deleteLibraryFile: (id: string) => del<DeleteReport>(`/api/library/${encodeURIComponent(id)}`),
+  deleteLibraryFiles: (ids: string[]) => post<DeleteReport>('/api/library/delete', { ids }),
 
   history: () => request<HistoryEntry[]>('/api/history'),
   renameHistory: (url: string, name: string) =>

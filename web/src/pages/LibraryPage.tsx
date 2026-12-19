@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
+  Check,
   Download,
   FolderOpen,
   HardDrive,
@@ -16,6 +17,7 @@ import {
   Search,
   Trash2,
   Tv,
+  X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
 
@@ -39,24 +41,52 @@ import { PageHeader } from '@/components/PageHeader'
 import { usePlayback } from '@/features/player/playbackContext'
 
 type RootFilter = 'all' | 'cache' | 'downloads'
+type LinkFilter = 'all' | 'linked' | 'unmatched'
 
 const ROOT_LABEL = { cache: 'Cache', downloads: 'Downloads' } as const
 
 function LibraryRow({
   entry,
+  selected,
+  selectMode,
+  onToggleSelect,
   onPlay,
   onDelete,
 }: {
   entry: LibraryEntry
+  selected: boolean
+  selectMode: boolean
+  onToggleSelect: () => void
   onPlay: () => void
   onDelete: () => void
 }) {
   return (
-    <motion.article layout transition={springs.smooth} className="panel overflow-hidden">
+    <motion.article
+      layout
+      transition={springs.smooth}
+      className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
+    >
       <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
+        {selectMode && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selected}
+            aria-label={`Select ${entry.name}`}
+            onClick={onToggleSelect}
+            className={cn(
+              'grid size-5 shrink-0 place-items-center rounded-[4px] border transition-colors',
+              selected
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
+            )}
+          >
+            <Check className="size-3.5" />
+          </button>
+        )}
         <button
           type="button"
-          onClick={onPlay}
+          onClick={selectMode ? onToggleSelect : onPlay}
           className="flex min-w-0 flex-1 items-center gap-4 text-left"
         >
           <span className="grid size-11 shrink-0 place-items-center rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
@@ -142,9 +172,12 @@ export function LibraryPage() {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
   const [root, setRoot] = useState<RootFilter>('all')
+  const [linkFilter, setLinkFilter] = useState<LinkFilter>('all')
   const [sort, setSort] = useState<'largest' | 'recent' | 'name'>('largest')
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scanning, setScanning] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<LibraryEntry | null>(null)
+  const [deleteTargets, setDeleteTargets] = useState<LibraryEntry[]>([])
   const [deleting, setDeleting] = useState(false)
   const library = useQuery({ queryKey: ['library'], queryFn: api.library, staleTime: 30_000 })
 
@@ -153,6 +186,8 @@ export function LibraryPage() {
     const needle = query.trim().toLowerCase()
     const list = entries.filter(entry => {
       if (root !== 'all' && entry.root !== root) return false
+      if (linkFilter === 'linked' && !entry.catalogLink) return false
+      if (linkFilter === 'unmatched' && entry.catalogLink) return false
       if (!needle) return true
       const catalog = entry.catalogLink?.title?.toLowerCase() ?? ''
       return (
@@ -170,10 +205,47 @@ export function LibraryPage() {
       }
       return left.name.localeCompare(right.name)
     })
-  }, [entries, query, root, sort])
+  }, [entries, linkFilter, query, root, sort])
 
+  const selectedEntries = useMemo(
+    () => entries.filter(entry => selectedIds.has(entry.id)),
+    [entries, selectedIds],
+  )
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every(entry => selectedIds.has(entry.id))
   const totalSize = entries.reduce((sum, entry) => sum + entry.size, 0)
-  const cacheCount = entries.filter(entry => entry.root === 'cache').length
+  const cacheEntries = entries.filter(entry => entry.root === 'cache')
+  const downloadEntries = entries.filter(entry => entry.root === 'downloads')
+  const cacheSize = cacheEntries.reduce((sum, entry) => sum + entry.size, 0)
+  const downloadSize = downloadEntries.reduce((sum, entry) => sum + entry.size, 0)
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds(current => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds(current => {
+      const next = new Set(current)
+      if (allFilteredSelected) {
+        for (const entry of filtered) next.delete(entry.id)
+      } else {
+        for (const entry of filtered) next.add(entry.id)
+      }
+      return next
+    })
+  }
+
+  const toggleSelectMode = () => {
+    setSelectMode(current => {
+      if (current) setSelectedIds(new Set())
+      return !current
+    })
+  }
 
   const rescan = async () => {
     if (scanning) return
@@ -190,19 +262,31 @@ export function LibraryPage() {
   }
 
   const remove = async () => {
-    if (!deleteTarget) return
+    if (deleteTargets.length === 0) return
     setDeleting(true)
     try {
-      const report = await api.deleteLibraryFile(deleteTarget.id)
+      const targetIds = deleteTargets.map(entry => entry.id)
+      const report =
+        targetIds.length === 1
+          ? await api.deleteLibraryFile(targetIds[0])
+          : await api.deleteLibraryFiles(targetIds)
+      const failed = new Set(report.failed)
+      const deletedIds = targetIds.filter(id => !failed.has(id))
       queryClient.setQueryData<LibraryEntry[]>(['library'], current =>
-        (current ?? []).filter(entry => entry.id !== deleteTarget.id),
+        (current ?? []).filter(entry => !deletedIds.includes(entry.id)),
       )
-      if (track?.source === 'library' && track.library?.id === deleteTarget.id) deactivate()
-      setDeleteTarget(null)
+      if (track?.source === 'library' && track.library && deletedIds.includes(track.library.id)) {
+        deactivate()
+      }
+      setSelectedIds(current => new Set([...current].filter(id => !deletedIds.includes(id))))
+      setDeleteTargets([])
       if (report.failed.length > 0) {
         addToast('warning', `Deleted ${report.deleted}; ${report.failed.length} failed`)
       } else {
-        addToast('success', 'File deleted')
+        addToast(
+          'success',
+          targetIds.length === 1 ? 'File deleted' : `Deleted ${deletedIds.length} files`,
+        )
       }
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not delete that file')
@@ -223,7 +307,7 @@ export function LibraryPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Files
@@ -234,7 +318,17 @@ export function LibraryPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Cache
           </p>
-          <p className="mt-1.5 font-mono text-base tabular text-[var(--folder)]">{cacheCount}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--folder)]">
+            {cacheEntries.length} · {formatBytes(cacheSize)}
+          </p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Downloads
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">
+            {downloadEntries.length} · {formatBytes(downloadSize)}
+          </p>
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
@@ -275,6 +369,16 @@ export function LibraryPage() {
           ))}
         </div>
         <select
+          value={linkFilter}
+          onChange={event => setLinkFilter(event.target.value as LinkFilter)}
+          aria-label="Catalog link filter"
+          className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        >
+          <option value="all">All files</option>
+          <option value="linked">Linked to catalog</option>
+          <option value="unmatched">Unmatched</option>
+        </select>
+        <select
           value={sort}
           onChange={event => setSort(event.target.value as typeof sort)}
           aria-label="Sort library"
@@ -285,7 +389,37 @@ export function LibraryPage() {
           <option value="name">Name A–Z</option>
         </select>
         <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
+        <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
+          {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
+          {selectMode ? 'Done' : 'Select'}
+        </Button>
       </div>
+
+      {selectMode && (
+        <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+          <span className="text-[13px] font-medium text-[var(--fg)]">
+            {selectedIds.size} selected
+          </span>
+          <Button variant="secondary" size="sm" onClick={toggleSelectAllFiltered}>
+            {allFilteredSelected ? 'Clear shown' : 'Select all shown'}
+          </Button>
+          {selectedIds.size > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+              Clear
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            size="sm"
+            className="ml-auto"
+            disabled={selectedEntries.length === 0}
+            onClick={() => setDeleteTargets(selectedEntries)}
+          >
+            <Trash2 className="size-3.5" />
+            Delete {selectedEntries.length > 0 ? selectedEntries.length : ''}
+          </Button>
+        </div>
+      )}
 
       {library.isLoading && <SkeletonRows count={5} />}
 
@@ -324,6 +458,9 @@ export function LibraryPage() {
             <LibraryRow
               key={entry.id}
               entry={entry}
+              selected={selectedIds.has(entry.id)}
+              selectMode={selectMode}
+              onToggleSelect={() => toggleSelected(entry.id)}
               onPlay={() =>
                 navigate(
                   entry.media.kind === 'book'
@@ -332,7 +469,7 @@ export function LibraryPage() {
                   { state: { from: '/library' } },
                 )
               }
-              onDelete={() => setDeleteTarget(entry)}
+              onDelete={() => setDeleteTargets([entry])}
             />
           ))}
         </div>
@@ -346,25 +483,40 @@ export function LibraryPage() {
       )}
 
       <Modal
-        open={deleteTarget !== null}
+        open={deleteTargets.length > 0}
         onOpenChange={open => {
-          if (!open) setDeleteTarget(null)
+          if (!open) setDeleteTargets([])
         }}
-        title="Delete this file?"
-        description="This removes the file from disk. It cannot be undone."
+        title={
+          deleteTargets.length === 1 ? 'Delete this file?' : `Delete ${deleteTargets.length} files?`
+        }
+        description="This removes the selected files from disk. It cannot be undone."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+            <Button variant="ghost" onClick={() => setDeleteTargets([])}>
               Cancel
             </Button>
             <Button variant="danger" loading={deleting} onClick={() => void remove()}>
               <Trash2 className="size-4" />
-              Delete file
+              {deleteTargets.length === 1 ? 'Delete file' : 'Delete files'}
             </Button>
           </>
         }
       >
-        <p className="break-all font-mono text-xs text-[var(--fg)]">{deleteTarget?.relativePath}</p>
+        {deleteTargets.length === 1 ? (
+          <p className="break-all font-mono text-xs text-[var(--fg)]">
+            {deleteTargets[0]?.relativePath}
+          </p>
+        ) : (
+          <ul className="max-h-64 space-y-1.5 overflow-y-auto font-mono text-xs text-[var(--muted)]">
+            {deleteTargets.slice(0, 20).map(entry => (
+              <li key={entry.id} className="truncate">
+                {entry.relativePath}
+              </li>
+            ))}
+            {deleteTargets.length > 20 && <li>+{deleteTargets.length - 20} more</li>}
+          </ul>
+        )}
       </Modal>
     </div>
   )

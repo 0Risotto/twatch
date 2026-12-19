@@ -285,6 +285,28 @@ describe('useSubtitleTracks ASS rendering', () => {
     await waitFor(() => expect(result.current.loadingEmbedded).toBe(false))
   })
 
+  it('applies and remembers subtitle background and outline preferences', async () => {
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+
+    await waitFor(() => expect(result.current.tracks).toHaveLength(1))
+    act(() => {
+      result.current.setBackground('solid')
+      result.current.setOutline(false)
+    })
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem('twatch.subtitle-preferences') ?? '{}')[
+        'Test Torrent'
+      ]
+      expect(saved.background).toBe('solid')
+      expect(saved.outline).toBe(false)
+    })
+    expect(containerRef.current.style.getPropertyValue('--subtitle-bg')).toBe('rgba(0, 0, 0, 0.92)')
+    expect(containerRef.current.style.getPropertyValue('--subtitle-shadow')).toBe('none')
+  })
+
   it('passes external ASS content to JASSUB and exposes a native fallback track', async () => {
     mockState.instances.length = 0
     const { mediaRef, containerRef, canvasRef } = refs()

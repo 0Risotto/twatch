@@ -39,6 +39,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
+| POST | `/api/library/delete` | `{ids}` — delete multiple library files and return a `DeleteReport` |
 | GET | `/api/catalog/local` | Unmatched local files as catalog items |
 | GET | `/api/catalog/search` | Aggregate plugin search with merged local files |
 | GET | `/api/catalog/item` | Full catalog item metadata |

@@ -65,6 +65,7 @@ function videoRef() {
 
 afterEach(() => {
   mockHls.instances.length = 0
+  window.localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -150,5 +151,42 @@ describe('useHlsPlayback audio tracks', () => {
 
     act(() => controller?.selectQuality?.(null))
     expect(instance.currentLevel).toBe(-1)
+  })
+
+  it('restores and persists HLS audio and quality preferences', async () => {
+    window.localStorage.setItem(
+      'twatch.hls-preferences',
+      JSON.stringify({ Show: { audioName: 'Japanese', qualityHeight: 1080 } }),
+    )
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        onAudioController,
+        preferenceKey: 'Show',
+      }),
+    )
+
+    const instance = mockHls.instances[0]
+    instance.audioTracks = [
+      { id: 0, name: 'English', lang: 'eng', default: true },
+      { id: 1, name: 'Japanese', lang: 'jpn', default: false },
+    ]
+    instance.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+
+    expect(instance.audioTrack).toBe(1)
+    expect(instance.currentLevel).toBe(1)
+    await waitFor(() => expect(onAudioController).toHaveBeenCalled())
+    const controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    expect(controller?.selected).toBe(1)
+    expect(controller?.selectedQuality).toBe(1)
+
+    act(() => controller?.selectQuality?.(0))
+    const saved = JSON.parse(window.localStorage.getItem('twatch.hls-preferences') ?? '{}')
+    expect(saved.Show.qualityHeight).toBe(720)
   })
 })
