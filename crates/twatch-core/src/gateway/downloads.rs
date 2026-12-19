@@ -17,6 +17,7 @@ impl Gateway {
         // creating a second download, a second torrent handle, and a second
         // ffmpeg transcode for the same media.  Renewing the lease also
         // re-selects the file after another episode took the shared selection.
+        let next_index = next_queue_file_index(&queue, file.index);
         let reused = {
             let mut downloads = self.downloads.write().unwrap_or_else(|error| error.into_inner());
             if let Some(index) = downloads.iter().position(|entry| {
@@ -27,16 +28,42 @@ impl Gateway {
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
             }) {
                 let was_paused = downloads[index].state == DownloadState::Paused;
+                let needs_torrent = downloads[index].torrent_id.is_none();
                 downloads[index].touch_stream();
-                if was_paused {
+                downloads[index].error = None;
+                if needs_torrent {
+                    downloads[index].state = DownloadState::Starting;
+                    downloads[index].subtitles = subtitles.clone();
+                    downloads[index].queue = queue.clone();
+                    downloads[index].lookahead_file_index = next_index;
+                } else if was_paused {
                     downloads[index].state = DownloadState::Streaming;
                 }
-                Some((downloads[index].snapshot(), downloads[index].torrent_id, was_paused))
+                Some((
+                    downloads[index].snapshot(),
+                    downloads[index].torrent_id,
+                    was_paused,
+                    needs_torrent,
+                    downloads[index].id,
+                ))
             } else {
                 None
             }
         };
-        if let Some((snapshot, torrent_id, was_paused)) = reused {
+        if let Some((snapshot, torrent_id, was_paused, needs_torrent, id)) = reused {
+            if needs_torrent {
+                let mut extra_indices: Vec<usize> =
+                    subtitles.iter().map(|track| track.index).collect();
+                if let Some(lookahead) = next_index {
+                    extra_indices.push(lookahead);
+                    extra_indices.sort_unstable();
+                    extra_indices.dedup();
+                }
+                self.emit(GatewayEvent::DownloadsChanged);
+                self.persist_downloads();
+                self.spawn_stream_add(id, url, file.index, extra_indices);
+                return Ok(snapshot);
+            }
             if let Some(torrent_id) = torrent_id {
                 self.spawn_selection_update(torrent_id);
                 if was_paused {
@@ -59,8 +86,10 @@ impl Gateway {
         }
 
         // If this file was already downloaded locally, open the local copy
-        // instead of adding the torrent again just to stream it.
-        let reused_local = {
+        // instead of adding the torrent again just to stream it. Restored
+        // completed entries have no saved stream_path, so resolve it through
+        // the library index on demand.
+        let local_candidate = {
             let downloads = self.downloads.read().unwrap_or_else(|error| error.into_inner());
             downloads
                 .iter()
@@ -69,12 +98,53 @@ impl Gateway {
                         && same_torrent(&entry.url, &url)
                         && entry.file_indices.contains(&file.index)
                         && entry.state == DownloadState::Completed
-                        && entry.stream_path.is_some()
                 })
-                .map(DownloadEntry::snapshot)
+                .map(|entry| (entry.id, entry.stream_path.clone(), entry.output_subfolder.clone()))
         };
-        if let Some(snapshot) = reused_local {
-            return Ok(snapshot);
+        if let Some((id, existing_path, output_subfolder)) = local_candidate {
+            if existing_path.is_some()
+                && let Some(snapshot) =
+                    self.downloads().into_iter().find(|candidate| candidate.id == id.raw())
+            {
+                return Ok(snapshot);
+            }
+            let config = self.config();
+            let output_root = match &output_subfolder {
+                Some(folder) => config.download_dir.join(folder),
+                None => config.download_dir.clone(),
+            };
+            let cache_root = match &output_subfolder {
+                Some(folder) => config.session_path.join(folder),
+                None => config.session_path.clone(),
+            };
+            let local_exists =
+                output_root.join(&file.name).is_file() || cache_root.join(&file.name).is_file();
+            if local_exists {
+                let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
+                let library_entry = self.rescan_library().into_iter().find(|entry| {
+                    entry.size == file.size
+                        && (entry.name == base
+                            || entry.relative_path == file.name
+                            || entry.relative_path.ends_with(&format!("/{base}")))
+                });
+                if let Some(library_entry) = library_entry {
+                    let snapshot = {
+                        let mut downloads =
+                            self.downloads.write().unwrap_or_else(|error| error.into_inner());
+                        if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
+                            entry.stream_path = Some(library_entry.stream_path.clone());
+                            Some(entry.snapshot())
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(snapshot) = snapshot {
+                        self.emit(GatewayEvent::DownloadsChanged);
+                        self.persist_downloads();
+                        return Ok(snapshot);
+                    }
+                }
+            }
         }
 
         let resume_position = self
@@ -86,7 +156,7 @@ impl Gateway {
             .map(|progress| progress.position);
 
         let subtitle_indices: Vec<usize> = subtitles.iter().map(|track| track.index).collect();
-        let lookahead_file_index = next_queue_file_index(&queue, file.index);
+        let lookahead_file_index = next_index;
         let mut extra_indices = subtitle_indices.clone();
         if let Some(lookahead) = lookahead_file_index {
             extra_indices.push(lookahead);
@@ -128,24 +198,7 @@ impl Gateway {
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
 
-        let torrent = self.torrent.clone();
-        let tx = self.internal_tx.clone();
-        let file_index = file.index;
-        self.spawner.spawn(Box::pin(async move {
-            match torrent.download_with_extra(&url, file_index, &extra_indices).await {
-                Ok(torrent_id) => {
-                    let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
-                    let _ =
-                        tx.send(InternalEvent::Ready { id, torrent_id, stream_path: Some(path) });
-                }
-                Err(error) => {
-                    let _ = tx.send(InternalEvent::Failed {
-                        id,
-                        message: format!("Stream failed: {error}"),
-                    });
-                }
-            }
-        }));
+        self.spawn_stream_add(id, url, file.index, extra_indices);
 
         Ok(snapshot)
     }

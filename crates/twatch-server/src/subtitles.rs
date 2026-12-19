@@ -33,14 +33,21 @@ pub async fn subtitles(
         return (StatusCode::SERVICE_UNAVAILABLE, "Stream engine unavailable").into_response();
     };
     let torrent = TorrentId::new(torrent_id);
-    let stream = match crate::stream::open_stream(stream_service, torrent, file_idx).await {
-        Ok(stream) => stream,
-        Err((status, message)) => return (status, message).into_response(),
-    };
     let Some(name) = stream_service.file_name(torrent, file_idx) else {
         return (StatusCode::NOT_FOUND, "Subtitle file not found").into_response();
     };
     let extension = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    if !matches!(extension.as_str(), "srt" | "ass" | "ssa" | "vtt") {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Only SRT, ASS, SSA and VTT subtitles can be previewed",
+        )
+            .into_response();
+    }
+    let stream = match crate::stream::open_stream(stream_service, torrent, file_idx).await {
+        Ok(stream) => stream,
+        Err((status, message)) => return (status, message).into_response(),
+    };
 
     let mut data = Vec::new();
     if let Err(error) = stream.take(MAX_SUBTITLE_BYTES).read_to_end(&mut data).await {

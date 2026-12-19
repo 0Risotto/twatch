@@ -73,31 +73,34 @@ impl Gateway {
         }
 
         if !unseeded_completed.is_empty() {
-            let mut pause_torrents = HashSet::new();
+            let mut actions = Vec::new();
             {
                 let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                let mut seen = HashSet::new();
                 for torrent_id in unseeded_completed {
-                    let still_needed = downloads.iter().any(|entry| {
-                        entry.torrent_id == Some(torrent_id)
-                            && (matches!(
-                                entry.state,
-                                DownloadState::Starting
-                                    | DownloadState::Downloading
-                                    | DownloadState::Streaming
-                            ) || (entry.state == DownloadState::Completed && entry.seeding))
-                    });
-                    if !still_needed {
-                        pause_torrents.insert(torrent_id);
+                    if !seen.insert(torrent_id) {
+                        continue;
+                    }
+                    if torrent_needs_handle(&downloads, torrent_id, now) {
+                        actions.push((torrent_id, desired_files(&downloads, torrent_id)));
+                    } else {
+                        actions.push((torrent_id, Vec::new()));
                     }
                 }
             }
-            for torrent_id in pause_torrents {
+            for (torrent_id, files) in actions {
                 let torrent = self.torrent.clone();
                 self.spawner.spawn(Box::pin(async move {
-                    if let Err(error) = torrent.pause(&torrent_id).await {
+                    let result = if files.is_empty() {
+                        torrent.pause(&torrent_id).await
+                    } else {
+                        torrent.update_files(&torrent_id, &files).await
+                    };
+                    if let Err(error) = result {
                         tracing::warn!(
                             torrent = torrent_id.raw(),
-                            "Could not pause completed torrent: {error:#}"
+                            "Could not finish completed torrent: {error:#}"
                         );
                     }
                 }));
@@ -206,9 +209,7 @@ impl Gateway {
                     let has_pending = downloads.iter().any(|other| {
                         other.id != id
                             && ((other.torrent_id == Some(torrent_id)
-                                && (other.stream_lease_live(now)
-                                    || (!other.kind.is_streaming()
-                                        && other.state == DownloadState::Downloading)))
+                                && entry_needs_torrent(other, now))
                                 || (other.torrent_id.is_none()
                                     && other.state == DownloadState::Starting
                                     && same_torrent(&other.url, &url)))
@@ -294,12 +295,7 @@ impl Gateway {
             let (files, pause_engine) = {
                 let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
                 let files = desired_files(&downloads, torrent_id);
-                let pause_engine = !downloads.iter().any(|other| {
-                    other.torrent_id == Some(torrent_id)
-                        && (other.stream_lease_live(now)
-                            || (!other.kind.is_streaming()
-                                && other.state == DownloadState::Downloading))
-                });
+                let pause_engine = !torrent_needs_handle(&downloads, torrent_id, now);
                 (files, pause_engine)
             };
             let torrent = self.torrent.clone();

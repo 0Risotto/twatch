@@ -601,6 +601,20 @@ fn next_queue_file_index(queue: &[QueueFile], file_index: usize) -> Option<usize
     queue.get(position + 1).map(|file| file.index)
 }
 
+/// Whether an entry still actively needs its torrent handle to stay alive
+/// (downloading, starting, leasing a stream, or seeding a completed file).
+fn entry_needs_torrent(entry: &DownloadEntry, now: Instant) -> bool {
+    entry.stream_lease_live(now)
+        || matches!(entry.state, DownloadState::Starting | DownloadState::Downloading)
+        || (entry.state == DownloadState::Completed && entry.seeding)
+}
+
+fn torrent_needs_handle(downloads: &[DownloadEntry], torrent_id: TorrentId, now: Instant) -> bool {
+    downloads
+        .iter()
+        .any(|entry| entry.torrent_id == Some(torrent_id) && entry_needs_torrent(entry, now))
+}
+
 /// Whether any live transfer still needs a torrent handle.
 fn torrent_has_references(downloads: &[DownloadEntry], torrent_id: TorrentId) -> bool {
     downloads.iter().any(|entry| {

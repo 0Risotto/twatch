@@ -72,6 +72,18 @@ describe('usePlayerTouchGestures', () => {
     expect(actions.toggle).not.toHaveBeenCalled()
   })
 
+  it('clears volume feedback when a touch gesture is cancelled', () => {
+    const { actions, result } = setup()
+    act(() => {
+      result.current.handlers.onTouchStart(touchEvent(200, 200))
+      result.current.handlers.onTouchMove(touchEvent(200, 100))
+    })
+    expect(result.current.feedback).toMatch(/^Volume /)
+    act(() => result.current.handlers.onTouchCancel())
+    expect(result.current.feedback).toBeNull()
+    expect(actions.toggle).not.toHaveBeenCalled()
+  })
+
   it('toggles playback after a short single tap delay', () => {
     vi.useFakeTimers()
     const { actions, result } = setup()

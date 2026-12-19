@@ -1,5 +1,33 @@
 use super::*;
 
+fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
+    if relative.is_empty() || relative.starts_with('/') || relative.starts_with('\\') {
+        return None;
+    }
+    let mut path = root.to_path_buf();
+    let mut components = 0usize;
+    for component in Path::new(relative).components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                path.push(part);
+                components += 1;
+            }
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (components > 0).then_some(path)
+}
+
+fn valid_rename_component(name: &str) -> bool {
+    if name.is_empty() || name.len() > 256 || name.contains(['/', '\\', '\0']) {
+        return false;
+    }
+    let mut components = Path::new(name).components();
+    matches!(components.next(), Some(std::path::Component::Normal(_)))
+        && components.next().is_none()
+}
+
 impl Gateway {
     // ── Files ────────────────────────────────────────────────────────
 
@@ -20,16 +48,17 @@ impl Gateway {
 
         let mut report = DeleteReport::default();
         let mut removed_names = Vec::new();
-        for (_, file) in files {
-            let path = root.join(&file.name);
-            if !path.starts_with(&root) {
+        let mut removed_indices = Vec::new();
+        for (index, file) in files {
+            let Some(path) = safe_child_path(&root, &file.name) else {
                 report.failed.push(file.name);
                 continue;
-            }
+            };
             match std::fs::remove_file(&path) {
                 Ok(()) => {
                     report.deleted += 1;
                     removed_names.push(file.name.clone());
+                    removed_indices.push(index);
                     self.history.mark_deleted(&url, &file.name);
                 }
                 Err(error) => {
@@ -45,13 +74,14 @@ impl Gateway {
                 session.watched_files.retain(|f| !removed_names.contains(f));
                 session.downloaded_files.retain(|f| !removed_names.contains(f));
                 session.downloading_files.retain(|f| !removed_names.contains(f));
-                for index in indices {
-                    if let Some(slot) = session.selected.get_mut(*index) {
+                for index in removed_indices {
+                    if let Some(slot) = session.selected.get_mut(index) {
                         *slot = false;
                     }
                 }
             }
             drop(guard);
+            *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
             self.emit(GatewayEvent::SessionChanged);
         }
         report
@@ -65,6 +95,9 @@ impl Gateway {
         if new_name.contains('/') || new_name.contains('\\') || new_name.contains('\0') {
             return Err(GatewayError::InvalidFileNameCharacters);
         }
+        if !valid_rename_component(new_name) {
+            return Err(GatewayError::InvalidFileName);
+        }
 
         let download_dir = self.config().download_dir;
         let (url, old_name, old_path, new_path, root) = {
@@ -72,12 +105,19 @@ impl Gateway {
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let old = session.files.get(index).ok_or(GatewayError::FileNotFound)?.clone();
             let root = session.download_root_dir(&download_dir);
-            let old_path = root.join(&old.name);
-            let new_path = root.join(new_name);
+            let old_path =
+                safe_child_path(&root, &old.name).ok_or(GatewayError::InvalidFileName)?;
+            let new_path = safe_child_path(&root, new_name).ok_or(GatewayError::InvalidFileName)?;
             (session.url.clone(), old.name, old_path, new_path, root)
         };
 
         if !new_path.starts_with(&root) {
+            return Err(GatewayError::InvalidFileName);
+        }
+        if old_path == new_path {
+            return Ok(format!("Renamed to: {new_name}"));
+        }
+        if new_path.exists() {
             return Err(GatewayError::InvalidFileName);
         }
 
@@ -107,8 +147,26 @@ impl Gateway {
             }
         }
 
+        {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            for entry in downloads.iter_mut() {
+                if !same_torrent(&entry.url, &url) {
+                    continue;
+                }
+                for name in &mut entry.file_names {
+                    if *name == old_name {
+                        *name = new_name.to_owned();
+                    }
+                }
+                if entry.label == old_name {
+                    entry.label = new_name.to_owned();
+                }
+            }
+        }
         self.history.rename_file(&url, &old_name, new_name);
+        *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
         self.emit(GatewayEvent::SessionChanged);
+        self.emit(GatewayEvent::DownloadsChanged);
         Ok(format!("Renamed to: {new_name}"))
     }
 }

@@ -167,8 +167,8 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
     gesture.current = null
     if (active?.longPress) {
       actionsRef.current.setRate(active.startRate)
-      showFeedback(null, 0)
     }
+    if (active) showFeedback(null, 0)
   }
 
   return {

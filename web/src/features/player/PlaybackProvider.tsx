@@ -258,9 +258,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const transcodePath = hlsActive && video ? streamUrl : null
   const mode: 'full' | 'mini' = location.pathname === '/player' ? 'full' : 'mini'
 
-  const transcodeSource = hlsActive && track ? track.source : null
+  const transcodeSource = hlsActive && track && streamUrl ? track.source : null
   const transcodeId =
-    hlsActive && track
+    hlsActive && track && streamUrl
       ? track.source === 'download'
         ? (track.download?.id ?? null)
         : track.source === 'library'

@@ -21,6 +21,7 @@ use twatch_core::gateway::{DownloadId, DownloadState, Gateway, GatewayEvent};
 
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
+    completed: Mutex<bool>,
     started: Mutex<Vec<Vec<usize>>>,
     removed: Mutex<bool>,
     updated: Mutex<Vec<Vec<usize>>>,
@@ -40,6 +41,7 @@ impl MockTorrent {
                 downloaded: 1_000,
                 uploaded: 0,
             }),
+            completed: Mutex::new(false),
             started: Mutex::new(Vec::new()),
             removed: Mutex::new(false),
             updated: Mutex::new(Vec::new()),
@@ -81,9 +83,17 @@ impl TorrentPort for MockTorrent {
 
     fn get_stats_for(&self, _id: &TorrentId, indices: &[usize]) -> Result<TorrentStats> {
         let mut stats = self.stats.lock().unwrap().clone();
+        let progress = if *self.completed.lock().unwrap() { 1.0 } else { 0.5 };
         stats.total_size = indices.len() as u64 * 1_000;
-        stats.downloaded = indices.len() as u64 * 500;
-        stats.progress = 0.5;
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_sign_loss,
+            clippy::cast_possible_truncation
+        )]
+        {
+            stats.downloaded = (indices.len() as f64 * 1_000.0 * progress) as u64;
+        }
+        stats.progress = progress;
         Ok(stats)
     }
 
@@ -924,7 +934,13 @@ async fn rename_file_moves_disk_state_and_rejects_unsafe_names() {
     assert_eq!(gateway.session().unwrap().files[0].name, "renamed.bin");
     assert!(gateway.rename_file(0, "../escape").is_err());
     assert!(gateway.rename_file(0, "").is_err());
+    assert!(gateway.rename_file(0, ".").is_err());
+    assert!(gateway.rename_file(0, "..").is_err());
     assert!(gateway.rename_file(99, "nope.bin").is_err());
+    std::fs::write(root.join("two.bin"), b"keep").unwrap();
+    assert!(gateway.rename_file(0, "two.bin").is_err());
+    assert_eq!(std::fs::read(root.join("two.bin")).unwrap(), b"keep");
+    assert!(root.join("renamed.bin").exists());
 }
 
 #[tokio::test]
@@ -1089,4 +1105,73 @@ async fn restored_completed_download_can_be_seeded_on_demand() {
     let entry = &gateway.downloads()[0];
     assert!(entry.seeding);
     assert_eq!(entry.torrent_id, Some(7));
+}
+
+#[tokio::test]
+async fn watch_file_reactivates_a_restored_stream_entry() {
+    let dir = temp_dir();
+    let first = gateway(&dir);
+    first.preview("magnet:test").await.unwrap();
+    first.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    first.tick();
+
+    let restored = gateway(&dir);
+    restored.restore_downloads();
+    restored.preview("magnet:test").await.unwrap();
+
+    let started = restored.watch_file(0).unwrap();
+    assert_eq!(started.id, 1);
+    assert_eq!(started.state, DownloadState::Starting);
+    assert_eq!(restored.downloads().len(), 1);
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    restored.tick();
+    let download = &restored.downloads()[0];
+    assert_eq!(download.id, 1);
+    assert_eq!(download.state, DownloadState::Streaming);
+    assert_eq!(download.torrent_id, Some(7));
+    assert!(download.stream_path.is_some());
+}
+
+async fn completed_seeding_with_active_shared_download() -> (PathBuf, Arc<MockTorrent>, Arc<Gateway>)
+{
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    *torrent.completed.lock().unwrap() = true;
+    gateway.download_files(&[0]).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+    assert!(gateway.downloads()[0].seeding);
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Completed);
+
+    *torrent.completed.lock().unwrap() = false;
+    gateway.download_files(&[1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gateway.tick();
+    let downloads = gateway.downloads();
+    assert_eq!(downloads.len(), 2);
+    assert_eq!(downloads[1].state, DownloadState::Downloading);
+    (dir, torrent, gateway)
+}
+
+#[tokio::test]
+async fn pausing_shared_download_keeps_seeding_entry_alive() {
+    let (_dir, torrent, gateway) = completed_seeding_with_active_shared_download().await;
+    gateway.pause_download(DownloadId::new(2)).await.unwrap();
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
+}
+
+#[tokio::test]
+async fn disabling_seeding_updates_shared_torrent_selection() {
+    let (_dir, torrent, gateway) = completed_seeding_with_active_shared_download().await;
+    gateway.update_torrent_settings(Some(false), None).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
+    assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
+    assert!(!gateway.downloads()[0].seeding);
 }

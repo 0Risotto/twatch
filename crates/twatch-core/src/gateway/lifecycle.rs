@@ -59,9 +59,7 @@ impl Gateway {
                     let has_pending = downloads.iter().any(|other| {
                         other.id != id
                             && ((other.torrent_id == Some(torrent_id)
-                                && (other.stream_lease_live(now)
-                                    || (!other.kind.is_streaming()
-                                        && other.state == DownloadState::Downloading)))
+                                && entry_needs_torrent(other, now))
                                 || (other.torrent_id.is_none()
                                     && other.state == DownloadState::Starting
                                     && same_torrent(&other.url, &url)))
@@ -133,13 +131,11 @@ impl Gateway {
                         entry.stream_lease = Some(Instant::now());
                     }
                 }
+                let now = Instant::now();
                 let has_other = downloads.iter().any(|other| {
                     other.id != id
                         && ((other.torrent_id == Some(torrent_id)
-                            && matches!(
-                                other.state,
-                                DownloadState::Downloading | DownloadState::Streaming
-                            ))
+                            && entry_needs_torrent(other, now))
                             || (other.torrent_id.is_none()
                                 && other.state == DownloadState::Starting
                                 && same_torrent(&other.url, &url)))
@@ -190,34 +186,18 @@ impl Gateway {
         } else {
             download_root
         };
-        let torrent = self.torrent.clone();
-        let tx = self.internal_tx.clone();
-        self.spawner.spawn(Box::pin(async move {
-            if kind.is_streaming() {
-                let mut extra_indices: Vec<usize> =
-                    subtitles.iter().map(|track| track.index).collect();
-                if let Some(lookahead) = lookahead_file_index {
-                    extra_indices.push(lookahead);
-                    extra_indices.sort_unstable();
-                    extra_indices.dedup();
-                }
-                match torrent.download_with_extra(&url, file_index, &extra_indices).await {
-                    Ok(torrent_id) => {
-                        let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
-                        let _ = tx.send(InternalEvent::Ready {
-                            id,
-                            torrent_id,
-                            stream_path: Some(path),
-                        });
-                    }
-                    Err(error) => {
-                        let _ = tx.send(InternalEvent::Failed {
-                            id,
-                            message: format!("Stream failed: {error}"),
-                        });
-                    }
-                }
-            } else {
+        if kind.is_streaming() {
+            let mut extra_indices: Vec<usize> = subtitles.iter().map(|track| track.index).collect();
+            if let Some(lookahead) = lookahead_file_index {
+                extra_indices.push(lookahead);
+                extra_indices.sort_unstable();
+                extra_indices.dedup();
+            }
+            self.spawn_stream_add(id, url, file_index, extra_indices);
+        } else {
+            let torrent = self.torrent.clone();
+            let tx = self.internal_tx.clone();
+            self.spawner.spawn(Box::pin(async move {
                 match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
                     Ok(torrent_id) => {
                         let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
@@ -229,51 +209,80 @@ impl Gateway {
                         });
                     }
                 }
-            }
-        }));
+            }));
+        }
 
         Ok(())
     }
 
     pub(super) fn stop_all_seeding(&self) {
-        let mut torrents = Vec::new();
+        let mut updates: Vec<(TorrentId, Vec<usize>)> = Vec::new();
+        let mut changed = false;
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            let mut affected = HashSet::new();
             for entry in downloads.iter_mut() {
                 if entry.seeding {
                     entry.seeding = false;
                     entry.state = DownloadState::Completed;
                     entry.upload_speed = 0;
+                    changed = true;
                     if let Some(torrent_id) = entry.torrent_id {
-                        torrents.push(torrent_id);
+                        affected.insert(torrent_id);
                     }
                 }
             }
-            torrents.sort_unstable_by_key(|id| id.raw());
-            torrents.dedup();
-            torrents.retain(|torrent_id| {
-                !downloads.iter().any(|entry| {
-                    entry.torrent_id == Some(*torrent_id)
-                        && (matches!(
-                            entry.state,
-                            DownloadState::Starting
-                                | DownloadState::Downloading
-                                | DownloadState::Streaming
-                        ) || (entry.state == DownloadState::Completed && entry.seeding))
-                })
-            });
+            for torrent_id in affected {
+                updates.push((torrent_id, desired_files(&downloads, torrent_id)));
+            }
         }
-        if torrents.is_empty() {
+        if !changed {
             return;
         }
-        for torrent_id in torrents {
+        for (torrent_id, files) in updates {
             let torrent = self.torrent.clone();
             self.spawner.spawn(Box::pin(async move {
-                let _ = torrent.pause(&torrent_id).await;
+                let result = if files.is_empty() {
+                    torrent.pause(&torrent_id).await
+                } else {
+                    torrent.update_files(&torrent_id, &files).await
+                };
+                if let Err(error) = result {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not stop seeding torrent: {error:#}"
+                    );
+                }
             }));
         }
         self.emit(GatewayEvent::DownloadsChanged);
         self.persist_downloads();
+    }
+
+    pub(super) fn spawn_stream_add(
+        &self,
+        id: DownloadId,
+        url: String,
+        file_index: usize,
+        extra_indices: Vec<usize>,
+    ) {
+        let torrent = self.torrent.clone();
+        let tx = self.internal_tx.clone();
+        self.spawner.spawn(Box::pin(async move {
+            match torrent.download_with_extra(&url, file_index, &extra_indices).await {
+                Ok(torrent_id) => {
+                    let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
+                    let _ =
+                        tx.send(InternalEvent::Ready { id, torrent_id, stream_path: Some(path) });
+                }
+                Err(error) => {
+                    let _ = tx.send(InternalEvent::Failed {
+                        id,
+                        message: format!("Stream failed: {error}"),
+                    });
+                }
+            }
+        }));
     }
 
     pub(super) fn spawn_seeding_add(
