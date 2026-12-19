@@ -408,18 +408,12 @@ export function CatalogItemDialog({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4 sm:flex-row sm:gap-5 sm:p-5">
-                  <div className="flex shrink-0 items-start gap-3 sm:gap-4">
-                    <CatalogPoster
-                      item={activeItem}
-                      className="h-[129px] w-[86px] shrink-0 rounded-[8px] shadow-[var(--shadow-sm)] sm:h-[150px] sm:w-[100px]"
-                    />
-                    <EpisodeStill
-                      episode={selectedEpisode}
-                      className="min-w-0 flex-1 sm:w-[230px] sm:flex-none"
-                      showCode={false}
-                    />
-                  </div>
+                <div className="flex flex-col gap-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-5 sm:flex-row sm:gap-6">
+                  <EpisodeStill
+                    episode={selectedEpisode}
+                    className="w-full sm:w-[340px]"
+                    showCode={false}
+                  />
                   <div className="min-w-0 flex-1 space-y-3">
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
@@ -453,8 +447,8 @@ export function CatalogItemDialog({
                     className={cn(
                       'shrink-0 rounded-[10px] shadow-[var(--shadow-md)]',
                       hasEpisodes || detailLoadingSeries
-                        ? 'h-[198px] w-[132px]'
-                        : 'h-[285px] w-[190px]',
+                        ? 'h-[216px] w-[144px]'
+                        : 'h-[306px] w-[204px]',
                     )}
                   />
                   <div className="min-w-0 flex-1 space-y-3">
