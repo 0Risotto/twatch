@@ -35,6 +35,7 @@ async fn has_segment(dir: &Path) -> bool {
     false
 }
 
+#[derive(Clone)]
 pub(super) struct AudioStream {
     /// Audio-relative index used by ffmpeg's `0:a:{index}` mapping.
     pub(super) index: usize,
@@ -43,10 +44,19 @@ pub(super) struct AudioStream {
     pub(super) default: bool,
 }
 
+#[derive(Clone)]
+pub(super) struct Chapter {
+    pub(super) start_time: f64,
+    pub(super) end_time: f64,
+    pub(super) title: Option<String>,
+}
+
+#[derive(Clone)]
 pub(super) struct MediaProbe {
     pub(super) video_codec: Option<String>,
     pub(super) duration: Option<f64>,
     pub(super) audio: Vec<AudioStream>,
+    pub(super) chapters: Vec<Chapter>,
 }
 
 pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> MediaProbe {
@@ -56,7 +66,7 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_type,codec_name:stream_tags=language,title:stream_disposition=default,attached_pic:format=duration",
+            "stream=codec_type,codec_name:stream_tags=language,title:stream_disposition=default,attached_pic:format=duration:chapter=start_time,end_time:chapter_tags=title",
             "-of",
             "json",
         ]);
@@ -122,6 +132,30 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
         }
     }
 
+    let mut chapters: Vec<Chapter> = parsed
+        .chapters
+        .into_iter()
+        .filter_map(|chapter| {
+            let start_time = chapter.start_time.parse::<f64>().ok()?;
+            if !start_time.is_finite() || start_time < 0.0 {
+                return None;
+            }
+            let end_time = chapter
+                .end_time
+                .parse::<f64>()
+                .ok()
+                .filter(|end| end.is_finite() && *end >= start_time)
+                .unwrap_or(start_time);
+            let title = chapter
+                .tags
+                .and_then(|tags| tags.title)
+                .map(|title| title.trim().to_owned())
+                .filter(|title| !title.is_empty());
+            Some(Chapter { start_time, end_time, title })
+        })
+        .collect();
+    chapters.sort_by(|left, right| left.start_time.total_cmp(&right.start_time));
+
     MediaProbe {
         video_codec,
         duration: parsed
@@ -130,11 +164,12 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
             .and_then(|duration| duration.parse::<f64>().ok())
             .filter(|duration| *duration > 0.0),
         audio,
+        chapters,
     }
 }
 
 fn empty_probe() -> MediaProbe {
-    MediaProbe { video_codec: None, duration: None, audio: Vec::new() }
+    MediaProbe { video_codec: None, duration: None, audio: Vec::new(), chapters: Vec::new() }
 }
 
 #[derive(Deserialize)]
@@ -142,6 +177,16 @@ struct ProbeOutput {
     #[serde(default)]
     streams: Vec<ProbeStream>,
     format: Option<ProbeFormat>,
+    #[serde(default)]
+    chapters: Vec<ProbeChapterOutput>,
+}
+
+#[derive(Deserialize)]
+struct ProbeChapterOutput {
+    start_time: String,
+    end_time: String,
+    #[serde(default)]
+    tags: Option<ProbeTags>,
 }
 
 #[derive(Deserialize)]

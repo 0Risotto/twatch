@@ -1,16 +1,19 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
   ArrowDownToLine,
   Captions,
+  Check,
   Copy,
   Eye,
+  FolderOpen,
   Pause,
   Play,
   RotateCcw,
   Search,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -80,7 +83,17 @@ function Metric({
   )
 }
 
-function DownloadCard({ download }: { download: DownloadSnapshot }) {
+function DownloadCard({
+  download,
+  selectMode,
+  selected,
+  onToggleSelect,
+}: {
+  download: DownloadSnapshot
+  selectMode: boolean
+  selected: boolean
+  onToggleSelect: () => void
+}) {
   const addToast = useAppStore(state => state.addToast)
   const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const navigate = useNavigate()
@@ -116,7 +129,26 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
     void call('remove', async () => {
       await api.removeDownload(download.id)
       removeDownload(download.id)
-      addToast('success', 'Removed from activity')
+      addToast('success', 'Removed from activity — files remain on disk')
+    })
+
+  const openLibrary = () =>
+    void call('library', async () => {
+      const entries = await api.library()
+      const names = new Set(download.fileNames.map(name => name.split(/[\\/]/).pop() ?? name))
+      const entry =
+        entries.find(item => names.has(item.name)) ??
+        entries.find(item => item.relativePath.endsWith(download.label))
+      if (!entry) {
+        addToast('warning', 'No matching file in the local library yet')
+        return
+      }
+      navigate(
+        entry.media.kind === 'book'
+          ? `/book?library=${encodeURIComponent(entry.id)}`
+          : `/player?library=${encodeURIComponent(entry.id)}`,
+        { state: { from: '/downloads' } },
+      )
     })
 
   const copyStream = async () => {
@@ -142,14 +174,33 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
     <motion.article
       layout
       transition={springs.smooth}
-      className="panel overflow-hidden"
+      className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
       data-download-id={download.id}
     >
       <div className="flex flex-col gap-5 p-5 sm:flex-row">
-        <CoverArt
-          title={download.torrentName}
-          className="h-[156px] w-[104px] shrink-0 self-start sm:h-[192px] sm:w-32"
-        />
+        <div className="flex shrink-0 items-start gap-3">
+          {selectMode && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-label={`Select ${download.label}`}
+              onClick={onToggleSelect}
+              className={cn(
+                'mt-1 grid size-5 place-items-center rounded-[4px] border transition-colors',
+                selected
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : 'border-[var(--border-strong)] bg-[var(--surface-2)] text-transparent hover:border-[var(--accent)]',
+              )}
+            >
+              <Check className="size-3.5" />
+            </button>
+          )}
+          <CoverArt
+            title={download.torrentName}
+            className="h-[156px] w-[104px] shrink-0 self-start sm:h-[192px] sm:w-32"
+          />
+        </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -238,6 +289,12 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
             </IconButton>
           </>
         )}
+        {(download.state === 'completed' || download.state === 'failed' || !streamUrl) && (
+          <Button variant="secondary" size="sm" loading={busy === 'library'} onClick={openLibrary}>
+            <FolderOpen className="size-3.5" />
+            Open in library
+          </Button>
+        )}
         {(download.state === 'downloading' ||
           download.state === 'streaming' ||
           download.state === 'paused') && (
@@ -263,17 +320,111 @@ function DownloadCard({ download }: { download: DownloadSnapshot }) {
   )
 }
 
+type SortMode = 'default' | 'largest' | 'fastest' | 'name'
+
 export function DownloadsPage() {
   const downloads = useAppStore(state => state.downloads)
+  const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
+  const addToast = useAppStore(state => state.addToast)
   const [tab, setTab] = useState<Tab>('active')
+  const [sort, setSort] = useState<SortMode>('default')
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
 
-  const active = downloads.filter(download =>
-    ['starting', 'downloading', 'streaming', 'paused'].includes(download.state),
+  const active = useMemo(
+    () =>
+      downloads.filter(download =>
+        ['starting', 'downloading', 'streaming', 'paused'].includes(download.state),
+      ),
+    [downloads],
   )
-  const completed = downloads.filter(download => download.state === 'completed')
-  const failed = downloads.filter(download => download.state === 'failed')
+  const completed = useMemo(
+    () => downloads.filter(download => download.state === 'completed'),
+    [downloads],
+  )
+  const failed = useMemo(
+    () => downloads.filter(download => download.state === 'failed'),
+    [downloads],
+  )
   const totalSpeed = active.reduce((sum, download) => sum + download.speed, 0)
-  const visible = tab === 'active' ? active : tab === 'completed' ? completed : failed
+  const totalSize = downloads.reduce((sum, download) => sum + download.totalSize, 0)
+  const visible = useMemo(() => {
+    const base = tab === 'active' ? active : tab === 'completed' ? completed : failed
+    if (sort === 'default') return base
+    return [...base].sort((left, right) => {
+      if (sort === 'largest') {
+        return right.totalSize - left.totalSize || left.label.localeCompare(right.label)
+      }
+      if (sort === 'fastest') {
+        return right.speed - left.speed || left.label.localeCompare(right.label)
+      }
+      return left.label.localeCompare(right.label)
+    })
+  }, [active, completed, failed, sort, tab])
+
+  const toggleSelectMode = () => {
+    setSelectMode(current => {
+      if (current) setSelectedIds(new Set())
+      return !current
+    })
+  }
+
+  const toggleSelected = (id: number) => {
+    setSelectedIds(current => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const allVisibleSelected = visible.length > 0 && visible.every(item => selectedIds.has(item.id))
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds(current => {
+      const next = new Set(current)
+      if (allVisibleSelected) {
+        for (const item of visible) next.delete(item.id)
+      } else {
+        for (const item of visible) next.add(item.id)
+      }
+      return next
+    })
+  }
+
+  const removeIds = async (ids: number[]) => {
+    if (ids.length === 0 || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const results = await Promise.allSettled(ids.map(id => api.removeDownload(id)))
+      const removedIds: number[] = []
+      for (let index = 0; index < results.length; index += 1) {
+        if (results[index].status === 'fulfilled') {
+          removedIds.push(ids[index])
+          removeDownload(ids[index])
+        }
+      }
+      const removed = removedIds.length
+      if (removedIds.length > 0) {
+        setSelectedIds(current => {
+          const next = new Set(current)
+          for (const id of removedIds) next.delete(id)
+          return next
+        })
+      }
+      if (removed > 0) {
+        addToast(
+          'success',
+          `Removed ${removed} from activity${removed === 1 ? '' : 's'} — files remain on disk`,
+        )
+      }
+      const failures = results.length - removed
+      if (failures > 0) addToast('warning', `${failures} could not be removed`)
+    } finally {
+      setBulkBusy(false)
+    }
+  }
 
   return (
     <div className="space-y-8">
@@ -287,7 +438,7 @@ export function DownloadsPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Down speed
@@ -301,12 +452,23 @@ export function DownloadsPage() {
             Active
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">{active.length}</p>
+          {failed.length > 0 && (
+            <p className="mt-1 text-[11px] text-[var(--danger)]">{failed.length} failed</p>
+          )}
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Completed
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{completed.length}</p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Total size
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">
+            {formatBytes(totalSize)}
+          </p>
         </div>
       </div>
 
@@ -318,12 +480,73 @@ export function DownloadsPage() {
             { value: 'failed', label: `Failed ${failed.length}` },
           ]}
           value={tab}
-          onChange={value => setTab(value as Tab)}
+          onChange={value => {
+            setTab(value as Tab)
+            setSelectedIds(new Set())
+          }}
         />
-        <span className="text-xs text-[var(--muted)]">
-          {active.length ? `${formatSpeed(totalSpeed)} total` : 'Idle'}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-[var(--muted)]">
+            {active.length ? `${formatSpeed(totalSpeed)} total` : 'Idle'}
+          </span>
+          <select
+            value={sort}
+            onChange={event => setSort(event.target.value as SortMode)}
+            aria-label="Sort downloads"
+            className="h-9 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 text-[12px] font-medium text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          >
+            <option value="default">Default order</option>
+            <option value="largest">Largest first</option>
+            <option value="fastest">Fastest first</option>
+            <option value="name">Name A–Z</option>
+          </select>
+          <Button
+            variant={selectMode ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={toggleSelectMode}
+          >
+            {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
+            {selectMode ? 'Done' : 'Select'}
+          </Button>
+          {(tab === 'completed' || tab === 'failed') && visible.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={bulkBusy}
+              onClick={() => void removeIds(visible.map(item => item.id))}
+            >
+              Clear {tab}
+            </Button>
+          )}
+        </div>
       </div>
+
+      {selectMode && (
+        <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+          <span className="text-[13px] font-medium text-[var(--fg)]">
+            {selectedIds.size} selected
+          </span>
+          <Button variant="secondary" size="sm" onClick={toggleSelectAllVisible}>
+            {allVisibleSelected ? 'Clear shown' : 'Select all shown'}
+          </Button>
+          {selectedIds.size > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+              Clear
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            size="sm"
+            className="ml-auto"
+            loading={bulkBusy}
+            disabled={selectedIds.size === 0}
+            onClick={() => void removeIds([...selectedIds])}
+          >
+            <Trash2 className="size-3.5" />
+            Remove {selectedIds.size > 0 ? selectedIds.size : ''}
+          </Button>
+        </div>
+      )}
 
       <SectionHeader
         title={tab === 'active' ? 'Active transfers' : tab === 'completed' ? 'Completed' : 'Failed'}
@@ -363,7 +586,13 @@ export function DownloadsPage() {
       ) : (
         <motion.div layout className={cn('grid gap-4', tab === 'active' && 'xl:grid-cols-2')}>
           {visible.map(download => (
-            <DownloadCard key={download.id} download={download} />
+            <DownloadCard
+              key={download.id}
+              download={download}
+              selectMode={selectMode}
+              selected={selectedIds.has(download.id)}
+              onToggleSelect={() => toggleSelected(download.id)}
+            />
           ))}
         </motion.div>
       )}

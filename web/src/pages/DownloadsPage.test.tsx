@@ -1,0 +1,156 @@
+import { MemoryRouter } from 'react-router-dom'
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
+
+import { api } from '@/lib/api'
+
+import { useAppStore } from '@/store/app'
+
+import { DownloadsPage } from './DownloadsPage'
+
+import { mediaForFiles, withMedia } from '@/test/fixtures'
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    removeDownload: vi.fn(),
+    library: vi.fn(),
+  },
+}))
+
+function download(overrides: Partial<DownloadSnapshot>): DownloadSnapshot {
+  return withMedia({
+    id: 1,
+    torrentId: 7,
+    torrentName: 'Test Torrent',
+    label: 'Movie.mp4',
+    fileNames: ['Movie.mp4'],
+    url: 'magnet:test',
+    progress: 0.5,
+    speed: 100,
+    uploadSpeed: 0,
+    peers: 2,
+    totalSize: 1024,
+    downloaded: 512,
+    etaSeconds: 5,
+    isStreaming: false,
+    state: 'downloading',
+    streamPath: null,
+    subtitles: [],
+    error: null,
+    fileIndex: 0,
+    queue: [],
+    resumePosition: null,
+    ...overrides,
+  })
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/downloads']}>
+      <DownloadsPage />
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(api.removeDownload).mockResolvedValue({ ok: true })
+  useAppStore.setState({
+    downloads: [
+      download({
+        id: 1,
+        label: 'Small.mp4',
+        fileNames: ['Small.mp4'],
+        state: 'completed',
+        totalSize: 100,
+      }),
+      download({
+        id: 2,
+        label: 'Large.mp4',
+        fileNames: ['Large.mp4'],
+        state: 'completed',
+        totalSize: 900,
+      }),
+      download({
+        id: 3,
+        label: 'Failed.mp4',
+        fileNames: ['Failed.mp4'],
+        state: 'failed',
+        totalSize: 400,
+      }),
+    ],
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  useAppStore.setState({ downloads: [] })
+})
+
+describe('DownloadsPage', () => {
+  it('sorts completed downloads and summarizes total size', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    fireEvent.change(screen.getByLabelText('Sort downloads'), { target: { value: 'largest' } })
+
+    await waitFor(() => {
+      const cards = [...document.querySelectorAll('[data-download-id]')]
+      expect(cards.map(card => card.getAttribute('data-download-id'))).toEqual(['2', '1'])
+    })
+    expect(screen.getByText('Total size')).toBeInTheDocument()
+    expect(screen.getByText('1.4 KB')).toBeInTheDocument()
+  })
+
+  it('selects and removes completed records without deleting files', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Remove 2/ }))
+
+    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(1))
+    expect(api.removeDownload).toHaveBeenCalledWith(2)
+    await waitFor(() => expect(screen.queryByText('Small.mp4')).not.toBeInTheDocument())
+    expect(screen.queryByText('Large.mp4')).not.toBeInTheDocument()
+  })
+
+  it('clears failed records from the tab button', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Failed/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }))
+    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(3))
+    await waitFor(() => expect(screen.queryByText('Failed.mp4')).not.toBeInTheDocument())
+  })
+
+  it('opens the matching local library file', async () => {
+    const entry: LibraryEntry = {
+      id: 'downloads-large',
+      name: 'Large.mp4',
+      relativePath: 'Large.mp4',
+      root: 'downloads',
+      size: 900,
+      modifiedMs: null,
+      streamPath: '/api/library/downloads-large/stream',
+      resumePosition: null,
+      catalogLink: null,
+      media: mediaForFiles(
+        { kind: 'library', value: 'downloads-large' },
+        'Large.mp4',
+        'Large.mp4',
+        900,
+        '/api/library/downloads-large/stream',
+      ),
+    }
+    vi.mocked(api.library).mockResolvedValue([entry])
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    const card = document.querySelector('[data-download-id="2"]') as HTMLElement
+    fireEvent.click(card.querySelector('button.btn-secondary')!)
+    await waitFor(() => expect(api.library).toHaveBeenCalled())
+    expect(screen.getByRole('heading', { name: 'Downloads' })).toBeInTheDocument()
+  })
+})

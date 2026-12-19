@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { ListVideo, Loader2, Maximize2, Pause, Play, TriangleAlert, Upload, X } from 'lucide-react'
+import {
+  Copy,
+  ListVideo,
+  Loader2,
+  Maximize2,
+  Pause,
+  Play,
+  TriangleAlert,
+  Upload,
+  X,
+} from 'lucide-react'
 import type { RefObject } from 'react'
 
 import type { QueueFile } from '@/types/api'
@@ -18,6 +28,7 @@ import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
 import { PluginOverlay } from './PluginOverlay'
+import { useMediaChapters } from './useMediaChapters'
 import type { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerTouchGestures } from './usePlayerTouchGestures'
 import type { useSubtitleTracks } from './useSubtitleTracks'
@@ -39,8 +50,30 @@ const PLAYER_SHORTCUTS: Array<[string, string]> = [
   ['[ / ]', 'Playback speed − / +'],
   ['\\', 'Reset speed'],
   ['Home', 'Start of video'],
+  ['D', 'Toggle diagnostics (dev)'],
   ['?', 'Toggle this help'],
 ]
+
+function readDiagnosticsPreference(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('diagnostics') === '1') return true
+    return window.localStorage.getItem('twatch.player-diagnostics') === '1'
+  } catch {
+    return false
+  }
+}
+
+function canToggleDiagnostics(): boolean {
+  if (import.meta.env.DEV) return true
+  try {
+    return (
+      new URLSearchParams(window.location.search).has('diagnostics') ||
+      window.localStorage.getItem('twatch.player-diagnostics') === '1'
+    )
+  } catch {
+    return false
+  }
+}
 
 function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration: number }) {
   const { currentTime } = usePlayerClock(clock)
@@ -135,6 +168,66 @@ function NextUpOverlay({
   )
 }
 
+function DiagnosticsOverlay({
+  player,
+  mediaRef,
+  track,
+}: {
+  player: Player
+  mediaRef: RefObject<HTMLMediaElement | null>
+  track: PlaybackTrack
+}) {
+  const [droppedFrames, setDroppedFrames] = useState(0)
+  useEffect(() => {
+    const read = () => {
+      const media = mediaRef.current as
+        | (HTMLMediaElement & {
+            getVideoPlaybackQuality?: () => { droppedVideoFrames?: number }
+            webkitDroppedFrameCount?: number
+          })
+        | null
+      const quality = media?.getVideoPlaybackQuality?.()
+      setDroppedFrames(quality?.droppedVideoFrames ?? media?.webkitDroppedFrameCount ?? 0)
+    }
+    read()
+    const timer = window.setInterval(read, 500)
+    return () => window.clearInterval(timer)
+  }, [mediaRef])
+  const diagnostics = player.diagnostics
+  const rows: Array<[string, string]> = [
+    [
+      'first frame',
+      diagnostics.timeToFirstFrameMs == null ? '—' : `${diagnostics.timeToFirstFrameMs} ms`,
+    ],
+    ['rebuffers', String(diagnostics.rebufferCount)],
+    [
+      'last seek',
+      diagnostics.lastSeekLatencyMs == null ? '—' : `${diagnostics.lastSeekLatencyMs} ms`,
+    ],
+    ['dropped frames', String(droppedFrames)],
+    ['mode', track.media.playback],
+  ]
+  return (
+    <div
+      role="status"
+      aria-label="Playback diagnostics"
+      className="pointer-events-none absolute left-3 top-20 z-30 w-60 rounded-[8px] border border-white/15 bg-black/85 p-3 font-mono text-[10px] text-white/80 shadow-xl"
+    >
+      <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+        Playback diagnostics
+      </p>
+      <dl className="space-y-1">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3">
+            <dt className="text-white/45">{label}</dt>
+            <dd className="tabular text-white/90">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
 interface PlayerStageProps {
   track: PlaybackTrack
   kind: 'video' | 'audio' | 'image'
@@ -208,9 +301,14 @@ export function PlayerStage({
   const [playlistOpen, setPlaylistOpen] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
+  const [resumedNotice, setResumedNotice] = useState(false)
+  const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
   const streamUrlRef = useRef(streamUrl)
   const lastTouchAt = useRef(0)
+  const prefetchedMeta = useRef(new Set<string>())
+  const prefetchedPlaylist = useRef(new Set<string>())
   const detailByIndex = useMemo(
     () => new Map(queueDetails.map(detail => [detail.index, detail])),
     [queueDetails],
@@ -241,6 +339,10 @@ export function PlayerStage({
         event.preventDefault()
         event.stopPropagation()
         setShortcutsOpen(open => !open)
+      } else if ((event.key === 'd' || event.key === 'D') && canToggleDiagnostics()) {
+        event.preventDefault()
+        event.stopPropagation()
+        setDiagnosticsOpen(open => !open)
       } else if (event.key === 'Escape' && shortcutsOpen) {
         event.preventDefault()
         event.stopPropagation()
@@ -289,8 +391,77 @@ export function PlayerStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.paused])
 
+  useEffect(() => {
+    if (!player.state.resumed) {
+      setResumedNotice(false)
+      return
+    }
+    setResumedNotice(true)
+    const timer = window.setTimeout(() => setResumedNotice(false), 8_000)
+    return () => window.clearTimeout(timer)
+  }, [player.state.resumed, track.key])
+
+  const nextLibraryEntry =
+    track.source === 'library' && track.libraryQueue.length > 1
+      ? (track.libraryQueue[queueIndex + 1] ?? null)
+      : null
+
+  useEffect(() => {
+    if (!nextLibraryEntry) return
+    const entryId = nextLibraryEntry.id
+    const metaUrl = `/api/transcode/library/${encodeURIComponent(entryId)}/meta`
+    if (!prefetchedMeta.current.has(entryId)) {
+      prefetchedMeta.current.add(entryId)
+      void fetch(metaUrl).catch(() => prefetchedMeta.current.delete(entryId))
+    }
+    const playlistUrl =
+      nextLibraryEntry.media.playback === 'hls' ? nextLibraryEntry.media.streamPath : null
+    if (!playlistUrl || prefetchedPlaylist.current.has(entryId)) return
+    const startPlaylist = () => {
+      if (prefetchedPlaylist.current.has(entryId)) return
+      prefetchedPlaylist.current.add(entryId)
+      void fetch(playlistUrl).catch(() => prefetchedPlaylist.current.delete(entryId))
+    }
+    const check = (time: number) => {
+      const duration = player.state.duration
+      if (duration > 0 && time >= Math.max(0, duration - 60)) startPlaylist()
+    }
+    check(player.clock.getSnapshot().currentTime)
+    return player.clock.subscribe(() => check(player.clock.getSnapshot().currentTime))
+  }, [nextLibraryEntry, player.clock, player.state.duration])
+
+  const errorDetails = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          title: track.title,
+          filename: track.media.filename,
+          kind: track.media.kind,
+          source: track.source,
+          playback: track.media.playback,
+          streamUrl,
+          error: player.state.errorDetails,
+          downloadError: track.download?.error ?? null,
+        },
+        null,
+        2,
+      ),
+    [player.state.errorDetails, streamUrl, track],
+  )
+
+  const copyErrorDetails = () => {
+    void navigator.clipboard
+      ?.writeText(errorDetails)
+      .then(() => {
+        setCopiedError(true)
+        window.setTimeout(() => setCopiedError(false), 1_500)
+      })
+      .catch(() => undefined)
+  }
+
   const toggleFullscreen = () => player.toggleFullscreen(containerRef.current)
   const showOverlay = compact || controlsVisible || state.paused || playlistOpen
+  const chapters = useMediaChapters(track)
   const touchGestures = usePlayerTouchGestures({
     enabled: !compact && kind === 'video' && Boolean(streamUrl) && !state.error,
     toggle: player.toggle,
@@ -343,6 +514,10 @@ export function PlayerStage({
           containerClassName="h-full w-full"
           className="h-full w-full bg-black object-contain"
           onClick={() => {
+            if (compact && onExpand) {
+              onExpand()
+              return
+            }
             if (Date.now() - lastTouchAt.current < 600) return
             player.toggle()
           }}
@@ -541,8 +716,18 @@ export function PlayerStage({
 
       {state.waiting && !state.error && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="grid size-16 place-items-center rounded-full bg-black/55 backdrop-blur">
-            <Loader2 className="size-7 animate-spin text-white/85" />
+          <div
+            className={cn(
+              'flex flex-col items-center justify-center bg-black/55 backdrop-blur',
+              compact ? 'gap-1 rounded-[10px] px-3 py-2' : 'size-16 rounded-full',
+            )}
+          >
+            <Loader2 className={cn('animate-spin text-white/85', compact ? 'size-4' : 'size-7')} />
+            {compact && (
+              <span className="text-[9px] font-semibold uppercase tracking-[0.08em] text-white/70">
+                Buffering
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -569,7 +754,12 @@ export function PlayerStage({
               The stream is ready. Retry, or download the file and play it locally.
             </p>
           )}
-          <div className="mt-1 flex items-center gap-2">
+          {!compact && player.state.errorDetails && (
+            <p className="max-w-lg break-all font-mono text-[10px] leading-relaxed text-white/35">
+              {player.state.errorDetails}
+            </p>
+          )}
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={player.retry}
@@ -587,11 +777,47 @@ export function PlayerStage({
                 Open file
               </a>
             )}
+            <button
+              type="button"
+              onClick={copyErrorDetails}
+              className="inline-flex items-center gap-1.5 rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/75 hover:bg-white/10 hover:text-white"
+            >
+              <Copy className="size-3.5" />
+              {copiedError ? 'Copied' : 'Copy details'}
+            </button>
           </div>
         </div>
       )}
 
       <PluginOverlay compact={compact} />
+
+      {!compact && diagnosticsOpen && (
+        <DiagnosticsOverlay player={player} mediaRef={mediaRef} track={track} />
+      )}
+
+      {!compact && resumedNotice && (
+        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-[8px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
+          <span>Resumed playback</span>
+          <button
+            type="button"
+            onClick={() => {
+              player.seek(0)
+              setResumedNotice(false)
+            }}
+            className="rounded-[4px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+          >
+            Start over
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss resumed notice"
+            onClick={() => setResumedNotice(false)}
+            className="text-white/45 hover:text-white"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
 
       {touchGestures.feedback && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-white/15 bg-black/80 px-4 py-2.5 text-[15px] font-semibold text-white shadow-xl">
@@ -732,6 +958,7 @@ export function PlayerStage({
                 subtitleSize={subtitles.size}
                 subtitleBackground={subtitles.background}
                 subtitleOutline={subtitles.outline}
+                chapters={chapters}
                 audio={audioController}
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}

@@ -231,6 +231,7 @@ struct DownloadEntry {
     output_subfolder: Option<String>,
     queue: Vec<QueueFile>,
     resume_position: Option<f64>,
+    lookahead_file_index: Option<usize>,
 }
 
 /// The durable part of a download, restored in a paused state on startup.
@@ -550,9 +551,17 @@ fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usiz
     {
         files.insert(stream.file_index);
         files.extend(stream.subtitles.iter().map(|track| track.index));
+        if let Some(lookahead) = stream.lookahead_file_index {
+            files.insert(lookahead);
+        }
     }
 
     files.into_iter().collect()
+}
+
+fn next_queue_file_index(queue: &[QueueFile], file_index: usize) -> Option<usize> {
+    let position = queue.iter().position(|file| file.index == file_index)?;
+    queue.get(position + 1).map(|file| file.index)
 }
 
 /// Whether any live transfer still needs a torrent handle.
@@ -675,18 +684,22 @@ mod lease_tests {
             output_subfolder: None,
             queue: Vec::new(),
             resume_position: None,
+            lookahead_file_index: None,
         }
     }
 
     #[test]
     fn unions_all_live_streams_and_batches() {
         let now = Instant::now();
+        let mut first =
+            entry(1, TransferKind::Stream, DownloadState::Streaming, 0, Vec::new(), Some(now));
+        first.lookahead_file_index = Some(4);
         let downloads = vec![
-            entry(1, TransferKind::Stream, DownloadState::Streaming, 0, Vec::new(), Some(now)),
+            first,
             entry(2, TransferKind::Stream, DownloadState::Streaming, 1, Vec::new(), Some(now)),
             entry(3, TransferKind::Download, DownloadState::Downloading, 0, vec![0, 2], None),
         ];
-        assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![0, 1, 2]);
+        assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![0, 1, 2, 4]);
     }
 
     #[test]

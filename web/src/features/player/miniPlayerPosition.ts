@@ -15,6 +15,23 @@ export function clampMiniPosition(x: number, y: number): { x: number; y: number 
   }
 }
 
+/** Snap a dragged mini player to a nearby viewport edge. */
+export function snapMiniPosition(position: { x: number; y: number }): { x: number; y: number } {
+  const width = miniWidth()
+  const height = (width * 9) / 16
+  const margin = 8
+  const threshold = 48
+  const right = Math.max(margin, window.innerWidth - width - margin)
+  const bottom = Math.max(margin, window.innerHeight - height - margin)
+  let x = position.x
+  let y = position.y
+  if (Math.abs(x - margin) <= threshold) x = margin
+  else if (Math.abs(x - right) <= threshold) x = right
+  if (Math.abs(y - margin) <= threshold) y = margin
+  else if (Math.abs(y - bottom) <= threshold) y = bottom
+  return clampMiniPosition(x, y)
+}
+
 /** Default to the bottom-right corner, above mobile navigation when present. */
 export function defaultMiniPosition(): { x: number; y: number } {
   const width = miniWidth()

@@ -69,6 +69,10 @@ impl Gateway {
                 .map(|progress| progress.position);
             let completed = entry.state == DownloadState::Completed;
             let id = DownloadId::new(entry.id);
+            let lookahead_file_index = entry
+                .is_streaming
+                .then(|| super::next_queue_file_index(&entry.queue, entry.file_index))
+                .flatten();
             downloads.push(DownloadEntry {
                 id,
                 torrent_id: None,
@@ -102,6 +106,7 @@ impl Gateway {
                 output_subfolder: entry.output_subfolder,
                 queue: entry.queue,
                 resume_position,
+                lookahead_file_index,
             });
             self.next_download_id.fetch_max(id.raw().saturating_add(1), Ordering::SeqCst);
         }

@@ -16,12 +16,14 @@ use tokio::sync::Mutex;
 mod ffmpeg;
 mod validation;
 
-use ffmpeg::{AudioStream, playlist_ready, probe_media};
+use ffmpeg::{AudioStream, Chapter, playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
+const PROBE_TTL: Duration = Duration::from_secs(30 * 60);
+const MAX_PROBE_CACHE: usize = 256;
 /// Keep the number of concurrent ffmpeg jobs bounded.  Multi-stream playback
 /// can legitimately need several sessions from one torrent or across tabs;
 /// older idle sessions are still evicted first.
@@ -38,11 +40,26 @@ pub struct AudioTrackInfo {
     pub default: bool,
 }
 
+/// One named chapter marker in a source file.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterInfo {
+    pub start_time: f64,
+    pub end_time: f64,
+    pub title: Option<String>,
+}
+
 /// Source metadata collected before direct playback or transcoding.
 #[derive(Debug, Clone, Default)]
 pub struct MediaProbeInfo {
     pub duration: Option<f64>,
     pub audio: Vec<AudioTrackInfo>,
+    pub chapters: Vec<ChapterInfo>,
+}
+
+struct CachedProbe {
+    probe: ffmpeg::MediaProbe,
+    cached_at: Instant,
 }
 
 struct Session {
@@ -63,6 +80,7 @@ impl Drop for Session {
 pub struct TranscodeService {
     root: PathBuf,
     sessions: Mutex<HashMap<String, Session>>,
+    probes: Mutex<HashMap<String, CachedProbe>>,
 }
 
 impl TranscodeService {
@@ -71,7 +89,66 @@ impl TranscodeService {
         // Stale segments from a previous daemon are never reusable.
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::create_dir_all(&root);
-        Self { root, sessions: Mutex::new(HashMap::new()) }
+        Self { root, sessions: Mutex::new(HashMap::new()), probes: Mutex::new(HashMap::new()) }
+    }
+
+    async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
+        {
+            let mut probes = self.probes.lock().await;
+            probes.retain(|_, entry| entry.cached_at.elapsed() < PROBE_TTL);
+            if let Some(entry) = probes.get(input_url) {
+                return entry.probe.clone();
+            }
+        }
+        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
+        let probe = probe_media(input_url, auth_header.as_deref()).await;
+        let useful = probe.video_codec.is_some()
+            || probe.duration.is_some()
+            || !probe.audio.is_empty()
+            || !probe.chapters.is_empty();
+        if useful {
+            let mut probes = self.probes.lock().await;
+            while probes.len() >= MAX_PROBE_CACHE {
+                let Some(oldest) = probes
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.cached_at)
+                    .map(|(key, _)| key.clone())
+                else {
+                    break;
+                };
+                probes.remove(&oldest);
+            }
+            probes.insert(
+                input_url.to_owned(),
+                CachedProbe { probe: probe.clone(), cached_at: Instant::now() },
+            );
+        }
+        probe
+    }
+
+    fn probe_info(probe: ffmpeg::MediaProbe) -> MediaProbeInfo {
+        MediaProbeInfo {
+            duration: probe.duration,
+            audio: probe
+                .audio
+                .into_iter()
+                .map(|stream| AudioTrackInfo {
+                    index: stream.index,
+                    language: stream.language,
+                    title: stream.title,
+                    default: stream.default,
+                })
+                .collect(),
+            chapters: probe
+                .chapters
+                .into_iter()
+                .map(|Chapter { start_time, end_time, title }| ChapterInfo {
+                    start_time,
+                    end_time,
+                    title,
+                })
+                .collect(),
+        }
     }
 
     /// Start or reuse a transcode session and wait for the first HLS segment.
@@ -128,7 +205,7 @@ impl TranscodeService {
             .map_err(|error| format!("Could not create transcode directory: {error}"))?;
 
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        let probe = probe_media(input_url, auth_header.as_deref()).await;
+        let probe = self.cached_probe(input_url, token).await;
         let multi_audio = probe.audio.len() > 1;
         let audio_labels = if multi_audio { hls_audio_labels(&probe.audio) } else { Vec::new() };
         let log_path = dir.join("ffmpeg.log");
@@ -260,21 +337,7 @@ impl TranscodeService {
 
     /// Probe source metadata without starting an ffmpeg session.
     pub async fn probe(&self, input_url: &str, token: Option<&str>) -> MediaProbeInfo {
-        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        let probe = probe_media(input_url, auth_header.as_deref()).await;
-        MediaProbeInfo {
-            duration: probe.duration,
-            audio: probe
-                .audio
-                .into_iter()
-                .map(|stream| AudioTrackInfo {
-                    index: stream.index,
-                    language: stream.language,
-                    title: stream.title,
-                    default: stream.default,
-                })
-                .collect(),
-        }
+        Self::probe_info(self.cached_probe(input_url, token).await)
     }
 
     /// Read one HLS file.  The key must already have an active session.
@@ -621,6 +684,77 @@ mod tests {
         assert_eq!(probe.audio[1].language.as_deref(), Some("jpn"));
 
         service.stop("fixture-multi").await;
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    #[tokio::test]
+    async fn probes_chapters_and_caches_metadata_across_requests() {
+        if !ffmpeg_available().await {
+            return;
+        }
+        let scratch = scratch_dir();
+        std::fs::create_dir_all(&scratch).expect("create scratch");
+        let base = scratch.join("chapter-base.mkv");
+        let source = scratch.join("chapter-source.mkv");
+        let metadata = scratch.join("chapters.txt");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=10",
+                "-t",
+                "2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&base)
+            .status()
+            .await
+            .expect("run ffmpeg fixture");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+        std::fs::write(
+            &metadata,
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Main\n",
+        )
+        .expect("write chapters");
+        let status = Command::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-i"])
+            .arg(&base)
+            .args(["-i"])
+            .arg(&metadata)
+            .args(["-map_metadata", "1", "-codec", "copy"])
+            .arg(&source)
+            .status()
+            .await
+            .expect("embed chapters");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+
+        let service = TranscodeService::new(scratch.join("hls"));
+        let url = source.to_string_lossy().into_owned();
+        let first = service.probe(&url, None).await;
+        assert_eq!(first.chapters.len(), 2);
+        assert_eq!(first.chapters[0].title.as_deref(), Some("Intro"));
+        assert!(first.chapters[1].start_time >= 1.0);
+
+        // Remove the source after the first probe: a second request must use the
+        // cached metadata instead of invoking ffprobe again.
+        std::fs::remove_file(&source).expect("remove source");
+        let cached = service.probe(&url, None).await;
+        assert_eq!(cached.chapters.len(), 2);
+        assert!(cached.duration.is_some_and(|duration| duration > 0.0));
+
         let _ = std::fs::remove_dir_all(scratch);
     }
 

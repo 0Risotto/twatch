@@ -22,9 +22,22 @@ export interface MediaPlayerState {
   rate: number
   waiting: boolean
   error: boolean
+  errorDetails: string | null
   pip: boolean
   fullscreen: boolean
   resumed: boolean
+}
+
+export interface PlaybackDiagnostics {
+  timeToFirstFrameMs: number | null
+  rebufferCount: number
+  lastSeekLatencyMs: number | null
+}
+
+const initialDiagnostics: PlaybackDiagnostics = {
+  timeToFirstFrameMs: null,
+  rebufferCount: 0,
+  lastSeekLatencyMs: null,
 }
 
 const initialState: MediaPlayerState = {
@@ -35,9 +48,23 @@ const initialState: MediaPlayerState = {
   rate: 1,
   waiting: false,
   error: false,
+  errorDetails: null,
   pip: false,
   fullscreen: false,
   resumed: false,
+}
+
+function mediaErrorDetails(media: HTMLMediaElement): string {
+  const error = media.error
+  if (!error) return 'Media element reported an error without details'
+  const labels: Record<number, string> = {
+    1: 'MEDIA_ERR_ABORTED',
+    2: 'MEDIA_ERR_NETWORK',
+    3: 'MEDIA_ERR_DECODE',
+    4: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
+  }
+  const label = labels[error.code] ?? 'UNKNOWN_MEDIA_ERROR'
+  return `MediaError ${error.code} (${label})${error.message ? `: ${error.message}` : ''}`
 }
 
 interface PlayerOptions {
@@ -85,10 +112,15 @@ export function useMediaPlayer(
   const { artworkUrl, duration: advertisedDuration, onEnded, onNext, onPrev } = options
   const addToast = useAppStore(state => state.addToast)
   const [state, setState] = useState<MediaPlayerState>(initialState)
+  const [diagnostics, setDiagnostics] = useState<PlaybackDiagnostics>(initialDiagnostics)
   const [clock] = useState(() => new PlayerClock())
   const lastSaved = useRef(0)
   const lastTrack = useRef<string | null>(null)
   const resumeApplied = useRef(false)
+  const startedAt = useRef(0)
+  const hasPlayed = useRef(false)
+  const firstFrameRecorded = useRef(false)
+  const seekStartedAt = useRef<number | null>(null)
   const onEndedRef = useRef(onEnded)
   onEndedRef.current = onEnded
   const onNextRef = useRef(onNext)
@@ -170,9 +202,28 @@ export function useMediaPlayer(
       }
     }
     const onProgress = () => clock.setBuffered(readBuffered(media))
-    const onWaiting = () => setState(previous => updateIfChanged(previous, { waiting: true }))
-    const onPlaying = () =>
+    const onWaiting = () => {
+      setState(previous => updateIfChanged(previous, { waiting: true }))
+      if (hasPlayed.current && !media.ended) {
+        setDiagnostics(previous => ({ ...previous, rebufferCount: previous.rebufferCount + 1 }))
+      }
+    }
+    const onPlaying = () => {
       setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
+      hasPlayed.current = true
+      if (!firstFrameRecorded.current) {
+        firstFrameRecorded.current = true
+        const latency = Math.max(0, performance.now() - startedAt.current)
+        setDiagnostics(previous => ({ ...previous, timeToFirstFrameMs: Math.round(latency) }))
+      }
+    }
+    const onSeeked = () => {
+      const started = seekStartedAt.current
+      if (started == null) return
+      seekStartedAt.current = null
+      const latency = Math.max(0, performance.now() - started)
+      setDiagnostics(previous => ({ ...previous, lastSeekLatencyMs: Math.round(latency) }))
+    }
     const applyResume = () => {
       if (resumeApplied.current) return
       if (!resumePosition || resumePosition <= 5) return
@@ -188,7 +239,9 @@ export function useMediaPlayer(
     const onCanPlay = () => {
       applyResume()
       sync()
-      setState(previous => updateIfChanged(previous, { waiting: false, error: false }))
+      setState(previous =>
+        updateIfChanged(previous, { waiting: false, error: false, errorDetails: null }),
+      )
     }
     const onVolume = () => {
       setState(previous => updateIfChanged(previous, { volume: media.volume, muted: media.muted }))
@@ -198,8 +251,12 @@ export function useMediaPlayer(
       setState(previous => updateIfChanged(previous, { rate: media.playbackRate }))
       writePlaybackPreferences(preferenceKey, { rate: media.playbackRate })
     }
-    const onError = () =>
-      setState(previous => updateIfChanged(previous, { error: true, waiting: false }))
+    const onError = () => {
+      const details = mediaErrorDetails(media)
+      setState(previous =>
+        updateIfChanged(previous, { error: true, errorDetails: details, waiting: false }),
+      )
+    }
     const onLoaded = () => {
       sync()
       applyResume()
@@ -225,6 +282,7 @@ export function useMediaPlayer(
     media.addEventListener('progress', onProgress)
     media.addEventListener('waiting', onWaiting)
     media.addEventListener('playing', onPlaying)
+    media.addEventListener('seeked', onSeeked)
     media.addEventListener('canplay', onCanPlay)
     media.addEventListener('volumechange', onVolume)
     media.addEventListener('ratechange', onRate)
@@ -248,6 +306,7 @@ export function useMediaPlayer(
       media.removeEventListener('progress', onProgress)
       media.removeEventListener('waiting', onWaiting)
       media.removeEventListener('playing', onPlaying)
+      media.removeEventListener('seeked', onSeeked)
       media.removeEventListener('canplay', onCanPlay)
       media.removeEventListener('volumechange', onVolume)
       media.removeEventListener('ratechange', onRate)
@@ -296,6 +355,11 @@ export function useMediaPlayer(
     lastTrack.current = key
     lastSaved.current = 0
     resumeApplied.current = false
+    startedAt.current = performance.now()
+    hasPlayed.current = false
+    firstFrameRecorded.current = false
+    seekStartedAt.current = null
+    setDiagnostics(initialDiagnostics)
     clock.reset()
     const saved = readPlaybackPreferences(preferenceKey)
     const media = mediaRef.current
@@ -398,7 +462,10 @@ export function useMediaPlayer(
         setState(previous => updateIfChanged(previous, { paused: true, waiting: false }))
         return
       }
-      setState(previous => updateIfChanged(previous, { error: true, waiting: false }))
+      const details = error instanceof Error ? error.message : String(error)
+      setState(previous =>
+        updateIfChanged(previous, { error: true, errorDetails: details, waiting: false }),
+      )
     })
   }, [mediaRef])
 
@@ -419,6 +486,7 @@ export function useMediaPlayer(
         Number.isFinite(media.duration) ? media.duration : 0,
         advertisedDuration ?? 0,
       )
+      seekStartedAt.current = performance.now()
       media.currentTime = Math.max(0, duration ? Math.min(time, duration) : time)
       clock.setTime(media.currentTime)
     },
@@ -471,7 +539,11 @@ export function useMediaPlayer(
     const media = mediaRef.current
     if (!media) return
     const resumeAt = clock.getSnapshot().currentTime
-    setState(previous => updateIfChanged(previous, { error: false, waiting: true }))
+    startedAt.current = performance.now()
+    firstFrameRecorded.current = false
+    setState(previous =>
+      updateIfChanged(previous, { error: false, errorDetails: null, waiting: true }),
+    )
     const resume = () => {
       if (resumeAt > 1) {
         try {
@@ -505,6 +577,7 @@ export function useMediaPlayer(
 
   return {
     state,
+    diagnostics,
     clock,
     play,
     pause,

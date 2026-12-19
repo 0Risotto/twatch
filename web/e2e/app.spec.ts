@@ -42,19 +42,19 @@ test('navigates between the main pages', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).first()
   await nav.getByRole('link', { name: 'Downloads' }).click()
   await expect(page).toHaveURL(/\/downloads$/)
-  await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Downloads' })).toBeVisible()
 
   await nav.getByRole('link', { name: 'Library' }).click()
   await expect(page).toHaveURL(/\/library$/)
-  await expect(page.getByRole('heading', { name: 'Local library' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible()
 
   await nav.getByRole('link', { name: 'History' }).click()
   await expect(page).toHaveURL(/\/history$/)
-  await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible()
 
   await nav.getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
 })
 
 test('renders the mobile navigation', async ({ page, isMobile }) => {
@@ -172,8 +172,8 @@ test('reads a local EPUB in the app', async ({ page, isMobile }) => {
   await rm(path, { force: true })
 })
 
-test('shows local media in the catalog shelf', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'catalog shelf is covered in the desktop project')
+test('searches local media from the catalog search', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'catalog search is covered in the desktop project')
   const cache = '/tmp/twatch-playwright/cache/twatch/session'
   const path = `${cache}/Shelf.Sample.mp4`
   await mkdir(cache, { recursive: true })
@@ -181,9 +181,9 @@ test('shows local media in the catalog shelf', async ({ page, isMobile }) => {
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Local library' })).toBeVisible()
-  await expect(page.getByText('Shelf Sample')).toBeVisible()
+  await page.goto('/?q=shelf')
+  await expect(page.getByLabel('Search catalog')).toHaveValue('shelf')
+  await expect(page.getByText('Shelf Sample').first()).toBeVisible()
   await rm(path, { force: true })
 })
 
@@ -239,7 +239,7 @@ test('opens catalog search', async ({ page }) => {
     .getByRole('link', { name: 'Search' })
     .click()
   await expect(page).toHaveURL(/\/search$/)
-  await expect(page.getByRole('heading', { name: 'Search' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Search' })).toBeVisible()
   await expect(page.getByLabel('Search catalog')).toBeVisible()
 
   await page.goto('/search?q=demo')
@@ -264,7 +264,7 @@ test('indexes files from the local cache', async ({ page, isMobile }) => {
   await expect(page.getByRole('heading', { name: 'Library.Sample.mp4' })).toBeVisible()
   await page.goto('/library')
   await page.getByLabel('Filter local library').fill('missing')
-  await expect(page.getByText('Nothing matches that filter')).toBeVisible()
+  await expect(page.getByText('No matches', { exact: true })).toBeVisible()
 
   await rm(`${cache}/Library.Sample.mp4`, { force: true })
 })

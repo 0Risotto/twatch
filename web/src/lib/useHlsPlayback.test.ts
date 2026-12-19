@@ -19,6 +19,11 @@ const mockHls = vi.hoisted(() => {
       LEVEL_SWITCHED: 'levelSwitched',
     }
 
+    static ErrorTypes = {
+      MEDIA_ERROR: 'mediaError',
+      NETWORK_ERROR: 'networkError',
+    }
+
     static isSupported = () => true
     static instances: MockHls[] = []
 
@@ -151,6 +156,25 @@ describe('useHlsPlayback audio tracks', () => {
 
     act(() => controller?.selectQuality?.(null))
     expect(instance.currentLevel).toBe(-1)
+  })
+
+  it('surfaces detailed information for fatal HLS errors', async () => {
+    const mediaRef = videoRef()
+    const { result } = renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef),
+    )
+    const instance = mockHls.instances[0]
+    act(() =>
+      instance.emit(mockHls.MockHls.Events.ERROR, {
+        fatal: true,
+        type: 'networkError',
+        details: 'manifestLoadError',
+        reason: 'offline',
+      }),
+    )
+    await waitFor(() => expect(result.current.hlsError).toBe(true))
+    expect(result.current.hlsErrorDetails).toContain('manifestLoadError')
+    expect(result.current.hlsErrorDetails).toContain('offline')
   })
 
   it('restores and persists HLS audio and quality preferences', async () => {

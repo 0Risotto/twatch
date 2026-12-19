@@ -77,6 +77,7 @@ impl Gateway {
             subtitles,
             output_subfolder,
             was_paused,
+            lookahead_file_index,
         ) = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let entry = downloads
@@ -93,6 +94,7 @@ impl Gateway {
                 entry.subtitles.clone(),
                 entry.output_subfolder.clone(),
                 entry.state == DownloadState::Paused,
+                entry.lookahead_file_index,
             )
         };
 
@@ -170,9 +172,14 @@ impl Gateway {
         let tx = self.internal_tx.clone();
         self.spawner.spawn(Box::pin(async move {
             if kind.is_streaming() {
-                let subtitle_indices: Vec<usize> =
+                let mut extra_indices: Vec<usize> =
                     subtitles.iter().map(|track| track.index).collect();
-                match torrent.download_with_extra(&url, file_index, &subtitle_indices).await {
+                if let Some(lookahead) = lookahead_file_index {
+                    extra_indices.push(lookahead);
+                    extra_indices.sort_unstable();
+                    extra_indices.dedup();
+                }
+                match torrent.download_with_extra(&url, file_index, &extra_indices).await {
                     Ok(torrent_id) => {
                         let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
                         let _ = tx.send(InternalEvent::Ready {

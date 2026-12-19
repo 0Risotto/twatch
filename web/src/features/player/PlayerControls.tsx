@@ -27,6 +27,7 @@ import type { HlsAudioController } from '@/lib/useHlsPlayback'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
+import type { MediaChapter } from './useMediaChapters'
 import type { MediaPlayerState } from './useMediaPlayer'
 import type { SubtitleBackground, SubtitleSize, SubtitleSource } from './useSubtitleTracks'
 
@@ -43,6 +44,7 @@ interface PlayerControlsProps {
   subtitleSize: SubtitleSize
   subtitleBackground: SubtitleBackground
   subtitleOutline: boolean
+  chapters: MediaChapter[]
   audio: HlsAudioController | null
   externalSubtitleName: string | null
   autoFullscreen: boolean
@@ -112,6 +114,7 @@ export function PlayerControls({
   subtitleSize,
   subtitleBackground,
   subtitleOutline,
+  chapters,
   audio,
   externalSubtitleName,
   autoFullscreen,
@@ -160,6 +163,7 @@ export function PlayerControls({
       <Seekbar
         clock={clock}
         duration={state.duration}
+        chapters={chapters}
         onSeek={onSeek}
         getThumbnail={getThumbnail}
         getCachedThumbnail={getCachedThumbnail}
@@ -560,6 +564,33 @@ export function PlayerControls({
                       </button>
                     </div>
                     <div className="my-1 border-t border-white/10" />
+                  </>
+                )}
+                {chapters.length > 1 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Chapters
+                    </p>
+                    <div className="max-h-40 overflow-y-auto px-1">
+                      {chapters.map((chapter, index) => (
+                        <button
+                          key={`${chapter.start}-${index}`}
+                          type="button"
+                          onClick={() => {
+                            onSeek(chapter.start)
+                            setMenu(null)
+                          }}
+                          aria-label={`Chapter ${chapter.title}`}
+                          className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10"
+                        >
+                          <span className="w-10 shrink-0 font-mono text-[10px] text-white/40">
+                            {formatTime(chapter.start)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="my-2 border-t border-white/10" />
                   </>
                 )}
                 <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">

@@ -1,9 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 
-import { clampMiniPosition, defaultMiniPosition, miniWidth } from './miniPlayerPosition'
+import {
+  clampMiniPosition,
+  defaultMiniPosition,
+  miniWidth,
+  snapMiniPosition,
+} from './miniPlayerPosition'
 import type { PlaybackContextValue } from './playbackContext'
 import { PlayerStage } from './PlayerStage'
 
@@ -153,11 +162,25 @@ export function PlayerDock({
       // The pointer may already be released.
     }
     if (!drag.moved) return
+    const snapped = snapMiniPosition(positionRef.current)
+    positionRef.current = snapped
+    setPosition(snapped)
     setCustomPosition(true)
     try {
-      window.localStorage.setItem(MINI_POSITION_KEY, JSON.stringify(positionRef.current))
+      window.localStorage.setItem(MINI_POSITION_KEY, JSON.stringify(snapped))
     } catch {
       // Position persistence is best-effort.
+    }
+  }
+
+  const handleMiniKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (mode !== 'mini' || event.target !== event.currentTarget) return
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      navigate(playerPath)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      deactivate()
     }
   }
 
@@ -245,10 +268,14 @@ export function PlayerDock({
       className={
         mode === 'full'
           ? 'overflow-hidden bg-black'
-          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-white/15 bg-black shadow-[0_16px_60px_rgba(0,0,0,0.65)]'
+          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-white/15 bg-black shadow-[0_16px_60px_rgba(0,0,0,0.65)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
       }
       style={style}
       data-player-dock={mode}
+      tabIndex={mode === 'mini' ? 0 : undefined}
+      role={mode === 'mini' ? 'region' : undefined}
+      aria-label={mode === 'mini' ? 'Mini player' : undefined}
+      onKeyDown={mode === 'mini' ? handleMiniKeyDown : undefined}
     >
       <PlayerStage
         track={track}

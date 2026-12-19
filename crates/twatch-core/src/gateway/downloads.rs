@@ -48,6 +48,13 @@ impl Gateway {
             .map(|progress| progress.position);
 
         let subtitle_indices: Vec<usize> = subtitles.iter().map(|track| track.index).collect();
+        let lookahead_file_index = next_queue_file_index(&queue, file.index);
+        let mut extra_indices = subtitle_indices.clone();
+        if let Some(lookahead) = lookahead_file_index {
+            extra_indices.push(lookahead);
+            extra_indices.sort_unstable();
+            extra_indices.dedup();
+        }
         let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
         let entry = DownloadEntry {
             id,
@@ -74,6 +81,7 @@ impl Gateway {
             output_subfolder: None,
             queue,
             resume_position,
+            lookahead_file_index,
         };
         let snapshot = entry.snapshot();
         self.downloads.write().unwrap_or_else(|error| error.into_inner()).push(entry);
@@ -84,7 +92,7 @@ impl Gateway {
         let tx = self.internal_tx.clone();
         let file_index = file.index;
         self.spawner.spawn(Box::pin(async move {
-            match torrent.download_with_extra(&url, file_index, &subtitle_indices).await {
+            match torrent.download_with_extra(&url, file_index, &extra_indices).await {
                 Ok(torrent_id) => {
                     let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
                     let _ =
@@ -206,6 +214,7 @@ impl Gateway {
             output_subfolder,
             queue: Vec::new(),
             resume_position: None,
+            lookahead_file_index: None,
         };
         let snapshot = entry.snapshot();
         self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);

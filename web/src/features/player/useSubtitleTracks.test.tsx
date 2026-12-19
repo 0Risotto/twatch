@@ -18,6 +18,8 @@ const mockState = vi.hoisted(() => {
     resize: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
     setCurrentTime: ReturnType<typeof vi.fn>
+    styleOverride: ReturnType<typeof vi.fn>
+    disableStyleOverride: ReturnType<typeof vi.fn>
   }> = []
 
   class MockJassub extends EventTarget {
@@ -29,6 +31,8 @@ const mockState = vi.hoisted(() => {
       this.destroyed = true
     })
     setCurrentTime = vi.fn()
+    styleOverride = vi.fn()
+    disableStyleOverride = vi.fn()
 
     constructor(options: Record<string, unknown>) {
       super()
@@ -331,6 +335,9 @@ describe('useSubtitleTracks ASS rendering', () => {
     const instance = mockState.instances[0]
     expect(instance.options.subContent).toBe(external.content)
     expect(instance.options.subUrl).toBeUndefined()
+    expect(instance.styleOverride).toHaveBeenCalledWith(
+      expect.objectContaining({ BorderStyle: 3, Outline: 2, Shadow: 0 }),
+    )
     expect(result.current.nativeTracks).toHaveLength(1)
     expect(result.current.nativeTracks[0].url).toContain('data:text/vtt')
     expect(result.current.nativeTracks[0].label).toContain('external')

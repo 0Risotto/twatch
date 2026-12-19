@@ -44,6 +44,7 @@ export function useHlsPlayback(
   options: HlsPlaybackOptions = {},
 ) {
   const [hlsError, setHlsError] = useState(false)
+  const [hlsErrorDetails, setHlsErrorDetails] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const isHls = Boolean(source?.endsWith('.m3u8'))
   const hlsRef = useRef<Hls | null>(null)
@@ -112,6 +113,7 @@ export function useHlsPlayback(
 
   useEffect(() => {
     setHlsError(false)
+    setHlsErrorDetails(null)
     if (!isHls || !source) return
     const media = mediaRef.current
     if (!media) return
@@ -134,13 +136,25 @@ export function useHlsPlayback(
       lowLatencyMode: false,
       backBufferLength: 30,
       maxBufferLength: 30,
+      maxBufferSize: 45 * 1024 * 1024,
+      maxMaxBufferLength: 120,
       capLevelToPlayerSize: true,
     })
     hlsRef.current = hls
     hls.loadSource(source)
     hls.attachMedia(media)
     let lastMediaRecovery = 0
-    const onError = (_event: string, data: { fatal?: boolean; type?: string }) => {
+    const onError = (
+      _event: string,
+      data: {
+        fatal?: boolean
+        type?: string
+        details?: string
+        reason?: string
+        url?: string
+        response?: { code?: number }
+      },
+    ) => {
       if (!data.fatal) return
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
         const now = Date.now()
@@ -150,6 +164,16 @@ export function useHlsPlayback(
           return
         }
       }
+      const details = [
+        data.type,
+        data.details,
+        data.reason,
+        data.response?.code ? `HTTP ${data.response.code}` : null,
+        data.url,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      setHlsErrorDetails(details || 'HLS playback failed')
       setHlsError(true)
     }
     let appliedAudioPreference = false
@@ -216,5 +240,5 @@ export function useHlsPlayback(
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
 
-  return { attempt, hlsError, isHls, retry }
+  return { attempt, hlsError, hlsErrorDetails, isHls, retry }
 }

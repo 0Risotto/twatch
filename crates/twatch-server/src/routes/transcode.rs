@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::transcode::{AudioTrackInfo, TranscodeService};
+use crate::transcode::{AudioTrackInfo, ChapterInfo, TranscodeService};
 
 fn base_url(headers: &HeaderMap) -> String {
     let host =
@@ -49,6 +49,7 @@ fn stream_key(stream_path: &str) -> String {
 pub struct TranscodeMeta {
     duration: Option<f64>,
     audio_tracks: Vec<AudioTrackInfo>,
+    chapters: Vec<ChapterInfo>,
 }
 
 async fn download_input(
@@ -149,7 +150,11 @@ pub async fn download_meta(
 ) -> Result<Json<TranscodeMeta>, ApiError> {
     let (_, input) = download_input(&state, id, &headers).await?;
     let probe = state.transcode.probe(&input, Some(&state.token)).await;
-    Ok(Json(TranscodeMeta { duration: probe.duration, audio_tracks: probe.audio }))
+    Ok(Json(TranscodeMeta {
+        duration: probe.duration,
+        audio_tracks: probe.audio,
+        chapters: probe.chapters,
+    }))
 }
 
 pub async fn library_file(
@@ -171,7 +176,11 @@ pub async fn library_meta(
 ) -> Result<Json<TranscodeMeta>, ApiError> {
     let (_, input) = library_input(&state, &id, &headers).await?;
     let probe = state.transcode.probe(&input, Some(&state.token)).await;
-    Ok(Json(TranscodeMeta { duration: probe.duration, audio_tracks: probe.audio }))
+    Ok(Json(TranscodeMeta {
+        duration: probe.duration,
+        audio_tracks: probe.audio,
+        chapters: probe.chapters,
+    }))
 }
 
 pub async fn stop(

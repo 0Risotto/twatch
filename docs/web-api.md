@@ -275,18 +275,29 @@ the existing audio selector can switch tracks. Safari uses native direct
 playback and switches tracks without transcoding. The metadata-only probe does
 not start ffmpeg.
 
-The daemon probes the source with `ffprobe`. H.264 video is stream-copied;
-other video codecs are transcoded with libx264. Audio is transcoded to AAC.
-The first playlist and segment are produced before the playlist request
-returns, so the browser does not need a separate prepare call. Temporary
-segments live under `$XDG_CONFIG_HOME/twatch/transcode/` and are cleaned up on
-session expiry and daemon restart. The web player uses hls.js, so it remains a
-single browser `<video>` element with the existing controls and subtitles.
+The daemon probes the source with `ffprobe` and caches the normalized metadata
+(duration, audio tracks, chapters) in memory for 30 minutes so repeated
+metadata, audio-probe, and transcode requests do not re-run ffprobe. H.264
+video is stream-copied; other video codecs are transcoded with libx264. Audio
+is transcoded to AAC. The first playlist and segment are produced before the
+playlist request returns, so the browser does not need a separate prepare
+call. Temporary segments live under `$XDG_CONFIG_HOME/twatch/transcode/` and
+are cleaned up on session expiry and daemon restart. The web player uses
+hls.js, so it remains a single browser `<video>` element with the existing
+controls and subtitles.
+
+The `meta` endpoints return `{duration, audioTracks, chapters}`; chapter
+markers appear on the seekbar and in the player settings menu. Next queued
+local episodes are prefetched (ffprobe metadata immediately, HLS playlist near
+the end of the current episode).
 
 If direct video playback errors, the player automatically retries the file
 through the HLS compatibility path and resumes near the previous position.
 Fatal HLS media errors attempt `recoverMediaError()` once before surfacing the
-retry overlay.
+retry overlay. HLS playback uses worker transmuxing, a 30s forward buffer,
+30s back-buffer, a 45 MB buffer cap, and caps adaptive levels to the player
+size. A dev diagnostics overlay (`D`, or `?diagnostics=1`) reports
+time-to-first-frame, rebuffer count, last seek latency, and dropped frames.
 
 ## Streaming
 

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
@@ -51,12 +51,32 @@ export function VideoSurface({
   children,
 }: VideoSurfaceProps) {
   const localRef = useRef<HTMLVideoElement | null>(null)
+  const [copiedDetails, setCopiedDetails] = useState(false)
   const resolvedRef = mediaRef ?? localRef
-  const { attempt, hlsError, isHls, retry } = useHlsPlayback(source, resolvedRef, {
+  const { attempt, hlsError, hlsErrorDetails, isHls, retry } = useHlsPlayback(source, resolvedRef, {
     onAudioController: onHlsAudioController,
     preferenceKey,
   })
   useNativeAudioTracks(resolvedRef, !isHls, onHlsAudioController, source)
+  const copyHlsDetails = () => {
+    const details = JSON.stringify(
+      {
+        error: errorCopy?.title ?? 'HLS playback failed',
+        description: errorCopy?.description ?? null,
+        details: hlsErrorDetails,
+        source,
+      },
+      null,
+      2,
+    )
+    void navigator.clipboard
+      ?.writeText(details)
+      .then(() => {
+        setCopiedDetails(true)
+        window.setTimeout(() => setCopiedDetails(false), 1_500)
+      })
+      .catch(() => undefined)
+  }
 
   return (
     <div className={cn('relative', containerClassName)}>
@@ -80,13 +100,27 @@ export function VideoSurface({
           <TriangleAlert className="size-6 text-[var(--warning)]" />
           <p className="text-sm font-semibold">{errorCopy.title}</p>
           <p className="max-w-md text-xs leading-relaxed text-white/60">{errorCopy.description}</p>
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-[2px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
-          >
-            {errorCopy.retryLabel ?? 'Retry'}
-          </button>
+          {hlsErrorDetails && (
+            <p className="max-w-lg break-all font-mono text-[10px] leading-relaxed text-white/35">
+              {hlsErrorDetails}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={retry}
+              className="rounded-[2px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
+            >
+              {errorCopy.retryLabel ?? 'Retry'}
+            </button>
+            <button
+              type="button"
+              onClick={copyHlsDetails}
+              className="rounded-[2px] border border-white/20 px-3 py-1 text-xs text-white/75 hover:bg-white/10 hover:text-white"
+            >
+              {copiedDetails ? 'Copied' : 'Copy details'}
+            </button>
+          </div>
         </div>
       )}
     </div>

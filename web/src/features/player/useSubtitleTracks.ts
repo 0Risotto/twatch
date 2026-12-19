@@ -325,6 +325,32 @@ export function useSubtitleTracks(
     return () => window.clearTimeout(timer)
   }, [syncNativeModes, streamPath, torrentId, trackKey])
 
+  const applyAssStyleRef = useRef<(instance: JASSUB | null) => void>(() => undefined)
+  applyAssStyleRef.current = instance => {
+    if (!instance) return
+    const fontSize = size === 'sm' ? 44 : size === 'lg' ? 72 : 58
+    const borderStyle = background === 'none' ? 1 : 3
+    const backColour =
+      background === 'solid' ? 0x000000e6 : background === 'soft' ? 0x00000099 : 0x00000000
+    try {
+      ;(
+        instance as unknown as { styleOverride: (style: Record<string, unknown>) => void }
+      ).styleOverride({
+        FontSize: fontSize,
+        BorderStyle: borderStyle,
+        BackColour: backColour,
+        Outline: outline ? 2 : 0,
+        Shadow: 0,
+      })
+    } catch {
+      // Older runtimes may not expose style overrides.
+    }
+  }
+
+  useEffect(() => {
+    applyAssStyleRef.current(jassubRef.current)
+  }, [background, outline, size, selectedIndex, selectedIsAss, streamPath])
+
   // ASS/SSA tracks are rendered by libass through JASSUB for real styling.
   useEffect(() => {
     const video = mediaRef.current as HTMLVideoElement | null
@@ -388,8 +414,12 @@ export function useSubtitleTracks(
     video.addEventListener('loadeddata', resize)
     video.addEventListener('canplay', resize)
     video.addEventListener('playing', resize)
-    const onReady = () => resize()
+    const onReady = () => {
+      resize()
+      applyAssStyleRef.current(instance)
+    }
     instance.addEventListener('ready', onReady)
+    applyAssStyleRef.current(instance)
 
     return () => {
       disposed = true

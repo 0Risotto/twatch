@@ -147,6 +147,23 @@ describe('PlayerPage media modes', () => {
     )
   })
 
+  it('toggles the developer diagnostics overlay', async () => {
+    renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+
+    fireEvent.keyDown(window, { key: 'd' })
+    const overlay = await screen.findByRole('status', { name: 'Playback diagnostics' })
+    expect(overlay).toBeInTheDocument()
+    expect(overlay.textContent).toContain('first frame')
+    expect(overlay.textContent).toContain('dropped frames')
+
+    fireEvent.keyDown(window, { key: 'd' })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('status', { name: 'Playback diagnostics' }),
+      ).not.toBeInTheDocument(),
+    )
+  })
+
   it('accepts a dragged subtitle file', async () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     const stage = container.querySelector('.player-stage')

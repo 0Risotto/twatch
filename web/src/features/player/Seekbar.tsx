@@ -8,10 +8,12 @@ import { formatTime } from '@/lib/format'
 
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
+import type { MediaChapter } from './useMediaChapters'
 
 interface SeekbarProps {
   clock: PlayerClock
   duration: number
+  chapters?: MediaChapter[]
   onSeek: (time: number) => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
@@ -21,6 +23,7 @@ interface SeekbarProps {
 export function Seekbar({
   clock,
   duration,
+  chapters,
   onSeek,
   getThumbnail,
   getCachedThumbnail,
@@ -165,6 +168,17 @@ export function Seekbar({
             style={{ left: `${segment.left}%`, width: `${segment.width}%` }}
           />
         ))}
+        {duration > 0 &&
+          chapters
+            ?.filter(chapter => chapter.start > 0 && chapter.start < duration)
+            .map((chapter, index) => (
+              <span
+                key={`${chapter.start}-${index}`}
+                title={chapter.title}
+                className="pointer-events-none absolute top-1/2 h-3 w-[2px] -translate-y-1/2 bg-white/55"
+                style={{ left: `${(chapter.start / duration) * 100}%` }}
+              />
+            ))}
         <div
           className="absolute inset-y-0 left-0 bg-[var(--accent)]"
           style={{ width: `${display}%` }}
