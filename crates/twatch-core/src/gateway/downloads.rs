@@ -236,6 +236,7 @@ impl Gateway {
 
         let mut snapshots = Vec::with_capacity(files.len());
         let mut started_names = Vec::new();
+        let mut completed_names = Vec::new();
         let mut changed = false;
 
         for file in &files {
@@ -325,6 +326,7 @@ impl Gateway {
                 let snapshot = entry.snapshot();
                 self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
                 snapshots.push(snapshot);
+                completed_names.push(file.name.clone());
                 changed = true;
                 continue;
             }
@@ -401,12 +403,18 @@ impl Gateway {
             }));
         }
 
-        if !started_names.is_empty() {
+        if !started_names.is_empty() || !completed_names.is_empty() {
             {
                 let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
                 if let Some(session) = guard.as_mut() {
-                    session.mark_downloading(&started_names);
+                    if same_torrent(&session.url, &url) {
+                        session.mark_downloading(&started_names);
+                        session.mark_downloaded(&completed_names);
+                    }
                 }
+            }
+            for name in &completed_names {
+                self.history.mark_downloaded(&url, name);
             }
             self.emit(GatewayEvent::SessionChanged);
         }

@@ -30,7 +30,7 @@ fn library_key(id: &str) -> String {
     format!("library-{:016x}", hasher.finish())
 }
 
-fn stream_key(stream_path: &str) -> String {
+pub(super) fn stream_key(stream_path: &str) -> String {
     if let Some(rest) = stream_path.trim_start_matches('/').strip_prefix("api/stream/") {
         let mut parts = rest.split('/');
         if let (Some(torrent), Some(file), None) = (parts.next(), parts.next(), parts.next())
@@ -111,6 +111,23 @@ async fn library_input(
     Ok((key, source_url(&base_url(headers), &stream_path)))
 }
 
+fn active_download_key(state: &AppState, id: u64) -> Option<String> {
+    state
+        .gateway
+        .downloads()
+        .into_iter()
+        .find(|download| download.id == id)
+        .and_then(|download| download.stream_path)
+        .map(|path| stream_key(&path))
+}
+
+async fn resolved_download_key(state: &AppState, id: u64) -> Option<String> {
+    match active_download_key(state, id) {
+        Some(key) => Some(key),
+        None => state.transcode.download_key(id).await,
+    }
+}
+
 async fn ensure_download(
     state: &AppState,
     id: u64,
@@ -122,6 +139,7 @@ async fn ensure_download(
         tracing::warn!("Transcode start failed: {error}");
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
     })?;
+    state.transcode.remember_download_key(id, &key).await;
     Ok(key)
 }
 
@@ -217,9 +235,8 @@ pub async fn library_meta(
 pub async fn stop_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
-    headers: HeaderMap,
 ) -> Json<super::dto::OkResponse> {
-    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+    if let Some(key) = resolved_download_key(&state, id).await {
         state.transcode.stop(&key).await;
     }
     Json(super::dto::OkResponse { ok: true })
@@ -236,10 +253,9 @@ pub async fn stop_library(
 pub async fn lease_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
-    headers: HeaderMap,
     Json(request): Json<TranscodeLeaseRequest>,
 ) -> Json<super::dto::OkResponse> {
-    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+    if let Some(key) = resolved_download_key(&state, id).await {
         state.transcode.lease(&key, &request.client_id).await;
     }
     Json(super::dto::OkResponse { ok: true })
@@ -248,10 +264,9 @@ pub async fn lease_download(
 pub async fn release_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
-    headers: HeaderMap,
     Json(request): Json<TranscodeLeaseRequest>,
 ) -> Json<super::dto::OkResponse> {
-    if let Ok((key, _)) = download_input(&state, id, &headers).await {
+    if let Some(key) = resolved_download_key(&state, id).await {
         state.transcode.release(&key, &request.client_id).await;
     }
     Json(super::dto::OkResponse { ok: true })

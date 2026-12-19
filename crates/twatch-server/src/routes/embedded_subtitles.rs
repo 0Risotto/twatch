@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
+use twatch_core::gateway::DownloadState;
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -81,13 +82,28 @@ async fn input_url(
     let stream_path = match kind {
         "download" => {
             let id: u64 = id.parse().map_err(|_| ApiError::bad_request("Invalid download id"))?;
-            state
-                .gateway
-                .downloads()
-                .into_iter()
-                .find(|download| download.id == id)
-                .and_then(|download| download.stream_path)
-                .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "Stream is not ready"))?
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            loop {
+                let download =
+                    state.gateway.downloads().into_iter().find(|download| download.id == id);
+                let Some(download) = download else {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
+                };
+                if let Some(stream_path) = download.stream_path {
+                    break stream_path;
+                }
+                let preparing = download.is_streaming
+                    && matches!(
+                        download.state,
+                        DownloadState::Starting
+                            | DownloadState::Downloading
+                            | DownloadState::Streaming
+                    );
+                if !preparing || tokio::time::Instant::now() >= deadline {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
         }
         "library" => state
             .gateway

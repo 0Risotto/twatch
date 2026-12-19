@@ -690,7 +690,7 @@ async fn plugin_changes_are_broadcast() {
     let before = gateway.revision();
     gateway.notify_plugins_changed();
     assert!(gateway.revision() > before);
-    assert!(matches!(events.recv().await.unwrap(), GatewayEvent::PluginsChanged));
+    assert!(matches!(events.recv().await.unwrap().event, GatewayEvent::PluginsChanged));
 }
 
 #[tokio::test]
@@ -1174,4 +1174,28 @@ async fn disabling_seeding_updates_shared_torrent_selection() {
     assert_eq!(*torrent.pauses.lock().unwrap(), 0);
     assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));
     assert!(!gateway.downloads()[0].seeding);
+}
+
+#[tokio::test]
+async fn stopping_restored_seeding_before_ready_removes_the_torrent() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(true).to_string(),
+    )
+    .unwrap();
+
+    gateway.restore_downloads();
+    gateway.set_seeding(DownloadId::new(2), false).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let entry = &gateway.downloads()[0];
+    assert!(!entry.seeding);
+    assert_eq!(entry.state, DownloadState::Completed);
+    assert_eq!(entry.torrent_id, None);
+    assert!(*torrent.removed.lock().unwrap());
 }

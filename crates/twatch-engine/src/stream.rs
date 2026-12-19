@@ -126,12 +126,14 @@ impl StreamService {
                                         .collect::<Vec<_>>()
                                         .join("/")
                                 })
-                            } else {
+                            } else if file_idx == 0 {
                                 metadata
                                     .info
                                     .name
                                     .as_ref()
                                     .map(|name| String::from_utf8_lossy(name.as_ref()).into_owned())
+                            } else {
+                                None
                             }
                         })
                         .ok()

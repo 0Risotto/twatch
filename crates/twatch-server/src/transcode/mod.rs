@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -95,6 +96,8 @@ pub struct TranscodeService {
     root: PathBuf,
     sessions: Mutex<HashMap<String, Session>>,
     probes: Mutex<HashMap<String, CachedProbe>>,
+    key_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    download_keys: Mutex<HashMap<u64, String>>,
 }
 
 impl TranscodeService {
@@ -103,7 +106,32 @@ impl TranscodeService {
         // Stale segments from a previous daemon are never reusable.
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::create_dir_all(&root);
-        Self { root, sessions: Mutex::new(HashMap::new()), probes: Mutex::new(HashMap::new()) }
+        Self {
+            root,
+            sessions: Mutex::new(HashMap::new()),
+            probes: Mutex::new(HashMap::new()),
+            key_locks: Mutex::new(HashMap::new()),
+            download_keys: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Remember which transcode key belongs to a download id so stop/lease
+    /// requests still work after the download leaves the active registry.
+    pub async fn remember_download_key(&self, id: u64, key: &str) {
+        self.download_keys.lock().await.insert(id, key.to_owned());
+    }
+
+    pub async fn download_key(&self, id: u64) -> Option<String> {
+        self.download_keys.lock().await.get(&id).cloned()
+    }
+
+    pub async fn forget_download_key(&self, id: u64) {
+        self.download_keys.lock().await.remove(&id);
+    }
+
+    async fn key_lock(&self, key: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.key_locks.lock().await;
+        locks.entry(key.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
     }
 
     async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
@@ -176,43 +204,63 @@ impl TranscodeService {
         if !valid_key(key) {
             return Err("Invalid transcode key".into());
         }
+        let key_lock = self.key_lock(key).await;
+        let _key_guard = key_lock.lock().await;
         let dir = self.root.join(key);
-        let mut sessions = self.sessions.lock().await;
-        let stale: Vec<String> = sessions
-            .iter_mut()
-            .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
-            .collect();
-        for stale_key in stale {
-            if let Some(session) = sessions.remove(&stale_key) {
-                terminate_session(session).await;
-            }
+
+        // Reap stale sessions without holding the global session lock while
+        // child processes are terminated or temp directories are removed.
+        let stale: Vec<Session> = {
+            let mut sessions = self.sessions.lock().await;
+            let stale_keys: Vec<String> = sessions
+                .iter_mut()
+                .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
+                .collect();
+            stale_keys.into_iter().filter_map(|key| sessions.remove(&key)).collect()
+        };
+        for session in stale {
+            terminate_session(session).await;
         }
 
-        if let Some(session) = sessions.get_mut(key) {
-            if playlist_ready(&session.dir).await {
-                session.last_access = Instant::now();
-                if let Some(client_id) = client_id {
-                    session.leases.insert(client_id.to_owned(), Instant::now());
+        let existing_dir = {
+            let sessions = self.sessions.lock().await;
+            sessions.get(key).map(|session| session.dir.clone())
+        };
+        if let Some(existing_dir) = existing_dir {
+            if playlist_ready(&existing_dir).await {
+                let mut sessions = self.sessions.lock().await;
+                if let Some(session) = sessions.get_mut(key) {
+                    session.last_access = Instant::now();
+                    if let Some(client_id) = client_id {
+                        session.leases.insert(client_id.to_owned(), Instant::now());
+                    }
+                    return Ok(session.dir.clone());
                 }
-                return Ok(session.dir.clone());
+            } else {
+                let old = self.sessions.lock().await.remove(key);
+                if let Some(old) = old {
+                    terminate_session(old).await;
+                }
+                let _ = tokio::fs::remove_dir_all(&existing_dir).await;
             }
-            if let Some(old) = sessions.remove(key) {
-                terminate_session(old).await;
-            }
-            let _ = tokio::fs::remove_dir_all(&dir).await;
         }
 
-        while sessions.len() >= MAX_SESSIONS {
-            let Some(oldest) = sessions
-                .iter()
-                .min_by_key(|(_, session)| session.last_access)
-                .map(|(key, _)| key.clone())
-            else {
+        loop {
+            let evicted = {
+                let mut sessions = self.sessions.lock().await;
+                if sessions.len() < MAX_SESSIONS {
+                    break;
+                }
+                let oldest = sessions
+                    .iter()
+                    .min_by_key(|(_, session)| session.last_access)
+                    .map(|(key, _)| key.clone());
+                oldest.and_then(|key| sessions.remove(&key))
+            };
+            let Some(session) = evicted else {
                 break;
             };
-            if let Some(session) = sessions.remove(&oldest) {
-                terminate_session(session).await;
-            }
+            terminate_session(session).await;
         }
 
         tokio::fs::create_dir_all(&dir)
@@ -223,6 +271,7 @@ impl TranscodeService {
         let probe = self.cached_probe(input_url, token).await;
         let audio_only = probe.video_codec.is_none();
         if audio_only && probe.audio.is_empty() {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
             return Err("Could not find an audio stream to transcode".into());
         }
         let multi_audio = !audio_only && probe.audio.len() > 1;
@@ -311,20 +360,41 @@ impl TranscodeService {
             format!("Could not launch ffmpeg: {error}")
         })?;
 
+        loop {
+            let evicted = {
+                let mut sessions = self.sessions.lock().await;
+                if sessions.len() < MAX_SESSIONS {
+                    None
+                } else {
+                    let oldest = sessions
+                        .iter()
+                        .min_by_key(|(_, session)| session.last_access)
+                        .map(|(key, _)| key.clone());
+                    oldest.and_then(|key| sessions.remove(&key))
+                }
+            };
+            let Some(session) = evicted else {
+                break;
+            };
+            terminate_session(session).await;
+        }
         let mut leases = HashMap::new();
         if let Some(client_id) = client_id {
             leases.insert(client_id.to_owned(), Instant::now());
         }
-        sessions.insert(
-            key.to_owned(),
-            Session {
-                dir: dir.clone(),
-                child,
-                duration: probe.duration,
-                last_access: Instant::now(),
-                leases,
-            },
-        );
+        {
+            let mut sessions = self.sessions.lock().await;
+            sessions.insert(
+                key.to_owned(),
+                Session {
+                    dir: dir.clone(),
+                    child,
+                    duration: probe.duration,
+                    last_access: Instant::now(),
+                    leases,
+                },
+            );
+        }
 
         let started = Instant::now();
         loop {
@@ -332,6 +402,7 @@ impl TranscodeService {
                 if multi_audio && let Err(error) = rewrite_master_names(&dir, &audio_labels).await {
                     tracing::warn!("Could not label HLS audio tracks: {error}");
                 }
+                let mut sessions = self.sessions.lock().await;
                 if let Some(session) = sessions.get_mut(key) {
                     session.last_access = Instant::now();
                     if let Some(client_id) = client_id {
@@ -341,27 +412,34 @@ impl TranscodeService {
                 return Ok(dir);
             }
 
-            if let Some(session) = sessions.get_mut(key) {
-                match session.child.try_wait() {
-                    Ok(Some(status)) => {
+            let exit = {
+                let mut sessions = self.sessions.lock().await;
+                if let Some(session) = sessions.get_mut(key) {
+                    match session.child.try_wait() {
+                        Ok(Some(status)) => Some(Ok(status)),
+                        Ok(None) => None,
+                        Err(error) => Some(Err(format!("Could not check ffmpeg: {error}"))),
+                    }
+                } else {
+                    Some(Err("Transcode session was stopped".into()))
+                }
+            };
+            if let Some(exit) = exit {
+                let _ = self.sessions.lock().await.remove(key);
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                return match exit {
+                    Ok(status) => {
                         let log = tokio::fs::read_to_string(&log_path)
                             .await
                             .unwrap_or_else(|_| "ffmpeg exited without a log".into());
-                        sessions.remove(key);
-                        let _ = tokio::fs::remove_dir_all(&dir).await;
-                        return Err(format!("ffmpeg exited with {status}: {log}"));
+                        Err(format!("ffmpeg exited with {status}: {log}"))
                     }
-                    Ok(None) => {}
-                    Err(error) => {
-                        sessions.remove(key);
-                        let _ = tokio::fs::remove_dir_all(&dir).await;
-                        return Err(format!("Could not check ffmpeg: {error}"));
-                    }
-                }
+                    Err(error) => Err(error),
+                };
             }
 
             if started.elapsed() >= START_TIMEOUT {
-                sessions.remove(key);
+                let _ = self.sessions.lock().await.remove(key);
                 let _ = tokio::fs::remove_dir_all(&dir).await;
                 return Err("Timed out waiting for ffmpeg HLS output".into());
             }
@@ -385,12 +463,15 @@ impl TranscodeService {
         if !valid_key(key) || !valid_file(file) {
             return None;
         }
-        let mut sessions = self.sessions.lock().await;
-        let session = sessions.get_mut(key)?;
-        // Reap a finished ffmpeg child so completed files do not leave zombies.
-        let _ = session.child.try_wait();
-        session.last_access = Instant::now();
-        tokio::fs::read(session.dir.join(file)).await.ok()
+        let path = {
+            let mut sessions = self.sessions.lock().await;
+            let session = sessions.get_mut(key)?;
+            // Reap a finished ffmpeg child so completed files do not leave zombies.
+            let _ = session.child.try_wait();
+            session.last_access = Instant::now();
+            session.dir.join(file)
+        };
+        tokio::fs::read(path).await.ok()
     }
 
     /// Renew a client's ownership of an existing transcoder session.
@@ -413,14 +494,17 @@ impl TranscodeService {
         if !valid_key(key) || client_id.is_empty() {
             return;
         }
-        let mut sessions = self.sessions.lock().await;
-        let should_stop = if let Some(session) = sessions.get_mut(key) {
-            session.leases.remove(client_id);
-            session.leases.is_empty()
-        } else {
-            false
+        let session = {
+            let mut sessions = self.sessions.lock().await;
+            let should_stop = if let Some(session) = sessions.get_mut(key) {
+                session.leases.remove(client_id);
+                session.leases.is_empty()
+            } else {
+                false
+            };
+            if should_stop { sessions.remove(key) } else { None }
         };
-        if should_stop && let Some(session) = sessions.remove(key) {
+        if let Some(session) = session {
             terminate_session(session).await;
         }
     }
@@ -430,34 +514,38 @@ impl TranscodeService {
         if !valid_key(key) {
             return;
         }
-        let mut sessions = self.sessions.lock().await;
-        if let Some(session) = sessions.remove(key) {
+        let session = { self.sessions.lock().await.remove(key) };
+        if let Some(session) = session {
             terminate_session(session).await;
         }
     }
 
     /// Force-stop every active transcode session (used during daemon shutdown).
     pub async fn stop_all(&self) {
-        let mut sessions = self.sessions.lock().await;
-        for (_, session) in sessions.drain() {
+        let sessions: Vec<Session> = {
+            let mut sessions = self.sessions.lock().await;
+            sessions.drain().map(|(_, session)| session).collect()
+        };
+        for session in sessions {
             terminate_session(session).await;
         }
     }
 
     /// Kill transcodes that nobody owns or has read from for a while.
     pub async fn reap_idle(&self) {
-        let mut sessions = self.sessions.lock().await;
-        for session in sessions.values_mut() {
-            let _ = session.child.try_wait();
-        }
-        let stale: Vec<String> = sessions
-            .iter_mut()
-            .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
-            .collect();
-        for key in stale {
-            if let Some(session) = sessions.remove(&key) {
-                terminate_session(session).await;
+        let stale: Vec<Session> = {
+            let mut sessions = self.sessions.lock().await;
+            for session in sessions.values_mut() {
+                let _ = session.child.try_wait();
             }
+            let stale_keys: Vec<String> = sessions
+                .iter_mut()
+                .filter_map(|(key, session)| session_needs_reap(session).then(|| key.clone()))
+                .collect();
+            stale_keys.into_iter().filter_map(|key| sessions.remove(&key)).collect()
+        };
+        for session in stale {
+            terminate_session(session).await;
         }
     }
 }

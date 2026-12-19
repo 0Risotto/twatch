@@ -250,8 +250,9 @@ impl TorrentPort for TorrentEngineImpl {
     }
 
     fn set_upload_limit(&self, bytes_per_sec: Option<u64>) {
-        let bps =
-            bytes_per_sec.and_then(|value| u32::try_from(value).ok()).and_then(NonZeroU32::new);
+        let bps = bytes_per_sec
+            .map(|value| value.min(u64::from(u32::MAX)) as u32)
+            .and_then(NonZeroU32::new);
         self.session.ratelimits.set_upload_bps(bps);
     }
 

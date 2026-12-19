@@ -54,6 +54,23 @@ impl Gateway {
         self.forget_library_file(id);
         self.clear_local_progress(id);
 
+        let stale_stream = format!("/api/library/{id}/stream");
+        let cleared = {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            let mut cleared = false;
+            for entry in downloads.iter_mut() {
+                if entry.stream_path.as_deref() == Some(stale_stream.as_str()) {
+                    entry.stream_path = None;
+                    cleared = true;
+                }
+            }
+            cleared
+        };
+        if cleared {
+            self.persist_downloads();
+            self.emit(GatewayEvent::DownloadsChanged);
+        }
+
         Ok(DeleteReport { deleted: 1, failed: Vec::new() })
     }
 

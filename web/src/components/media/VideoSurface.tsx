@@ -58,6 +58,30 @@ export function VideoSurface({
     preferenceKey,
   })
   useNativeAudioTracks(resolvedRef, !isHls, onHlsAudioController, source)
+  const retryPlayback = () => {
+    const media = resolvedRef.current
+    const resumeAt = media?.currentTime ?? 0
+    const shouldPlay = media ? !media.paused : autoPlay
+    if (media) {
+      const restore = () => {
+        if (resumeAt > 0.5) {
+          try {
+            media.currentTime = resumeAt
+          } catch {
+            // Metadata may still be settling; retry from the start.
+          }
+        }
+        if (shouldPlay) {
+          void media.play().catch(() => {
+            // Autoplay policy may require a direct click; controls stay visible.
+          })
+        }
+      }
+      media.addEventListener('loadedmetadata', restore, { once: true })
+    }
+    retry()
+  }
+
   const copyHlsDetails = () => {
     const details = JSON.stringify(
       {
@@ -108,7 +132,7 @@ export function VideoSurface({
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={retry}
+              onClick={retryPlayback}
               className="rounded-[2px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
             >
               {errorCopy.retryLabel ?? 'Retry'}

@@ -82,6 +82,26 @@ impl Gateway {
             }
             drop(guard);
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+            let mut downloads_changed = false;
+            {
+                let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                for entry in downloads.iter_mut() {
+                    if same_torrent(&entry.url, &url)
+                        && entry.file_names.iter().any(|name| removed_names.contains(name))
+                        && entry
+                            .stream_path
+                            .as_deref()
+                            .is_some_and(|path| path.starts_with("/api/library/"))
+                    {
+                        entry.stream_path = None;
+                        downloads_changed = true;
+                    }
+                }
+            }
+            if downloads_changed {
+                self.persist_downloads();
+                self.emit(GatewayEvent::DownloadsChanged);
+            }
             self.emit(GatewayEvent::SessionChanged);
         }
         report
@@ -161,10 +181,19 @@ impl Gateway {
                 if entry.label == old_name {
                     entry.label = new_name.to_owned();
                 }
+                if entry.file_names.contains(&new_name.to_owned())
+                    && entry
+                        .stream_path
+                        .as_deref()
+                        .is_some_and(|path| path.starts_with("/api/library/"))
+                {
+                    entry.stream_path = None;
+                }
             }
         }
         self.history.rename_file(&url, &old_name, new_name);
         *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+        self.persist_downloads();
         self.emit(GatewayEvent::SessionChanged);
         self.emit(GatewayEvent::DownloadsChanged);
         Ok(format!("Renamed to: {new_name}"))

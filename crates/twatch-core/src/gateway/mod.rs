@@ -96,6 +96,13 @@ pub enum GatewayEvent {
     Toast { level: ToastLevel, message: String },
 }
 
+/// An event tagged with the gateway revision at the moment it was emitted.
+#[derive(Debug, Clone)]
+pub struct GatewayEventEnvelope {
+    pub revision: u64,
+    pub event: GatewayEvent,
+}
+
 /// Internal completion messages from spawned download tasks.
 enum InternalEvent {
     Ready { id: DownloadId, torrent_id: TorrentId, stream_path: Option<String> },
@@ -438,7 +445,7 @@ pub struct Gateway {
     catalog_origins: RwLock<std::collections::BTreeMap<String, CatalogOrigin>>,
     next_download_id: AtomicU64,
     revision: AtomicU64,
-    events: broadcast::Sender<GatewayEvent>,
+    events: broadcast::Sender<GatewayEventEnvelope>,
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     internal_rx: Mutex<mpsc::UnboundedReceiver<InternalEvent>>,
     cancelled: Mutex<HashSet<DownloadId>>,
@@ -536,7 +543,7 @@ impl Gateway {
 
     /// Subscribe to live changes.
     #[must_use]
-    pub fn subscribe(&self) -> broadcast::Receiver<GatewayEvent> {
+    pub fn subscribe(&self) -> broadcast::Receiver<GatewayEventEnvelope> {
         self.events.subscribe()
     }
 
@@ -546,8 +553,8 @@ impl Gateway {
     }
 
     fn emit(&self, event: GatewayEvent) {
-        self.revision.fetch_add(1, Ordering::SeqCst);
-        let _ = self.events.send(event);
+        let revision = self.revision.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = self.events.send(GatewayEventEnvelope { revision, event });
     }
 }
 fn apply_stats(entry: &mut DownloadEntry, stats: &TorrentStats) {

@@ -50,9 +50,12 @@ pub async fn subtitles(
     };
 
     let mut data = Vec::new();
-    if let Err(error) = stream.take(MAX_SUBTITLE_BYTES).read_to_end(&mut data).await {
+    if let Err(error) = stream.take(MAX_SUBTITLE_BYTES + 1).read_to_end(&mut data).await {
         tracing::warn!("Subtitle read failed for {torrent_id}/{file_idx}: {error:#}");
         return (StatusCode::BAD_GATEWAY, "Could not read subtitle").into_response();
+    }
+    if data.len() as u64 > MAX_SUBTITLE_BYTES {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Subtitle file is too large").into_response();
     }
     if params.format.as_deref() == Some("raw") {
         let content_type = match extension.as_str() {

@@ -119,7 +119,7 @@ impl Gateway {
             {
                 let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
                 if let Some(session) = guard.as_mut()
-                    && session.url == url
+                    && same_torrent(&session.url, &url)
                 {
                     session.mark_downloaded(&file_names);
                 }
@@ -161,13 +161,13 @@ impl Gateway {
         let mut paused_ready = Vec::new();
 
         for (id, torrent_id, stream_path) in ready {
+            let cancelled = self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            if cancelled {
+                orphaned.push(torrent_id);
+                continue;
+            }
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) else {
-                let cancelled =
-                    self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                if cancelled {
-                    orphaned.push(torrent_id);
-                }
                 continue;
             };
             let was_paused = entry.state == DownloadState::Paused;
@@ -189,7 +189,7 @@ impl Gateway {
                     self.history.mark_watched(&url, name);
                     let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
                     if let Some(session) = guard.as_mut()
-                        && session.url == url
+                        && same_torrent(&session.url, &url)
                     {
                         session.mark_watched(name);
                     }
@@ -234,10 +234,26 @@ impl Gateway {
 
         for (id, message) in failed {
             self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
-                entry.mark_failed(message.clone());
-                dirty = true;
+            let mut failed_files = Vec::new();
+            {
+                let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+                if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
+                    entry.mark_failed(message.clone());
+                    dirty = true;
+                    if !entry.kind.is_streaming() {
+                        failed_files = entry.file_names.clone();
+                    }
+                }
+            }
+            if !failed_files.is_empty() {
+                let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                if let Some(session) = guard.as_mut() {
+                    let before = session.downloading_files.len();
+                    session.downloading_files.retain(|name| !failed_files.contains(name));
+                    if session.downloading_files.len() != before {
+                        session_dirty = true;
+                    }
+                }
             }
             toasts.push((ToastLevel::Error, message));
         }

@@ -120,28 +120,30 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         tokio::select! {
             event = events.recv() => {
                 let frame = match event {
-                    Ok(GatewayEvent::SessionChanged) => WsFrame::Session {
-                        revision: state.gateway.revision(),
-                        session: state.gateway.session(),
-                    },
-                    Ok(GatewayEvent::DownloadsChanged) => WsFrame::Downloads {
-                        revision: state.gateway.revision(),
-                        downloads: state.gateway.downloads(),
-                    },
-                    Ok(GatewayEvent::Toast { level, message }) => WsFrame::Toast {
-                        revision: state.gateway.revision(),
-                        level,
-                        message,
-                    },
-                    Ok(GatewayEvent::PluginsChanged) => {
-                        let slots = state.plugins.ui_slots();
-                        last_ui = Some(slots.clone());
-                        WsFrame::Plugins {
-                            revision: state.gateway.revision(),
-                            plugins: state.plugins.summaries(),
-                            slots,
+                    Ok(envelope) => match envelope.event {
+                        GatewayEvent::SessionChanged => WsFrame::Session {
+                            revision: envelope.revision,
+                            session: state.gateway.session(),
+                        },
+                        GatewayEvent::DownloadsChanged => WsFrame::Downloads {
+                            revision: envelope.revision,
+                            downloads: state.gateway.downloads(),
+                        },
+                        GatewayEvent::Toast { level, message } => WsFrame::Toast {
+                            revision: envelope.revision,
+                            level,
+                            message,
+                        },
+                        GatewayEvent::PluginsChanged => {
+                            let slots = state.plugins.ui_slots();
+                            last_ui = Some(slots.clone());
+                            WsFrame::Plugins {
+                                revision: envelope.revision,
+                                plugins: state.plugins.summaries(),
+                                slots,
+                            }
                         }
-                    }
+                    },
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         // The client is behind. A full snapshot is cheaper than
                         // replaying a burst of deltas, and the revision guard on

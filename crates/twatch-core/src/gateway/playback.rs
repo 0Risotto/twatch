@@ -13,7 +13,7 @@ impl Gateway {
         snapshot.updated_at_ms = now;
         let mut sessions = self.playback.write().unwrap_or_else(|e| e.into_inner());
         sessions.retain(|_, existing| {
-            existing.active || now.saturating_sub(existing.updated_at_ms) < PLAYBACK_SESSION_TTL_MS
+            now.saturating_sub(existing.updated_at_ms) < PLAYBACK_SESSION_TTL_MS
         });
         sessions.insert(snapshot.client_id.clone(), snapshot.clone());
         snapshot
