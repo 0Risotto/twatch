@@ -68,6 +68,7 @@ export function NavRail() {
         download => download.state !== 'completed' && download.state !== 'failed',
       ).length,
   )
+  const version = useAppStore(state => state.bootstrap?.version)
   const setCommandOpen = useUiStore(state => state.setCommandOpen)
   const setActivityOpen = useUiStore(state => state.setActivityOpen)
   const activityOpen = useUiStore(state => state.activityOpen)
@@ -131,7 +132,9 @@ export function NavRail() {
             <Command className="size-4" />
           </IconButton>
         </div>
-        <span className="font-mono text-[10px] text-[var(--faint)]">v0.1</span>
+        <span className="font-mono text-[10px] text-[var(--faint)]">
+          {version ? `v${version}` : '—'}
+        </span>
       </div>
     </aside>
   )
