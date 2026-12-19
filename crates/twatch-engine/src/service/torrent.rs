@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, Session};
 use shaku::{Component, Module, ModuleBuildContext};
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 use twatch_core::domain::torrent::TorrentId;
@@ -179,6 +180,7 @@ impl TorrentPort for TorrentEngineImpl {
             peers: stats.live.as_ref().map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
             total_size: stats.total_bytes,
             downloaded: stats.progress_bytes,
+            uploaded: stats.uploaded_bytes,
         })
     }
 
@@ -239,7 +241,14 @@ impl TorrentPort for TorrentEngineImpl {
             peers: stats.live.as_ref().map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
             total_size,
             downloaded,
+            uploaded: stats.uploaded_bytes,
         })
+    }
+
+    fn set_upload_limit(&self, bytes_per_sec: Option<u64>) {
+        let bps =
+            bytes_per_sec.and_then(|value| u32::try_from(value).ok()).and_then(NonZeroU32::new);
+        self.session.ratelimits.set_upload_bps(bps);
     }
 
     async fn pause(&self, id: &TorrentId) -> Result<()> {

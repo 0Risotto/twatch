@@ -97,6 +97,8 @@ impl Gateway {
                     TransferKind::Download
                 },
                 state: if completed { DownloadState::Completed } else { DownloadState::Paused },
+                seeding: false,
+                uploaded: entry.uploaded,
                 stream_lease: None,
                 stream_path: None,
                 subtitles: entry.subtitles,

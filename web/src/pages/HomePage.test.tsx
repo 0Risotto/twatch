@@ -342,10 +342,12 @@ describe('HomePage', () => {
       totalSize: 20,
       downloadRoot: null,
     })
-    vi.mocked(api.downloadFiles).mockResolvedValue({
-      id: 77,
-      label: 'Episode.02.mkv',
-    } as DownloadSnapshot)
+    vi.mocked(api.downloadFiles).mockResolvedValue([
+      {
+        id: 77,
+        label: 'Episode.02.mkv',
+      } as DownloadSnapshot,
+    ])
 
     renderPage()
 
@@ -525,6 +527,8 @@ describe('HomePage', () => {
         theme: 'mono-dark',
         downloadDir: '/downloads/twatch',
         pluginsDir: '/config/twatch/plugins',
+        seedAfterCompletion: true,
+        uploadLimitKib: 0,
       },
     })
 

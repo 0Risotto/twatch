@@ -37,6 +37,7 @@ impl MockTorrent {
                 peers: 4,
                 total_size: 2_000,
                 downloaded: 1_000,
+                uploaded: 0,
             }),
             removed: Mutex::new(false),
             updated: Mutex::new(Vec::new()),
@@ -140,6 +141,7 @@ impl TorrentPort for DelayedTorrent {
             peers: 0,
             total_size: 1_000,
             downloaded: 0,
+            uploaded: 0,
         })
     }
 
@@ -192,6 +194,7 @@ impl TorrentPort for RecheckTorrent {
             peers: 0,
             total_size: 1_000,
             downloaded: 0,
+            uploaded: 0,
         })
     }
 }
@@ -456,6 +459,8 @@ async fn shared_torrent_keeps_multiple_streams_and_batch_selected() {
     assert!(!*torrent.removed.lock().unwrap());
     gateway.remove_download(DownloadId::new(3)).await.unwrap();
     assert!(!*torrent.removed.lock().unwrap());
+    gateway.remove_download(DownloadId::new(4)).await.unwrap();
+    assert!(!*torrent.removed.lock().unwrap());
     assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![0]));
     gateway.remove_download(DownloadId::new(1)).await.unwrap();
     assert!(*torrent.removed.lock().unwrap());
@@ -475,9 +480,10 @@ async fn shared_torrent_reports_progress_for_each_download() {
 
     let downloads = gateway.downloads();
     let stream = downloads.iter().find(|download| download.is_streaming).unwrap();
-    let batch = downloads.iter().find(|download| !download.is_streaming).unwrap();
+    let files: Vec<_> = downloads.iter().filter(|download| !download.is_streaming).collect();
     assert_eq!(stream.total_size, 1_000);
-    assert_eq!(batch.total_size, 2_000);
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|file| file.total_size == 1_000));
 }
 
 #[tokio::test]
@@ -561,8 +567,13 @@ async fn batch_download_reuses_the_active_transfer() {
 
     let first = gateway.download_files(&[0, 1]).unwrap();
     let second = gateway.download_files(&[1, 0]).unwrap();
-    assert_eq!(first.id, second.id);
-    assert_eq!(gateway.downloads().len(), 1);
+    assert_eq!(first.len(), 2);
+    assert_eq!(first.len(), second.len());
+    assert_eq!(
+        first.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+        second.iter().map(|entry| entry.id).collect::<Vec<_>>()
+    );
+    assert_eq!(gateway.downloads().len(), 2);
 }
 
 #[tokio::test]
@@ -580,7 +591,7 @@ async fn batch_download_reuses_files_written_into_stream_cache() {
     std::fs::write(cache_root.join("one.bin"), b"data").unwrap();
 
     let second = gateway.download_files(&[0]).unwrap();
-    assert_eq!(first.id, second.id);
+    assert_eq!(first[0].id, second[0].id);
     assert_eq!(gateway.downloads().len(), 1);
 }
 
@@ -944,4 +955,44 @@ async fn corrupt_downloads_file_is_ignored_on_restore() {
     std::fs::write(gateway.config().config_dir.join("downloads.json"), "{not json").unwrap();
     gateway.restore_downloads();
     assert!(gateway.downloads().is_empty());
+}
+
+#[tokio::test]
+async fn complete_local_file_is_reused_without_adding_torrent_again() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    let file_path = gateway.config().download_dir.join("Mock Torrent").join("one.bin");
+    std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();
+    std::fs::write(&file_path, vec![1u8; 1_000]).unwrap();
+
+    let first = gateway.download_files(&[0]).unwrap();
+    assert_eq!(first.len(), 1);
+    let entry = &first[0];
+    assert_eq!(entry.state, DownloadState::Completed);
+    assert_eq!(entry.torrent_id, None);
+    assert_eq!(entry.progress, 1.0);
+    assert_eq!(entry.downloaded, 1_000);
+    assert!(!entry.seeding);
+
+    let second = gateway.download_files(&[0]).unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id, entry.id);
+    assert_eq!(gateway.downloads().len(), 1);
+}
+
+#[tokio::test]
+async fn selecting_multiple_files_creates_one_entry_per_file() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+
+    let entries = gateway.download_files(&[0, 1]).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].file_index, 0);
+    assert_eq!(entries[1].file_index, 1);
+    assert_eq!(entries[0].file_names, vec!["one.bin"]);
+    assert_eq!(entries[1].file_names, vec!["two.bin"]);
+    assert_eq!(entries[0].total_size, 1_000);
+    assert_eq!(entries[1].total_size, 1_000);
 }

@@ -499,13 +499,16 @@ export function CatalogItemDialog({
           })
           .catch(() => undefined)
       }
-      const entry = await api.downloadFiles([file.index])
-      const downloads = useAppStore.getState().downloads
-      if (!downloads.some(item => item.id === entry.id)) {
-        useAppStore.getState().setDownloads([entry, ...downloads])
+      const entries = await api.downloadFiles([file.index])
+      const entry = entries[0]
+      if (entry) {
+        const downloads = useAppStore.getState().downloads
+        if (!downloads.some(item => item.id === entry.id)) {
+          useAppStore.getState().setDownloads([entry, ...downloads])
+        }
       }
       onClose()
-      addToast('success', `Started ${entry.label}`)
+      addToast('success', entry?.label ? `Started ${entry.label}` : 'Download started')
       navigate('/downloads')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not start download')

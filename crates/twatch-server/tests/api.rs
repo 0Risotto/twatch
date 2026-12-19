@@ -50,6 +50,7 @@ impl TorrentPort for MockTorrent {
             peers: 0,
             total_size: 10,
             downloaded: 0,
+            uploaded: 0,
         })
     }
 }

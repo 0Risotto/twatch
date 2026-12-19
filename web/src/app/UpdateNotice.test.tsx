@@ -13,6 +13,8 @@ const bootstrap: BootstrapSnapshot = {
     theme: 'mono-dark',
     downloadDir: '/downloads/twatch',
     pluginsDir: '/config/twatch/plugins',
+    seedAfterCompletion: true,
+    uploadLimitKib: 0,
   },
   session: null,
   downloads: [],

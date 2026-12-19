@@ -9,11 +9,15 @@ impl Gateway {
 
         let mut changed = false;
         let mut completed: Vec<(String, Vec<String>, String)> = Vec::new();
+        let mut unseeded_completed = Vec::new();
 
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             for entry in downloads.iter_mut() {
-                if !matches!(entry.state, DownloadState::Downloading | DownloadState::Streaming) {
+                let is_seeding = entry.state == DownloadState::Completed && entry.seeding;
+                if !matches!(entry.state, DownloadState::Downloading | DownloadState::Streaming)
+                    && !is_seeding
+                {
                     continue;
                 }
                 let Some(torrent_id) = entry.torrent_id else {
@@ -27,23 +31,76 @@ impl Gateway {
                 let Ok(stats) = self.torrent.get_stats_for(&torrent_id, file_indices) else {
                     continue;
                 };
-                let before = (entry.progress, entry.speed, entry.peers, entry.downloaded);
+                let before = (
+                    entry.progress,
+                    entry.speed,
+                    entry.upload_speed,
+                    entry.peers,
+                    entry.downloaded,
+                    entry.uploaded,
+                );
                 apply_stats(entry, &stats);
-                if before != (entry.progress, entry.speed, entry.peers, entry.downloaded) {
+                if before
+                    != (
+                        entry.progress,
+                        entry.speed,
+                        entry.upload_speed,
+                        entry.peers,
+                        entry.downloaded,
+                        entry.uploaded,
+                    )
+                {
                     changed = true;
                 }
 
                 if !entry.kind.is_streaming()
+                    && !is_seeding
                     && entry.progress >= 1.0
                     && entry.state != DownloadState::Completed
                 {
-                    entry.mark_completed();
+                    let seed = entry.seeding || self.config().seed_after_completion;
+                    entry.mark_completed(seed);
+                    if !entry.seeding {
+                        unseeded_completed.push(torrent_id);
+                    }
                     completed.push((
                         entry.url.clone(),
                         entry.file_names.clone(),
                         entry.label.clone(),
                     ));
                 }
+            }
+        }
+
+        if !unseeded_completed.is_empty() {
+            let mut pause_torrents = HashSet::new();
+            {
+                let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                for torrent_id in unseeded_completed {
+                    let still_needed = downloads.iter().any(|entry| {
+                        entry.torrent_id == Some(torrent_id)
+                            && (matches!(
+                                entry.state,
+                                DownloadState::Starting
+                                    | DownloadState::Downloading
+                                    | DownloadState::Streaming
+                            ) || (entry.state == DownloadState::Completed && entry.seeding))
+                    });
+                    if !still_needed {
+                        pause_torrents.insert(torrent_id);
+                    }
+                }
+            }
+            for torrent_id in pause_torrents {
+                let torrent = self.torrent.clone();
+                self.spawner.spawn(Box::pin(async move {
+                    if let Err(error) = torrent.pause(&torrent_id).await {
+                        tracing::warn!(
+                            torrent = torrent_id.raw(),
+                            "Could not pause completed torrent: {error:#}"
+                        );
+                    }
+                }));
             }
         }
 

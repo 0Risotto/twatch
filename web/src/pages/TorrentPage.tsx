@@ -133,9 +133,14 @@ export function TorrentPage() {
     if (selectedIndices.length === 0 || busy) return
     setBusy('download')
     try {
-      const entry = await api.downloadFiles(selectedIndices)
-      addDownloadToStore(entry)
-      addToast('success', `Started ${entry.label}`)
+      const entries = await api.downloadFiles(selectedIndices)
+      for (const entry of entries) addDownloadToStore(entry)
+      addToast(
+        'success',
+        entries.length === 1
+          ? `Started ${entries[0]?.label ?? 'download'}`
+          : `Started ${entries.length} files`,
+      )
       navigate('/downloads')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not start download')

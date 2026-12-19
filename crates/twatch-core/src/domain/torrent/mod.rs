@@ -81,6 +81,7 @@ pub struct TorrentStats {
     pub peers: usize,
     pub total_size: u64,
     pub downloaded: u64,
+    pub uploaded: u64,
 }
 
 /// A single entry in the collapsible folder-tree browser list.

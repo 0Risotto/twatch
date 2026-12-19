@@ -158,10 +158,15 @@ pub struct DownloadSnapshot {
     pub total_size: u64,
     #[ts(type = "number")]
     pub downloaded: u64,
+    #[ts(type = "number")]
+    pub uploaded: u64,
+    pub ratio: f64,
     #[ts(type = "number | null")]
     pub eta_seconds: Option<u64>,
     pub is_streaming: bool,
     pub state: DownloadState,
+    /// Whether a completed download is still available for seeding.
+    pub seeding: bool,
     pub stream_path: Option<String>,
     pub subtitles: Vec<SubtitleTrack>,
     pub error: Option<String>,
@@ -181,6 +186,9 @@ pub struct ConfigView {
     pub theme: String,
     pub download_dir: String,
     pub plugins_dir: String,
+    pub seed_after_completion: bool,
+    #[ts(type = "number")]
+    pub upload_limit_kib: u64,
 }
 
 /// Everything the SPA needs for its first paint.

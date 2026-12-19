@@ -87,7 +87,7 @@ export const api = {
     post<SessionSnapshot>('/api/session/files/select', { indices, selected }),
   watchFile: (index: number) => post<DownloadSnapshot>('/api/session/files/watch', { index }),
   downloadFiles: (indices: number[]) =>
-    post<DownloadSnapshot>('/api/session/files/download', { indices }),
+    post<DownloadSnapshot[]>('/api/session/files/download', { indices }),
   renameFile: (index: number, name: string) =>
     patch<SessionSnapshot>('/api/session/files/rename', { index, name }),
   deleteFiles: (indices: number[]) =>
@@ -117,6 +117,8 @@ export const api = {
       body: JSON.stringify({ clientId }),
       keepalive: options?.keepalive,
     }),
+  setDownloadSeeding: (id: number, enabled: boolean) =>
+    post<{ ok: boolean }>(`/api/downloads/${id}/seeding`, { enabled }),
   removeDownload: (id: number) => del<{ ok: boolean }>(`/api/downloads/${id}`),
 
   library: () => request<LibraryEntry[]>('/api/library'),
@@ -197,5 +199,6 @@ export const api = {
 
   themes: () => request<ThemeSpec[]>('/api/themes'),
   config: () => request<ConfigView>('/api/config'),
-  patchConfig: (body: { theme?: string }) => patch<ConfigView>('/api/config', body),
+  patchConfig: (body: { theme?: string; seedAfterCompletion?: boolean; uploadLimitKib?: number }) =>
+    patch<ConfigView>('/api/config', body),
 }

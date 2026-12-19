@@ -3,7 +3,7 @@ use axum::extract::{Path, State};
 
 use twatch_core::gateway::{DownloadId, DownloadSnapshot};
 
-use super::dto::OkResponse;
+use super::dto::{OkResponse, SeedingRequest};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -48,5 +48,14 @@ pub async fn remove_download(
     Path(id): Path<u64>,
 ) -> Result<Json<OkResponse>, ApiError> {
     state.gateway.remove_download(DownloadId::new(id)).await?;
+    Ok(Json(OkResponse { ok: true }))
+}
+
+pub async fn set_download_seeding(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Json(request): Json<SeedingRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    state.gateway.set_seeding(DownloadId::new(id), request.enabled).await?;
     Ok(Json(OkResponse { ok: true }))
 }

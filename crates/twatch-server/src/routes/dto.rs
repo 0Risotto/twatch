@@ -76,8 +76,16 @@ pub struct HistoryWatchedRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConfigPatch {
     pub theme: Option<String>,
+    pub seed_after_completion: Option<bool>,
+    pub upload_limit_kib: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SeedingRequest {
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

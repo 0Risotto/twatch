@@ -40,7 +40,7 @@ import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
 
-type Tab = 'active' | 'completed' | 'failed'
+type Tab = 'active' | 'seeding' | 'completed' | 'failed'
 
 const toneForState = (state: DownloadSnapshot['state']) => {
   switch (state) {
@@ -164,8 +164,9 @@ function DownloadCard({
     }
   }
 
-  const eta =
-    download.state === 'completed'
+  const eta = download.seeding
+    ? 'Seeding'
+    : download.state === 'completed'
       ? 'Done'
       : download.state === 'paused'
         ? 'Paused'
@@ -229,12 +230,18 @@ function DownloadCard({
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-4 border-t border-[var(--border-soft)] pt-4">
+          <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--border-soft)] pt-4 sm:grid-cols-4">
             <Metric
               label="Speed"
               value={formatSpeed(download.speed)}
               detail={pluralize(download.peers, 'peer')}
               valueClassName={download.speed > 0 ? 'text-[var(--success)]' : undefined}
+            />
+            <Metric
+              label="Upload"
+              value={formatSpeed(download.uploadSpeed)}
+              detail={`ratio ${download.ratio.toFixed(2)} · ${formatBytes(download.uploaded)} up`}
+              valueClassName={download.uploadSpeed > 0 ? 'text-[var(--accent)]' : undefined}
             />
             <Metric label="ETA" value={eta} />
             <Metric
@@ -306,6 +313,19 @@ function DownloadCard({
             {download.state === 'paused' ? 'Resume' : 'Pause'}
           </Button>
         )}
+        {(download.seeding || (download.state === 'completed' && download.torrentId != null)) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={busy === 'seeding'}
+            onClick={() =>
+              void call('seeding', () => api.setDownloadSeeding(download.id, !download.seeding))
+            }
+          >
+            <ArrowDownToLine className="size-3.5 rotate-180" />
+            {download.seeding ? 'Stop seeding' : 'Seed'}
+          </Button>
+        )}
         <IconButton label="Remove from activity" size="sm" onClick={remove} className="ml-auto">
           <Trash2 className="size-3.5" />
         </IconButton>
@@ -334,8 +354,9 @@ export function DownloadsPage() {
       ),
     [downloads],
   )
+  const seeding = useMemo(() => downloads.filter(download => download.seeding), [downloads])
   const completed = useMemo(
-    () => downloads.filter(download => download.state === 'completed'),
+    () => downloads.filter(download => download.state === 'completed' && !download.seeding),
     [downloads],
   )
   const failed = useMemo(
@@ -343,10 +364,18 @@ export function DownloadsPage() {
     [downloads],
   )
   const totalSpeed = active.reduce((sum, download) => sum + download.speed, 0)
+  const totalUpload = seeding.reduce((sum, download) => sum + download.uploadSpeed, 0)
   const totalSize = downloads.reduce((sum, download) => sum + download.totalSize, 0)
   const tabItems = useMemo(
-    () => (tab === 'active' ? active : tab === 'completed' ? completed : failed),
-    [active, completed, failed, tab],
+    () =>
+      tab === 'active'
+        ? active
+        : tab === 'seeding'
+          ? seeding
+          : tab === 'completed'
+            ? completed
+            : failed,
+    [active, completed, failed, seeding, tab],
   )
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -445,13 +474,16 @@ export function DownloadsPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-            Down speed
+            Down / Up
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--success)]">
             {formatSpeed(totalSpeed)}
+          </p>
+          <p className="mt-1 font-mono text-[11px] tabular text-[var(--muted)]">
+            ↑ {formatSpeed(totalUpload)}
           </p>
         </div>
         <div className="panel px-5 py-4">
@@ -462,6 +494,14 @@ export function DownloadsPage() {
           {failed.length > 0 && (
             <p className="mt-1 text-[11px] text-[var(--danger)]">{failed.length} failed</p>
           )}
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Seeding
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">
+            {seeding.length}
+          </p>
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
@@ -484,6 +524,7 @@ export function DownloadsPage() {
           className="max-w-full overflow-x-auto"
           options={[
             { value: 'active', label: `Active ${active.length}` },
+            { value: 'seeding', label: `Seeding ${seeding.length}` },
             { value: 'completed', label: `Completed ${completed.length}` },
             { value: 'failed', label: `Failed ${failed.length}` },
           ]}
@@ -519,7 +560,7 @@ export function DownloadsPage() {
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
         </Button>
-        {(tab === 'completed' || tab === 'failed') && tabItems.length > 0 && (
+        {(tab === 'completed' || tab === 'failed' || tab === 'seeding') && tabItems.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
@@ -576,16 +617,20 @@ export function DownloadsPage() {
             title={
               tab === 'active'
                 ? 'No active downloads'
-                : tab === 'completed'
-                  ? 'No completed downloads'
-                  : 'No failed downloads'
+                : tab === 'seeding'
+                  ? 'Not seeding anything'
+                  : tab === 'completed'
+                    ? 'No completed downloads'
+                    : 'No failed downloads'
             }
             description={
               tab === 'active'
                 ? 'Downloading and streaming files appear here.'
-                : tab === 'completed'
-                  ? 'Completed downloads appear here.'
-                  : 'Failed downloads appear here.'
+                : tab === 'seeding'
+                  ? 'Completed torrents stay here while seeding is enabled.'
+                  : tab === 'completed'
+                    ? 'Completed downloads appear here.'
+                    : 'Failed downloads appear here.'
             }
             action={
               <Link to="/search" className="btn btn-secondary h-9 rounded-[10px] px-3.5 text-xs">

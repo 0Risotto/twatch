@@ -28,7 +28,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/session/close` | Close the browse session (downloads keep running) |
 | POST | `/api/session/files/select` | `{indices, selected}` — toggle file selection |
 | POST | `/api/session/files/watch` | `{index}` — stream one file (video/audio/image) |
-| POST | `/api/session/files/download` | `{indices}` — download selected files |
+| POST | `/api/session/files/download` | `{indices}` — start per-file downloads; returns `DownloadSnapshot[]`, reusing complete local files |
 | PATCH | `/api/session/files/rename` | `{index, name}` — rename on disk + history |
 | DELETE | `/api/session/files` | `{indices}` — delete files from disk |
 | GET | `/api/downloads` | Active and recent downloads |
@@ -36,6 +36,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/downloads/{id}/resume` | Resume (or re-add a restored transfer) |
 | POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
 | POST | `/api/downloads/{id}/release` | Release a stream lease immediately and pause its transfer |
+| POST | `/api/downloads/{id}/seeding` | `{enabled}` — start or stop seeding a completed download |
 | DELETE | `/api/downloads/{id}` | Remove torrent from the engine |
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
@@ -60,7 +61,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/plugins/ui` | Declarative UI slots currently owned by plugins |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
-| GET/PATCH | `/api/config` | Web theme preference |
+| GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, and `uploadLimitKib` (0 = unlimited) |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
 | GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
 | GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file |
@@ -197,6 +198,18 @@ torrent is not re-added until `POST /api/downloads/{id}/resume`, which spawns
 the stream or folder download again. Completed batch downloads are restored as
 completed. IDs, queues, subtitle tracks and file indices are preserved so the
 Downloads page and player can resume the same item.
+
+Each selected file gets its own download entry with independent progress,
+pause/resume, seeding, and removal, even when multiple files share one torrent
+inside the engine. Before adding a torrent, `POST /api/session/files/download`
+checks the downloads root and session cache for a complete file of the expected
+size; a match is recorded as completed and opened through the local library
+without re-adding the torrent. Partial files are left in place and rechecked.
+
+Completed downloads seed by default. `Config.seedAfterCompletion` toggles
+seeding globally, `Config.uploadLimitKib` sets librqbit's global upload rate
+limiter, and `POST /api/downloads/{id}/seeding` starts or stops seeding for one
+entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`.
 
 The SPA separately stores the active player download in
 `localStorage["twatch.active-download"]`. After a page reload it restores that

@@ -58,6 +58,25 @@ impl Gateway {
             return Ok(snapshot);
         }
 
+        // If this file was already downloaded locally, open the local copy
+        // instead of adding the torrent again just to stream it.
+        let reused_local = {
+            let downloads = self.downloads.read().unwrap_or_else(|error| error.into_inner());
+            downloads
+                .iter()
+                .find(|entry| {
+                    entry.kind == TransferKind::Download
+                        && same_torrent(&entry.url, &url)
+                        && entry.file_indices.contains(&file.index)
+                        && entry.state == DownloadState::Completed
+                        && entry.stream_path.is_some()
+                })
+                .map(DownloadEntry::snapshot)
+        };
+        if let Some(snapshot) = reused_local {
+            return Ok(snapshot);
+        }
+
         let resume_position = self
             .history
             .history()
@@ -91,6 +110,8 @@ impl Gateway {
             speed_ema: 0.0,
             kind: TransferKind::Stream,
             state: DownloadState::Starting,
+            seeding: false,
+            uploaded: 0,
             stream_lease: Some(Instant::now()),
             stream_path: None,
             subtitles,
@@ -129,8 +150,9 @@ impl Gateway {
         Ok(snapshot)
     }
 
-    /// Start a batch download of the selected files.
-    pub fn download_files(&self, indices: &[usize]) -> GatewayResult<DownloadSnapshot> {
+    /// Start downloading the selected files. Each file gets its own progress
+    /// entry; files inside one torrent share the engine handle underneath.
+    pub fn download_files(&self, indices: &[usize]) -> GatewayResult<Vec<DownloadSnapshot>> {
         let mut selected = indices.to_vec();
         selected.sort_unstable();
         selected.dedup();
@@ -139,9 +161,9 @@ impl Gateway {
         }
 
         let config = self.config();
-        let download_dir = config.download_dir;
-        let cache_dir = config.session_path;
-        let (url, torrent_name, output_dir, output_subfolder, file_names, total_size, subtitles) = {
+        let download_dir = config.download_dir.clone();
+        let cache_dir = config.session_path.clone();
+        let (url, torrent_name, output_dir, output_subfolder, files, subtitles) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let files: Vec<TorrentFile> =
@@ -149,134 +171,193 @@ impl Gateway {
             if files.is_empty() {
                 return Err(GatewayError::NoMatchingFiles);
             }
-            let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-            let total: u64 = files.iter().map(|f| f.size).sum();
             (
                 session.url.clone(),
                 session.name.clone(),
                 session.download_root_dir(&download_dir),
                 session.download_root().map(ToOwned::to_owned),
-                names,
-                total,
+                files,
                 collect_subtitles(&session.files),
             )
         };
 
-        let label = if file_names.len() == 1 {
-            file_names[0].clone()
-        } else {
-            format!("{} files", file_names.len())
-        };
+        let mut snapshots = Vec::with_capacity(files.len());
+        let mut started_names = Vec::new();
+        let mut changed = false;
 
-        // Starting the same batch again should return the existing transfer.
-        if let Some(existing) =
-            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().find(|entry| {
-                if entry.kind != TransferKind::Download
-                    || !same_torrent(&entry.url, &url)
-                    || matches!(entry.state, DownloadState::Failed)
-                {
-                    return false;
-                }
-                let mut existing_indices = entry.file_indices.clone();
-                existing_indices.sort_unstable();
-                existing_indices.dedup();
-                if existing_indices != selected {
-                    return false;
-                }
-                // A missing output file means the user is retrying, so let the
-                // caller re-add the torrent and recheck it.
-                if entry.state == DownloadState::Starting {
-                    return true;
-                }
-                let output_root = match &entry.output_subfolder {
-                    Some(folder) => download_dir.join(folder),
-                    None => download_dir.clone(),
-                };
-                // A stream may share the same torrent handle, in which case
-                // its files live under the session cache instead.
-                let cache_root = match &entry.output_subfolder {
-                    Some(folder) => cache_dir.join(folder),
-                    None => cache_dir.clone(),
-                };
-                entry
-                    .file_names
+        for file in &files {
+            // Reuse a live/completed per-file entry while its output exists.
+            let existing = {
+                let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                downloads
                     .iter()
-                    .all(|name| output_root.join(name).exists() || cache_root.join(name).exists())
-            })
-        {
-            return Ok(existing.snapshot());
-        }
-
-        let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
-        let entry = DownloadEntry {
-            id,
-            torrent_id: None,
-            torrent_name,
-            label,
-            file_names: file_names.clone(),
-            url: url.clone(),
-            progress: 0.0,
-            speed: 0,
-            upload_speed: 0,
-            peers: 0,
-            total_size,
-            downloaded: 0,
-            speed_ema: 0.0,
-            kind: TransferKind::Download,
-            state: DownloadState::Starting,
-            stream_lease: None,
-            stream_path: None,
-            subtitles,
-            error: None,
-            file_index: 0,
-            file_indices: selected.clone(),
-            output_subfolder,
-            queue: Vec::new(),
-            resume_position: None,
-            lookahead_file_index: None,
-        };
-        let snapshot = entry.snapshot();
-        self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
-        self.emit(GatewayEvent::DownloadsChanged);
-        self.persist_downloads();
-
-        {
-            let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(session) = guard.as_mut() {
-                session.mark_downloading(&file_names);
+                    .find(|entry| {
+                        if entry.kind != TransferKind::Download
+                            || !same_torrent(&entry.url, &url)
+                            || matches!(entry.state, DownloadState::Failed)
+                            || entry.file_indices != vec![file.index]
+                        {
+                            return false;
+                        }
+                        if entry.state == DownloadState::Starting {
+                            return true;
+                        }
+                        let output_root = match &entry.output_subfolder {
+                            Some(folder) => download_dir.join(folder),
+                            None => download_dir.clone(),
+                        };
+                        let cache_root = match &entry.output_subfolder {
+                            Some(folder) => cache_dir.join(folder),
+                            None => cache_dir.clone(),
+                        };
+                        output_root.join(&file.name).exists()
+                            || cache_root.join(&file.name).exists()
+                    })
+                    .map(DownloadEntry::snapshot)
+            };
+            if let Some(snapshot) = existing {
+                snapshots.push(snapshot);
+                continue;
             }
-        }
-        self.emit(GatewayEvent::SessionChanged);
 
-        let torrent = self.torrent.clone();
-        let tx = self.internal_tx.clone();
-        let indices = selected;
-        // Deleting an already managed torrent to force a recheck would also
-        // tear down a stream or another batch sharing the same handle.  Only
-        // recheck when this selection is the sole consumer of the torrent.
-        let shares_with_other =
-            self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().any(|entry| {
-                entry.id != id
-                    && entry.state != DownloadState::Failed
-                    && same_torrent(&entry.url, &url)
-                    && !same_batch_selection(entry, &indices)
+            // If the complete file already exists locally, reuse it without
+            // adding the torrent again or resetting it to the start.
+            let output_path = output_dir.join(&file.name);
+            let cache_root = match &output_subfolder {
+                Some(folder) => cache_dir.join(folder),
+                None => cache_dir.clone(),
+            };
+            let cache_path = cache_root.join(&file.name);
+            let local_complete = [&output_path, &cache_path].into_iter().find(|path| {
+                fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
             });
-        let recheck =
-            !shares_with_other && file_names.iter().any(|name| !output_dir.join(name).exists());
-        self.spawner.spawn(Box::pin(async move {
-            match torrent.download_to_folder_rechecked(&url, &indices, &output_dir, recheck).await {
-                Ok(torrent_id) => {
-                    let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
+            if let Some(_path) = local_complete {
+                let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
+                let library_entry = self.rescan_library().into_iter().find(|entry| {
+                    entry.size == file.size
+                        && (entry.name == base
+                            || entry.relative_path == file.name
+                            || entry.relative_path.ends_with(&format!("/{base}")))
+                });
+                let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
+                let entry = DownloadEntry {
+                    id,
+                    torrent_id: None,
+                    torrent_name: torrent_name.clone(),
+                    label: file.name.clone(),
+                    file_names: vec![file.name.clone()],
+                    url: url.clone(),
+                    progress: 1.0,
+                    speed: 0,
+                    upload_speed: 0,
+                    peers: 0,
+                    total_size: file.size,
+                    downloaded: file.size,
+                    speed_ema: 0.0,
+                    kind: TransferKind::Download,
+                    state: DownloadState::Completed,
+                    seeding: false,
+                    uploaded: 0,
+                    stream_lease: None,
+                    stream_path: library_entry.as_ref().map(|entry| entry.stream_path.clone()),
+                    subtitles: subtitles.clone(),
+                    error: None,
+                    file_index: file.index,
+                    file_indices: vec![file.index],
+                    output_subfolder: output_subfolder.clone(),
+                    queue: Vec::new(),
+                    resume_position: None,
+                    lookahead_file_index: None,
+                };
+                let snapshot = entry.snapshot();
+                self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
+                snapshots.push(snapshot);
+                changed = true;
+                continue;
+            }
+
+            let id = DownloadId::new(self.next_download_id.fetch_add(1, Ordering::SeqCst));
+            let entry = DownloadEntry {
+                id,
+                torrent_id: None,
+                torrent_name: torrent_name.clone(),
+                label: file.name.clone(),
+                file_names: vec![file.name.clone()],
+                url: url.clone(),
+                progress: 0.0,
+                speed: 0,
+                upload_speed: 0,
+                peers: 0,
+                total_size: file.size,
+                downloaded: 0,
+                speed_ema: 0.0,
+                kind: TransferKind::Download,
+                state: DownloadState::Starting,
+                seeding: false,
+                uploaded: 0,
+                stream_lease: None,
+                stream_path: None,
+                subtitles: subtitles.clone(),
+                error: None,
+                file_index: file.index,
+                file_indices: vec![file.index],
+                output_subfolder: output_subfolder.clone(),
+                queue: Vec::new(),
+                resume_position: None,
+                lookahead_file_index: None,
+            };
+            let snapshot = entry.snapshot();
+            self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
+            snapshots.push(snapshot);
+            started_names.push(file.name.clone());
+            changed = true;
+
+            let torrent = self.torrent.clone();
+            let tx = self.internal_tx.clone();
+            let indices = vec![file.index];
+            let shares_with_other =
+                self.downloads.read().unwrap_or_else(|error| error.into_inner()).iter().any(
+                    |entry| {
+                        entry.id != id
+                            && entry.state != DownloadState::Failed
+                            && same_torrent(&entry.url, &url)
+                            && entry.file_indices != indices
+                    },
+                );
+            let recheck = !shares_with_other && !output_path.exists();
+            let url = url.clone();
+            let output_dir = output_dir.clone();
+            self.spawner.spawn(Box::pin(async move {
+                match torrent
+                    .download_to_folder_rechecked(&url, &indices, &output_dir, recheck)
+                    .await
+                {
+                    Ok(torrent_id) => {
+                        let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
+                    }
+                    Err(error) => {
+                        let _ = tx.send(InternalEvent::Failed {
+                            id,
+                            message: format!("Download failed: {error}"),
+                        });
+                    }
                 }
-                Err(error) => {
-                    let _ = tx.send(InternalEvent::Failed {
-                        id,
-                        message: format!("Download failed: {error}"),
-                    });
+            }));
+        }
+
+        if !started_names.is_empty() {
+            {
+                let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                if let Some(session) = guard.as_mut() {
+                    session.mark_downloading(&started_names);
                 }
             }
-        }));
-
-        Ok(snapshot)
+            self.emit(GatewayEvent::SessionChanged);
+        }
+        if changed {
+            self.emit(GatewayEvent::DownloadsChanged);
+            self.persist_downloads();
+        }
+        Ok(snapshots)
     }
 }

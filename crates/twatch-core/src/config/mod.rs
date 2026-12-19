@@ -30,6 +30,16 @@ pub struct Config {
     /// Theme name for the web UI (default: `"mono-dark"`).
     #[serde(default = "default_web_theme")]
     pub web_theme: String,
+    /// Keep completed downloads seeding unless explicitly disabled.
+    #[serde(default = "default_true")]
+    pub seed_after_completion: bool,
+    /// Global upload cap in KiB/s; zero means unlimited.
+    #[serde(default)]
+    pub upload_limit_kib: u64,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 fn default_history_filename() -> String {
@@ -54,6 +64,8 @@ impl Default for Config {
             download_dir,
             history_filename: "history.json".to_string(),
             web_theme: "mono-dark".to_string(),
+            seed_after_completion: true,
+            upload_limit_kib: 0,
         }
     }
 }
@@ -129,6 +141,8 @@ fn merge_config(default: Config, user: Config) -> Config {
         download_dir: or_default_path(&user.download_dir, &default.download_dir),
         history_filename: or_default_str(&user.history_filename, &default.history_filename),
         web_theme: or_default_str(&user.web_theme, &default.web_theme),
+        seed_after_completion: user.seed_after_completion,
+        upload_limit_kib: user.upload_limit_kib,
     }
 }
 

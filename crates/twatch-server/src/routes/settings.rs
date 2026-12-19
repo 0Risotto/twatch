@@ -23,5 +23,10 @@ pub async fn patch_config(
     if let Some(theme) = request.theme {
         state.gateway.update_theme(&theme)?;
     }
+    if request.seed_after_completion.is_some() || request.upload_limit_kib.is_some() {
+        state
+            .gateway
+            .update_torrent_settings(request.seed_after_completion, request.upload_limit_kib)?;
+    }
     Ok(Json(state.gateway.config_view()))
 }

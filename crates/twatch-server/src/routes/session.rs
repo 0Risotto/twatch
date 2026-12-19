@@ -52,7 +52,7 @@ pub async fn watch_file(
 pub async fn download_files(
     State(state): State<AppState>,
     Json(request): Json<DownloadRequest>,
-) -> Result<Json<DownloadSnapshot>, ApiError> {
+) -> Result<Json<Vec<DownloadSnapshot>>, ApiError> {
     Ok(Json(state.gateway.download_files(&request.indices)?))
 }
 

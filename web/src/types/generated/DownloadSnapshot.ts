@@ -7,7 +7,11 @@ import type { SubtitleTrack } from "./SubtitleTrack";
 /**
  * A live or recently completed download.
  */
-export type DownloadSnapshot = { id: number, torrentId: number | null, torrentName: string, label: string, fileNames: Array<string>, url: string, media: MediaDescriptor, progress: number, speed: number, uploadSpeed: number, peers: number, totalSize: number, downloaded: number, etaSeconds: number | null, isStreaming: boolean, state: DownloadState, streamPath: string | null, subtitles: Array<SubtitleTrack>, error: string | null, 
+export type DownloadSnapshot = { id: number, torrentId: number | null, torrentName: string, label: string, fileNames: Array<string>, url: string, media: MediaDescriptor, progress: number, speed: number, uploadSpeed: number, peers: number, totalSize: number, downloaded: number, uploaded: number, ratio: number, etaSeconds: number | null, isStreaming: boolean, state: DownloadState, 
+/**
+ * Whether a completed download is still available for seeding.
+ */
+seeding: boolean, streamPath: string | null, subtitles: Array<SubtitleTrack>, error: string | null, 
 /**
  * Index of this file inside the torrent (streams only).
  */

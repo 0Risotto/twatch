@@ -54,6 +54,9 @@ pub trait TorrentPort: Interface {
         Ok(())
     }
 
+    /// Cap upload speed globally (bytes/sec); None means unlimited.
+    fn set_upload_limit(&self, _bytes_per_sec: Option<u64>) {}
+
     /// Query download progress and speed for a running torrent.
     fn get_stats(&self, id: &TorrentId) -> Result<TorrentStats>;
 

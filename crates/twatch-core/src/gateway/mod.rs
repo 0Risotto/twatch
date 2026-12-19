@@ -220,6 +220,8 @@ struct DownloadEntry {
     speed_ema: f64,
     kind: TransferKind,
     state: DownloadState,
+    seeding: bool,
+    uploaded: u64,
     /// Last player heartbeat for this stream.  Multiple streams from the same
     /// torrent can hold live leases at once; stale leases let their files leave
     /// the shared selection without affecting other players.
@@ -248,6 +250,10 @@ struct PersistedDownload {
     progress: f64,
     is_streaming: bool,
     state: DownloadState,
+    #[serde(default)]
+    seeding: bool,
+    #[serde(default)]
+    uploaded: u64,
     file_index: usize,
     file_indices: Vec<usize>,
     output_subfolder: Option<String>,
@@ -289,9 +295,16 @@ impl DownloadEntry {
             peers: self.peers,
             total_size: self.total_size,
             downloaded: self.downloaded,
+            uploaded: self.uploaded,
+            ratio: if self.total_size > 0 {
+                self.uploaded as f64 / self.total_size as f64
+            } else {
+                0.0
+            },
             eta_seconds,
             is_streaming: self.kind.is_streaming(),
             state: self.state,
+            seeding: self.seeding,
             stream_path: self.stream_path.clone(),
             subtitles: self.subtitles.clone(),
             error: self.error.clone(),
@@ -330,14 +343,18 @@ impl DownloadEntry {
 
     fn mark_paused(&mut self) {
         self.state = DownloadState::Paused;
+        self.seeding = false;
         self.speed = 0;
+        self.upload_speed = 0;
         self.speed_ema = 0.0;
         self.stream_lease = None;
     }
 
-    fn mark_completed(&mut self) {
+    fn mark_completed(&mut self, seeding: bool) {
         self.state = DownloadState::Completed;
+        self.seeding = seeding && !self.kind.is_streaming();
         self.speed = 0;
+        self.upload_speed = 0;
         self.speed_ema = 0.0;
         self.stream_lease = None;
     }
@@ -345,7 +362,9 @@ impl DownloadEntry {
     fn mark_failed(&mut self, message: String) {
         self.state = DownloadState::Failed;
         self.error = Some(message);
+        self.seeding = false;
         self.speed = 0;
+        self.upload_speed = 0;
         self.speed_ema = 0.0;
         self.stream_lease = None;
     }
@@ -362,6 +381,8 @@ impl DownloadEntry {
             progress: self.progress,
             is_streaming: self.kind.is_streaming(),
             state: self.state,
+            seeding: self.seeding,
+            uploaded: self.uploaded,
             file_index: self.file_index,
             file_indices: self.file_indices.clone(),
             output_subfolder: self.output_subfolder.clone(),
@@ -436,6 +457,11 @@ impl Gateway {
         let (events, _) = broadcast::channel(256);
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         let config_dir = config.config_dir.clone();
+        torrent.set_upload_limit(if config.upload_limit_kib == 0 {
+            None
+        } else {
+            Some(config.upload_limit_kib.saturating_mul(1024))
+        });
         let local_progress = origins::load_local_progress(&config_dir);
         let catalog_origins = origins::load_catalog_origins(&config_dir);
         Arc::new(Self {
@@ -492,6 +518,8 @@ impl Gateway {
             theme: config.web_theme,
             download_dir: config.download_dir.display().to_string(),
             plugins_dir: config.config_dir.join("plugins").display().to_string(),
+            seed_after_completion: config.seed_after_completion,
+            upload_limit_kib: config.upload_limit_kib,
         }
     }
 
@@ -526,6 +554,7 @@ fn apply_stats(entry: &mut DownloadEntry, stats: &TorrentStats) {
     entry.progress = stats.progress.clamp(0.0, 1.0);
     entry.speed = stats.download_speed;
     entry.upload_speed = stats.upload_speed;
+    entry.uploaded = stats.uploaded;
     entry.peers = stats.peers;
     entry.total_size = stats.total_size;
     entry.downloaded = stats.downloaded;
@@ -547,6 +576,7 @@ fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usiz
         entry.torrent_id == Some(torrent_id)
             && !entry.kind.is_streaming()
             && !matches!(entry.state, DownloadState::Failed | DownloadState::Paused)
+            && (entry.state != DownloadState::Completed || entry.seeding)
     }) {
         files.extend(entry.file_indices.iter().copied());
     }
@@ -573,20 +603,11 @@ fn next_queue_file_index(queue: &[QueueFile], file_index: usize) -> Option<usize
 
 /// Whether any live transfer still needs a torrent handle.
 fn torrent_has_references(downloads: &[DownloadEntry], torrent_id: TorrentId) -> bool {
-    downloads
-        .iter()
-        .any(|entry| entry.torrent_id == Some(torrent_id) && entry.state != DownloadState::Failed)
-}
-
-/// Whether an existing batch entry is the same retryable selection.
-fn same_batch_selection(entry: &DownloadEntry, selected: &[usize]) -> bool {
-    if entry.kind != TransferKind::Download {
-        return false;
-    }
-    let mut indices = entry.file_indices.clone();
-    indices.sort_unstable();
-    indices.dedup();
-    indices == selected
+    downloads.iter().any(|entry| {
+        entry.torrent_id == Some(torrent_id)
+            && entry.state != DownloadState::Failed
+            && (entry.state != DownloadState::Completed || entry.seeding)
+    })
 }
 
 fn is_subtitle_file(name: &str) -> bool {
@@ -682,6 +703,8 @@ mod lease_tests {
             speed_ema: 0.0,
             kind,
             state,
+            seeding: false,
+            uploaded: 0,
             stream_lease,
             stream_path: None,
             subtitles: Vec::new(),

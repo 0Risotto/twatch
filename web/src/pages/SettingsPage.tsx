@@ -104,15 +104,23 @@ export function SettingsPage() {
   const [previewingRepository, setPreviewingRepository] = useState(false)
   const [installingRepository, setInstallingRepository] = useState(false)
   const [savingTheme, setSavingTheme] = useState<string | null>(null)
+  const [savingSeeding, setSavingSeeding] = useState(false)
+  const [savingUploadLimit, setSavingUploadLimit] = useState(false)
+  const [uploadLimit, setUploadLimit] = useState(() => String(config?.uploadLimitKib ?? 0))
   const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? 'mono-dark').mode)
   const [activeTab, setActiveTab] = useState<SettingsTab>(
     () => tabForHash(location.hash) ?? 'appearance',
   )
   const currentBase = splitTheme(config?.theme ?? 'mono-dark').base
+  const uploadLimitKib = config?.uploadLimitKib
 
   useEffect(() => {
     if (config?.theme) setMode(splitTheme(config.theme).mode)
   }, [config?.theme])
+
+  useEffect(() => {
+    if (uploadLimitKib !== undefined) setUploadLimit(String(uploadLimitKib))
+  }, [uploadLimitKib])
 
   useEffect(() => {
     const tab = tabForHash(location.hash)
@@ -143,6 +151,46 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not save theme')
     } finally {
       setSavingTheme(null)
+    }
+  }
+
+  const saveSeedSettings = async (seedAfterCompletion: boolean) => {
+    setSavingSeeding(true)
+    try {
+      const next = await api.patchConfig({ seedAfterCompletion })
+      setConfig(next)
+      addToast(
+        'success',
+        seedAfterCompletion
+          ? 'Seeding after completion enabled'
+          : 'Seeding after completion disabled',
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not save seeding setting')
+    } finally {
+      setSavingSeeding(false)
+    }
+  }
+
+  const saveUploadLimit = async () => {
+    const parsed = Number.parseInt(uploadLimit, 10)
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      addToast('error', 'Upload limit must be zero or a positive number of KiB/s')
+      return
+    }
+    if (parsed === (config?.uploadLimitKib ?? 0)) return
+    setSavingUploadLimit(true)
+    try {
+      const next = await api.patchConfig({ uploadLimitKib: parsed })
+      setConfig(next)
+      addToast(
+        'success',
+        parsed === 0 ? 'Upload speed unlimited' : `Upload capped at ${parsed} KiB/s`,
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not save upload limit')
+    } finally {
+      setSavingUploadLimit(false)
     }
   }
 
@@ -563,6 +611,44 @@ export function SettingsPage() {
                 </dd>
               </div>
             </dl>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<SlidersHorizontal className="size-4" />}
+            title="Torrent uploads"
+            description="Control seeding and cap upload bandwidth."
+          >
+            <div className="space-y-5">
+              <Switch
+                checked={config?.seedAfterCompletion ?? true}
+                disabled={savingSeeding}
+                onChange={checked => void saveSeedSettings(checked)}
+                label="Seed completed downloads"
+                description="Keep finished torrents active so peers can download from you. Turn off to stop seeding after completion."
+              />
+              <Field
+                label="Upload limit (KiB/s)"
+                hint="0 means unlimited. Applied globally through the torrent engine rate limiter."
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Upload limit in KiB per second"
+                    type="number"
+                    min={0}
+                    step={64}
+                    value={uploadLimit}
+                    onChange={event => setUploadLimit(event.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    loading={savingUploadLimit}
+                    onClick={() => void saveUploadLimit()}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </Field>
+            </div>
           </SettingsSection>
 
           <SettingsSection
