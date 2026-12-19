@@ -140,6 +140,65 @@ describe('HomePage', () => {
     expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument()
   })
 
+  it('sorts releases by seeders, size, and quality', async () => {
+    const releases: CatalogRelease[] = [
+      {
+        ...release,
+        id: 'release-small',
+        title: 'Small 720p',
+        quality: '720p',
+        size: 100,
+        seeders: 40,
+      },
+      {
+        ...release,
+        id: 'release-large',
+        title: 'Large 1080p',
+        quality: '1080p',
+        size: 900,
+        seeders: 5,
+      },
+      {
+        ...release,
+        id: 'release-4k',
+        title: 'UHD 4K',
+        quality: '4K',
+        size: 500,
+        seeders: 20,
+      },
+    ]
+    vi.mocked(api.plugins).mockResolvedValue([plugin])
+    vi.mocked(api.catalogSearch).mockResolvedValue({ items: [item], failures: [] })
+    vi.mocked(api.catalogItem).mockResolvedValue(item)
+    vi.mocked(api.catalogReleases).mockResolvedValue({ releases })
+
+    renderPage()
+    expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Demo Movie/ }))
+    expect(await screen.findByText('Small 720p')).toBeInTheDocument()
+
+    const order = () =>
+      [...document.querySelectorAll('[data-release-id]')].map(node =>
+        node.getAttribute('data-release-id'),
+      )
+    expect(order()).toEqual(['release-small', 'release-large', 'release-4k'])
+
+    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'seeders' } })
+    expect(order()).toEqual(['release-small', 'release-4k', 'release-large'])
+
+    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'size-desc' } })
+    expect(order()).toEqual(['release-large', 'release-4k', 'release-small'])
+
+    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'size-asc' } })
+    expect(order()).toEqual(['release-small', 'release-4k', 'release-large'])
+
+    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'quality' } })
+    expect(order()).toEqual(['release-4k', 'release-large', 'release-small'])
+
+    fireEvent.change(screen.getByLabelText('Sort releases'), { target: { value: 'name' } })
+    expect(order()).toEqual(['release-large', 'release-small', 'release-4k'])
+  })
+
   it('starts playback directly from a release file hint without a preview dialog', async () => {
     const hinted: CatalogRelease = {
       ...release,

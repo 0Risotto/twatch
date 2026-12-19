@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
+import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
 import { byline, CatalogPoster, pluginName, TYPE_ICONS, typeLabel } from './catalogUi'
 
@@ -194,6 +195,52 @@ function pickReleaseFile(files: FileSnapshot[], release: CatalogRelease): FileSn
   return playable.find(file => !isImage(fileKind(file.name))) ?? playable[0] ?? null
 }
 
+type ReleaseSort = 'default' | 'seeders' | 'size-desc' | 'size-asc' | 'quality' | 'name'
+
+const BOOK_QUALITY_ORDER = ['pdf', 'epub', 'mobi', 'azw3', 'azw', 'fb2', 'cbz', 'cbr', 'djvu']
+
+function qualityRank(quality: string | null): number {
+  if (!quality) return -1
+  const lower = quality.toLowerCase()
+  const bookRank = BOOK_QUALITY_ORDER.indexOf(lower)
+  if (bookRank >= 0) return 100 - bookRank
+  const resolution = /(\d{3,4})[pi]/.exec(lower)
+  if (resolution) return Number(resolution[1])
+  if (/\b8k\b/.test(lower)) return 4320
+  if (/\b4k\b|\buhd\b/.test(lower)) return 2160
+  if (/\b2k\b/.test(lower)) return 1440
+  if (/\bfhd\b/.test(lower)) return 1080
+  if (/\bhd\b/.test(lower)) return 720
+  if (/\bsd\b/.test(lower)) return 480
+  return 0
+}
+
+function sortReleases(list: CatalogRelease[], sort: ReleaseSort): CatalogRelease[] {
+  if (sort === 'default' || list.length < 2) return list
+  return [...list].sort((left, right) => {
+    if (sort === 'seeders') {
+      const leftSeeders = left.seeders ?? -1
+      const rightSeeders = right.seeders ?? -1
+      return rightSeeders - leftSeeders || left.title.localeCompare(right.title)
+    }
+    if (sort === 'size-desc' || sort === 'size-asc') {
+      if (left.size == null && right.size == null) return left.title.localeCompare(right.title)
+      if (left.size == null) return 1
+      if (right.size == null) return -1
+      const size = sort === 'size-desc' ? right.size - left.size : left.size - right.size
+      return size || left.title.localeCompare(right.title)
+    }
+    if (sort === 'quality') {
+      return (
+        qualityRank(right.quality) - qualityRank(left.quality) ||
+        (right.quality ?? '').localeCompare(left.quality ?? '') ||
+        left.title.localeCompare(right.title)
+      )
+    }
+    return left.title.localeCompare(right.title)
+  })
+}
+
 function ReleaseCard({
   release,
   itemType,
@@ -207,7 +254,10 @@ function ReleaseCard({
 }) {
   const showFilename = Boolean(release.filename) && release.filename !== release.title
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-4 transition-colors hover:border-[var(--border-strong)]">
+    <div
+      data-release-id={release.id}
+      className="flex flex-wrap items-center gap-4 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-4 py-4 transition-colors hover:border-[var(--border-strong)]"
+    >
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 text-[14px] font-semibold leading-snug text-[var(--fg)]">
           {release.title}
@@ -269,6 +319,7 @@ export function CatalogItemDialog({
   const [season, setSeason] = useState<number | null>(null)
   const [startingRelease, setStartingRelease] = useState<string | null>(null)
   const [importingRelease, setImportingRelease] = useState<string | null>(null)
+  const [releaseSort, setReleaseSort] = useState<ReleaseSort>('default')
 
   const detail = useQuery({
     queryKey: ['catalog-item', item?.pluginId, item?.type, item?.id],
@@ -317,6 +368,11 @@ export function CatalogItemDialog({
     enabled: releasesEnabled,
     staleTime: 30_000,
   })
+  const rawReleases = useMemo(() => releases.data?.releases ?? [], [releases.data])
+  const sortedReleases = useMemo(
+    () => sortReleases(rawReleases, releaseSort),
+    [rawReleases, releaseSort],
+  )
 
   const selectSeason = (next: number) => {
     setSeason(next)
@@ -398,6 +454,34 @@ export function CatalogItemDialog({
     }
   }
 
+  const releaseHeader = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
+        <span>Releases</span>
+        {releases.isFetching && <Loader2 className="size-4 animate-spin" />}
+      </h3>
+      {sortedReleases.length > 1 && (
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--faint)]">
+            Sort
+          </span>
+          <ToolbarSelect
+            aria-label="Sort releases"
+            value={releaseSort}
+            onChange={event => setReleaseSort(event.target.value as ReleaseSort)}
+          >
+            <option value="default">Default order</option>
+            <option value="seeders">Most seeders</option>
+            <option value="size-desc">Largest size</option>
+            <option value="size-asc">Smallest size</option>
+            <option value="quality">Highest quality</option>
+            <option value="name">Name A–Z</option>
+          </ToolbarSelect>
+        </div>
+      )}
+    </div>
+  )
+
   const renderReleases = () => {
     if (detailLoadingSeries) return <SkeletonRows count={2} />
     if (releases.isLoading) return <SkeletonRows count={2} />
@@ -408,8 +492,7 @@ export function CatalogItemDialog({
         </p>
       )
     }
-    const list = releases.data?.releases ?? []
-    if (list.length === 0) {
+    if (sortedReleases.length === 0) {
       return (
         <p className="text-[13px] text-[var(--muted)]">
           This plugin did not return any releases for this item.
@@ -417,8 +500,8 @@ export function CatalogItemDialog({
       )
     }
     return (
-      <div className={cn('grid gap-3', list.length > 1 && 'md:grid-cols-2')}>
-        {list.map(release => (
+      <div className={cn('grid gap-3', sortedReleases.length > 1 && 'md:grid-cols-2')}>
+        {sortedReleases.map(release => (
           <ReleaseCard
             key={release.id}
             release={release}
@@ -486,10 +569,7 @@ export function CatalogItemDialog({
                 </div>
 
                 <section className="space-y-4">
-                  <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
-                    <span>Releases</span>
-                    {releases.isFetching && <Loader2 className="size-4 animate-spin" />}
-                  </h3>
+                  {releaseHeader}
                   {renderReleases()}
                 </section>
               </div>
@@ -610,10 +690,7 @@ export function CatalogItemDialog({
                   </section>
                 ) : (
                   <section className="space-y-4">
-                    <h3 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-[var(--fg)]">
-                      <span>Releases</span>
-                      {releases.isFetching && <Loader2 className="size-4 animate-spin" />}
-                    </h3>
+                    {releaseHeader}
                     {renderReleases()}
                   </section>
                 )}
