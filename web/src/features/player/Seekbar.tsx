@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { Loader2 } from 'lucide-react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
-import { cn } from '@/lib/cn'
 import { formatTime } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
@@ -19,9 +17,6 @@ interface SeekbarProps {
   downloadId?: number | null
   fullyDownloaded?: boolean
   onSeek: (time: number) => void
-  getThumbnail?: (time: number) => Promise<string | null>
-  getCachedThumbnail?: (time: number) => string | null
-  prefetchThumbnail?: (time: number) => void
 }
 
 export function Seekbar({
@@ -31,9 +26,6 @@ export function Seekbar({
   downloadId = null,
   fullyDownloaded = true,
   onSeek,
-  getThumbnail,
-  getCachedThumbnail,
-  prefetchThumbnail,
 }: SeekbarProps) {
   const { currentTime, buffered } = usePlayerClock(clock)
   const liveDownloadProgress = useAppStore(state => {
@@ -46,13 +38,10 @@ export function Seekbar({
   const seekLimited = downloadedFraction < 0.999
   const maxSeekPercent = seekLimited ? Math.max(0, downloadedFraction * 100) : 100
   const barRef = useRef<HTMLDivElement>(null)
-  const request = useRef(0)
   const hoverFrame = useRef(0)
   const pendingHover = useRef<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [seeking, setSeeking] = useState(false)
-  const [thumbnail, setThumbnail] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
 
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
   const display = seeking && hover !== null ? hover : progress
@@ -74,35 +63,6 @@ export function Seekbar({
     },
     [],
   )
-
-  // Latest-wins: the newest pointer position is requested immediately and
-  // stale captures are ignored when they resolve.
-  useEffect(() => {
-    if (!getThumbnail || hover === null || duration <= 0) {
-      setThumbnail(null)
-      setLoading(false)
-      return
-    }
-    const time = (hover / 100) * duration
-    const cached = getCachedThumbnail?.(time)
-    if (cached) {
-      setThumbnail(cached)
-      setLoading(false)
-      return
-    }
-
-    const id = ++request.current
-    let cancelled = false
-    setLoading(true)
-    void getThumbnail(time).then(url => {
-      if (cancelled || request.current !== id) return
-      setThumbnail(url)
-      setLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [duration, getCachedThumbnail, getThumbnail, hover])
 
   const percentAt = (clientX: number) => {
     const element = barRef.current
@@ -140,13 +100,6 @@ export function Seekbar({
     onSeek((clampPercent(percent) / 100) * duration)
   }
 
-  const prefetchAround = (percent: number) => {
-    if (!prefetchThumbnail || duration <= 0) return
-    const time = (percent / 100) * duration
-    prefetchThumbnail(time + 5)
-    prefetchThumbnail(time - 5)
-  }
-
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault()
     barRef.current?.setPointerCapture?.(event.pointerId)
@@ -170,7 +123,6 @@ export function Seekbar({
     setSeeking(false)
     const percent = clampPercent(percentAt(event.clientX))
     seekToPercent(percent)
-    prefetchAround(percent)
   }
 
   const cancelSeeking = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -266,35 +218,10 @@ export function Seekbar({
 
       {hover !== null && hoverTime !== null && (
         <div
-          className="pointer-events-none absolute bottom-full z-20 mb-0.5 flex w-40 -translate-x-1/2 flex-col items-center gap-1.5"
-          style={{ left: `clamp(5rem, ${hover}%, calc(100% - 5rem))` }}
+          className="pointer-events-none absolute bottom-full z-20 mb-1 -translate-x-1/2 rounded-[10px] border border-white/15 bg-black px-2.5 py-0.5 font-mono text-[10px] tabular text-white/90 shadow-[0_4px_16px_rgba(0,0,0,0.5)]"
+          style={{ left: `clamp(2rem, ${hover}%, calc(100% - 2rem))` }}
         >
-          <div className="relative aspect-video w-full overflow-hidden rounded-[4px] border border-white/15 bg-[#07080a] shadow-[0_12px_40px_rgba(0,0,0,0.7)]">
-            {thumbnail && (
-              <img
-                src={thumbnail}
-                alt=""
-                className={cn(
-                  'block h-full w-full object-cover transition-opacity duration-150',
-                  loading ? 'opacity-35' : 'opacity-100',
-                )}
-              />
-            )}
-            {(loading || !thumbnail) && (
-              <div className="absolute inset-0 grid place-items-center">
-                {loading ? (
-                  <Loader2 className="size-4 animate-spin text-white/70" />
-                ) : (
-                  <span className="text-[9px] uppercase tracking-[0.16em] text-white/35">
-                    no frame
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="rounded-[4px] border border-white/15 bg-black px-2 py-0.5 font-mono text-[10px] tabular text-white/90 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
-            {formatTime(hoverTime)}
-          </div>
+          {formatTime(hoverTime)}
         </div>
       )}
     </div>

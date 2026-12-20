@@ -25,7 +25,6 @@ import { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerShortcuts } from './usePlayerShortcuts'
 import { useSingleMediaPlayback } from './useSingleMediaPlayback'
 import { useSubtitleTracks } from './useSubtitleTracks'
-import { useThumbnails } from './useThumbnails'
 import type { PartyController } from './useWatchParty'
 import { useWatchParty } from './useWatchParty'
 
@@ -927,10 +926,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     externalSubtitle,
   )
 
-  const { getThumbnail, getCachedThumbnail, prefetchThumbnail } = useThumbnails(
-    video && !transcodePath ? streamUrl : null,
-  )
-
   const cycleSubtitles = useCallback(() => {
     const tracks = subtitles.tracks
     if (tracks.length === 0) return
@@ -1011,6 +1006,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       void document.exitFullscreen().catch(() => {})
     }
   }, [location.pathname])
+
+  useEffect(() => {
+    if (!restoredPause || player.state.paused) return
+    restoredPauseRef.current = false
+    setRestoredPause(false)
+  }, [player.state.paused, restoredPause])
 
   useEffect(() => {
     if (!hlsActive || player.state.paused || !hlsRestartPaused) return
@@ -1182,9 +1183,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       mediaRef,
       containerRef,
       subtitleCanvasRef,
-      getThumbnail,
-      getCachedThumbnail,
-      prefetchThumbnail,
       hasPrev,
       hasNext,
       playPrev,
@@ -1216,8 +1214,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       deactivate,
       dockActive,
       externalSubtitle,
-      getCachedThumbnail,
-      getThumbnail,
       hasNext,
       hasPrev,
       loadExternalSubtitle,
@@ -1233,7 +1229,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       playNext,
       playPrev,
       policyPlayer,
-      prefetchThumbnail,
       registerSlot,
       restoredPause,
       setExternalSubtitle,

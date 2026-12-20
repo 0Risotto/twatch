@@ -23,9 +23,6 @@ export interface PlaybackContextValue {
   mediaRef: RefObject<HTMLMediaElement | null>
   containerRef: RefObject<HTMLDivElement | null>
   subtitleCanvasRef: RefObject<HTMLCanvasElement | null>
-  getThumbnail: (time: number) => Promise<string | null>
-  getCachedThumbnail: (time: number) => string | null
-  prefetchThumbnail: (time: number) => void
   hasPrev: boolean
   hasNext: boolean
   playPrev: () => void

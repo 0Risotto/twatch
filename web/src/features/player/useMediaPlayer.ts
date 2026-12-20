@@ -673,6 +673,7 @@ export function useMediaPlayer(
     (time: number) => {
       const media = mediaRef.current
       if (!media) return
+      const wasPlaying = !media.paused && !media.ended
       const duration = Math.max(
         Number.isFinite(media.duration) ? media.duration + offset : 0,
         advertisedDuration ?? 0,
@@ -696,6 +697,14 @@ export function useMediaPlayer(
       }
       positionRef.current = target
       clock.setTime(media.currentTime + offset)
+      if (wasPlaying) {
+        const resumed = media.play?.()
+        if (resumed && typeof resumed.catch === 'function') {
+          void resumed.catch(() => {
+            // Some browsers briefly reject play() while a seek settles.
+          })
+        }
+      }
       window.clearTimeout(seekRecoveryTimer.current)
       seekRecoveryTimer.current = window.setTimeout(() => {
         if (media.paused || media.readyState >= 3 || media.ended) return

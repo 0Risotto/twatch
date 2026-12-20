@@ -136,7 +136,7 @@ function NextUpOverlay({
         initial={{ opacity: 0, y: 10, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
-        className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl"
+        className="w-full max-w-[460px] overflow-hidden rounded-[14px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl"
       >
         {detail?.thumbnail ? (
           <div className="relative aspect-video w-full overflow-hidden bg-black">
@@ -175,7 +175,7 @@ function NextUpOverlay({
             <button
               type="button"
               onClick={onPlayNow}
-              className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:brightness-110"
+              className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:brightness-110"
             >
               <Play className="size-3.5 fill-current" />
               Play now
@@ -183,7 +183,7 @@ function NextUpOverlay({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex h-9 items-center rounded-[8px] border border-white/15 px-4 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white"
+              className="inline-flex h-9 items-center rounded-[10px] border border-white/15 px-4 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white"
             >
               Cancel
             </button>
@@ -253,7 +253,7 @@ function DiagnosticsOverlay({
     <div
       role="status"
       aria-label="Playback diagnostics"
-      className="pointer-events-none absolute left-3 top-20 z-30 w-60 rounded-[8px] border border-white/15 bg-black/85 p-3 font-mono text-[10px] text-white/80 shadow-xl"
+      className="pointer-events-none absolute left-3 top-20 z-30 w-60 rounded-[12px] border border-white/15 bg-black/85 p-3 font-mono text-[10px] text-white/80 shadow-xl"
     >
       <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
         Playback diagnostics
@@ -286,9 +286,6 @@ interface PlayerStageProps {
   onNext: () => void
   nextUpOpen: boolean
   onDismissNextUp: () => void
-  getThumbnail?: (time: number) => Promise<string | null>
-  getCachedThumbnail?: (time: number) => string | null
-  prefetchThumbnail?: (time: number) => void
   queue: QueueFile[]
   queueDetails: PlaybackQueueDetail[]
   queueIndex: number
@@ -320,9 +317,6 @@ export function PlayerStage({
   onNext,
   nextUpOpen,
   onDismissNextUp,
-  getThumbnail,
-  getCachedThumbnail,
-  prefetchThumbnail,
   queue,
   queueDetails,
   queueIndex,
@@ -698,7 +692,7 @@ export function PlayerStage({
               </span>
             </button>
             {playlistOpen && (
-              <div className="absolute right-0 mt-3 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-[12px] border border-white/15 bg-black p-2.5 shadow-2xl">
+              <div className="absolute right-0 mt-3 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black p-2.5 shadow-2xl">
                 <div className="flex items-center justify-between px-2.5 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   <span>Episodes</span>
                   <span>
@@ -724,13 +718,13 @@ export function PlayerStage({
                         }}
                         aria-current={index === queueIndex ? 'true' : undefined}
                         className={cn(
-                          'flex w-full items-start gap-3 rounded-[8px] p-2.5 text-left transition-colors hover:bg-white/10',
+                          'flex w-full items-start gap-3 rounded-[10px] p-2.5 text-left transition-colors hover:bg-white/10',
                           index === queueIndex
                             ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
                             : 'text-white/70 hover:text-white',
                         )}
                       >
-                        <span className="relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[4px] border border-white/10 bg-white/5">
+                        <span className="relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[8px] border border-white/10 bg-white/5">
                           {detail?.thumbnail ? (
                             <img
                               src={detail.thumbnail}
@@ -888,7 +882,7 @@ export function PlayerStage({
             <button
               type="button"
               onClick={player.retry}
-              className="rounded-[8px] border border-white/20 bg-white/10 px-4 py-2 text-[13px] text-white hover:bg-white/20"
+              className="rounded-[10px] border border-white/20 bg-white/10 px-4 py-2 text-[13px] text-white hover:bg-white/20"
             >
               Retry
             </button>
@@ -897,7 +891,7 @@ export function PlayerStage({
                 href={streamUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/80 hover:bg-white/10"
+                className="rounded-[10px] border border-white/20 px-4 py-2 text-[13px] text-white/80 hover:bg-white/10"
               >
                 Open file
               </a>
@@ -905,7 +899,7 @@ export function PlayerStage({
             <button
               type="button"
               onClick={copyErrorDetails}
-              className="inline-flex items-center gap-1.5 rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/75 hover:bg-white/10 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-white/20 px-4 py-2 text-[13px] text-white/75 hover:bg-white/10 hover:text-white"
             >
               <Copy className="size-3.5" />
               {copiedError ? 'Copied' : 'Copy details'}
@@ -926,7 +920,7 @@ export function PlayerStage({
       )}
 
       {!compact && resumedNotice && (
-        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-[8px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
+        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-[10px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
           <span>Resumed playback</span>
           <button
             type="button"
@@ -934,7 +928,7 @@ export function PlayerStage({
               player.seek(0)
               setResumedNotice(false)
             }}
-            className="whitespace-nowrap rounded-[4px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+            className="whitespace-nowrap rounded-[8px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
           >
             Start over
           </button>
@@ -981,7 +975,7 @@ export function PlayerStage({
           onClick={() => setShortcutsOpen(false)}
         >
           <div
-            className="w-full max-w-[560px] rounded-[12px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
+            className="w-full max-w-[560px] rounded-[14px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
             onClick={event => event.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">
@@ -993,7 +987,7 @@ export function PlayerStage({
                 type="button"
                 aria-label="Close shortcuts"
                 onClick={() => setShortcutsOpen(false)}
-                className="grid size-8 place-items-center rounded-[6px] text-white/60 hover:bg-white/10 hover:text-white"
+                className="grid size-8 place-items-center rounded-[10px] text-white/60 hover:bg-white/10 hover:text-white"
               >
                 <X className="size-4" />
               </button>
@@ -1005,7 +999,7 @@ export function PlayerStage({
                   className="flex items-center justify-between gap-3 border-b border-white/8 py-1.5 last:border-0"
                 >
                   <dt className="text-[12px] text-white/75">{label}</dt>
-                  <dd className="whitespace-nowrap rounded-[4px] border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+                  <dd className="whitespace-nowrap rounded-[8px] border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
                     {keys}
                   </dd>
                 </div>
@@ -1055,7 +1049,7 @@ export function PlayerStage({
                     onClick={onExpand}
                     aria-label="Expand player"
                     title="Expand player"
-                    className="grid size-7 shrink-0 place-items-center rounded-[2px] text-white/75 hover:bg-white/10 hover:text-white"
+                    className="grid size-7 shrink-0 place-items-center rounded-[8px] text-white/75 hover:bg-white/10 hover:text-white"
                   >
                     <Maximize2 className="size-3.5" />
                   </button>
@@ -1066,7 +1060,7 @@ export function PlayerStage({
                     onClick={onClose}
                     aria-label="Close player"
                     title="Close player"
-                    className="grid size-7 shrink-0 place-items-center rounded-[2px] text-white/75 hover:bg-white/10 hover:text-white"
+                    className="grid size-7 shrink-0 place-items-center rounded-[8px] text-white/75 hover:bg-white/10 hover:text-white"
                   >
                     <X className="size-4" />
                   </button>
@@ -1103,9 +1097,6 @@ export function PlayerStage({
                   Boolean(track.download?.complete || track.download?.state === 'completed')
                 }
                 onMenuOpenChange={setMenuOpen}
-                getThumbnail={getThumbnail}
-                getCachedThumbnail={getCachedThumbnail}
-                prefetchThumbnail={prefetchThumbnail}
                 onToggle={player.toggle}
                 onSkip={player.skip}
                 onSeek={player.seek}

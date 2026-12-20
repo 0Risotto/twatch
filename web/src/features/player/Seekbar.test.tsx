@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useAppStore } from '@/store/app'
@@ -74,6 +74,30 @@ describe('Seekbar', () => {
 
     seekAt(75)
     expect(onSeek).toHaveBeenCalledWith(50)
+  })
+
+  it('shows only a timestamp tooltip on hover', async () => {
+    const onSeek = vi.fn()
+    render(<Seekbar clock={new PlayerClock()} duration={100} onSeek={onSeek} />)
+
+    const slider = screen.getByRole('slider', { name: 'Seek' })
+    slider.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 100,
+        right: 100,
+        top: 0,
+        bottom: 6,
+        height: 6,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect
+    fireEvent.pointerMove(slider, { clientX: 50 })
+
+    expect(await screen.findByText('0:50')).toBeInTheDocument()
+    await waitFor(() => expect(slider.querySelector('img')).toBeNull())
+    expect(screen.queryByText(/no frame/i)).not.toBeInTheDocument()
   })
 
   it('allows seeking anywhere once fully downloaded', () => {

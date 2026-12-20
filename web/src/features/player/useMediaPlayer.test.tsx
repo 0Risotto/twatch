@@ -237,6 +237,29 @@ describe('useMediaPlayer bug fixes', () => {
     )
   })
 
+  it('keeps playing after seeking while playing and stays paused while paused', () => {
+    const media = videoElement(100)
+    let paused = false
+    Object.defineProperty(media, 'paused', { configurable: true, get: () => paused })
+    Object.defineProperty(media, 'ended', { configurable: true, value: false })
+    const play = vi.fn(async () => {
+      paused = false
+    })
+    media.play = play
+    const ref = { current: media as HTMLMediaElement | null }
+    const { result } = renderHook(() => useMediaPlayer(null, ref, {}))
+
+    act(() => result.current.seek(25))
+    expect(media.currentTime).toBe(25)
+    expect(play).toHaveBeenCalled()
+    play.mockClear()
+
+    paused = true
+    act(() => result.current.seek(50))
+    expect(media.currentTime).toBe(50)
+    expect(play).not.toHaveBeenCalled()
+  })
+
   it('restores audible volume when unmuting from zero', () => {
     const media = videoElement(100)
     const ref = { current: media as HTMLMediaElement | null }

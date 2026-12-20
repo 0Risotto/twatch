@@ -81,9 +81,6 @@ export function PlayerDock({
     removeExternalSubtitle,
     autoFullscreen,
     toggleAutoFullscreen,
-    getThumbnail,
-    getCachedThumbnail,
-    prefetchThumbnail,
     deactivate,
   } = playback
   const navigate = useNavigate()
@@ -299,9 +296,6 @@ export function PlayerDock({
         }}
         nextUpOpen={nextUpOpen}
         onDismissNextUp={dismissNextUp}
-        getThumbnail={getThumbnail}
-        getCachedThumbnail={getCachedThumbnail}
-        prefetchThumbnail={prefetchThumbnail}
         queue={queue}
         queueDetails={track.queueDetails}
         queueIndex={queueIndex}

@@ -57,9 +57,6 @@ interface PlayerControlsProps {
   downloadId?: number | null
   fullyDownloaded?: boolean
   onMenuOpenChange?: (open: boolean) => void
-  getThumbnail?: (time: number) => Promise<string | null>
-  getCachedThumbnail?: (time: number) => string | null
-  prefetchThumbnail?: (time: number) => void
   onToggle: () => void
   onSkip: (delta: number) => void
   onSeek: (time: number) => void
@@ -134,9 +131,6 @@ export function PlayerControls({
   downloadId = null,
   fullyDownloaded = true,
   onMenuOpenChange,
-  getThumbnail,
-  getCachedThumbnail,
-  prefetchThumbnail,
   onToggle,
   onSkip,
   onSeek,
@@ -193,9 +187,6 @@ export function PlayerControls({
         downloadId={downloadId}
         fullyDownloaded={fullyDownloaded}
         onSeek={onSeek}
-        getThumbnail={getThumbnail}
-        getCachedThumbnail={getCachedThumbnail}
-        prefetchThumbnail={prefetchThumbnail}
       />
 
       <div className="mt-2 flex items-center gap-1 sm:gap-2.5">
@@ -305,7 +296,7 @@ export function PlayerControls({
               {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
             </button>
             {menu === 'captions' && (
-              <div className="absolute bottom-12 right-0 max-h-[min(70vh,560px)] w-72 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-3 shadow-2xl">
+              <div className="absolute bottom-12 right-0 max-h-[min(70vh,560px)] w-72 overflow-y-auto rounded-[14px] border border-white/15 bg-black p-3 shadow-2xl">
                 <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
                   Subtitles
                 </p>
@@ -389,7 +380,7 @@ export function PlayerControls({
                   <AudioLines className="size-5" />
                 </button>
                 {menu === 'audio' && (
-                  <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-56 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
+                  <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-56 overflow-y-auto rounded-[14px] border border-white/15 bg-black p-2 shadow-2xl">
                     <p className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
                       <AudioLines className="size-3" />
                       Audio
@@ -405,7 +396,7 @@ export function PlayerControls({
                           }}
                           aria-label={`Audio track ${track.name}`}
                           className={cn(
-                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            'flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
                             audio.selected === track.id && 'text-[var(--accent)]',
                           )}
                         >
@@ -436,7 +427,7 @@ export function PlayerControls({
               <Gauge className="size-5" />
             </button>
             {menu === 'settings' && (
-              <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-64 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
+              <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-64 overflow-y-auto rounded-[14px] border border-white/15 bg-black p-2 shadow-2xl">
                 {audio?.qualities && audio.qualities.length > 1 && audio.selectQuality && (
                   <>
                     <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
@@ -451,7 +442,7 @@ export function PlayerControls({
                         }}
                         aria-label="Quality Auto"
                         className={cn(
-                          'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                          'flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
                           audio.selectedQuality == null && 'text-[var(--accent)]',
                         )}
                       >
@@ -473,7 +464,7 @@ export function PlayerControls({
                             }}
                             aria-label={`Quality ${level.label}`}
                             className={cn(
-                              'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                              'flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
                               audio.selectedQuality === level.id && 'text-[var(--accent)]',
                             )}
                           >
@@ -500,7 +491,7 @@ export function PlayerControls({
                           }}
                           aria-label={`Audio track ${track.name}`}
                           className={cn(
-                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            'flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
                             audio.selected === track.id && 'text-[var(--accent)]',
                           )}
                         >
@@ -533,7 +524,7 @@ export function PlayerControls({
                             type="button"
                             onClick={() => onSubtitleSize(value)}
                             className={cn(
-                              'rounded-[1px] px-1.5 py-0.5 text-[11px] uppercase hover:bg-white/10',
+                              'rounded-[8px] px-1.5 py-0.5 text-[11px] uppercase hover:bg-white/10',
                               subtitleSize === value
                                 ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                                 : 'text-white/55',
@@ -551,7 +542,7 @@ export function PlayerControls({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          className="rounded-[8px] px-1.5 py-0.5 text-xs hover:bg-white/10"
                           onClick={() => onSubtitleDelay(-0.1)}
                           aria-label="Subtitle delay -0.1 seconds"
                         >
@@ -559,7 +550,7 @@ export function PlayerControls({
                         </button>
                         <button
                           type="button"
-                          className="min-w-12 rounded-[1px] px-1 py-0.5 font-mono text-[11px] text-white/75 hover:bg-white/10"
+                          className="min-w-12 rounded-[8px] px-1 py-0.5 font-mono text-[11px] text-white/75 hover:bg-white/10"
                           onClick={onResetSubtitleDelay}
                           title="Reset subtitle delay"
                         >
@@ -568,7 +559,7 @@ export function PlayerControls({
                         </button>
                         <button
                           type="button"
-                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          className="rounded-[8px] px-1.5 py-0.5 text-xs hover:bg-white/10"
                           onClick={() => onSubtitleDelay(0.1)}
                           aria-label="Subtitle delay +0.1 seconds"
                         >
@@ -588,7 +579,7 @@ export function PlayerControls({
                             onClick={() => onSubtitleBackground(value)}
                             aria-pressed={subtitleBackground === value}
                             className={cn(
-                              'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                              'rounded-[8px] px-1.5 py-0.5 text-[10px] uppercase hover:bg-white/10',
                               subtitleBackground === value
                                 ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                                 : 'text-white/55',
@@ -608,7 +599,7 @@ export function PlayerControls({
                         onClick={onToggleSubtitleOutline}
                         aria-pressed={subtitleOutline}
                         className={cn(
-                          'rounded-[1px] px-2 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                          'rounded-[8px] px-2 py-0.5 text-[10px] uppercase hover:bg-white/10',
                           subtitleOutline
                             ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                             : 'text-white/55',
@@ -635,7 +626,7 @@ export function PlayerControls({
                             setMenu(null)
                           }}
                           aria-label={`Chapter ${chapter.title}`}
-                          className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10"
+                          className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs hover:bg-white/10"
                         >
                           <span className="w-10 shrink-0 font-mono text-[10px] text-white/40">
                             {formatTime(chapter.start)}
@@ -660,7 +651,7 @@ export function PlayerControls({
                         setMenu(null)
                       }}
                       className={cn(
-                        'rounded-[1px] px-2 py-1 text-xs hover:bg-white/10',
+                        'rounded-[8px] px-2 py-1 text-xs hover:bg-white/10',
                         Math.abs(currentSpeed - speed) < 0.01
                           ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                           : 'text-white/65',
@@ -688,7 +679,7 @@ export function PlayerControls({
                     type="button"
                     onClick={onToggleAutoFullscreen}
                     aria-pressed={autoFullscreen}
-                    className="flex w-full items-center justify-between gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
+                    className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
                   >
                     <span className="flex items-center gap-2">
                       <Maximize className="size-4" />
@@ -696,7 +687,7 @@ export function PlayerControls({
                     </span>
                     <span
                       className={cn(
-                        'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase',
+                        'rounded-[8px] px-1.5 py-0.5 text-[10px] uppercase',
                         autoFullscreen
                           ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                           : 'text-white/40',

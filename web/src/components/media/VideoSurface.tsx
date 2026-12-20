@@ -159,14 +159,14 @@ export function VideoSurface({
             <button
               type="button"
               onClick={retryPlayback}
-              className="rounded-[2px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
+              className="rounded-[10px] border border-white/20 bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
             >
               {errorCopy.retryLabel ?? 'Retry'}
             </button>
             <button
               type="button"
               onClick={copyHlsDetails}
-              className="rounded-[2px] border border-white/20 px-3 py-1 text-xs text-white/75 hover:bg-white/10 hover:text-white"
+              className="rounded-[10px] border border-white/20 px-3 py-1 text-xs text-white/75 hover:bg-white/10 hover:text-white"
             >
               {copiedDetails ? 'Copied' : 'Copy details'}
             </button>
