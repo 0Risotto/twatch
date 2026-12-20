@@ -611,7 +611,9 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
     let mut file_lookup: HashMap<String, Vec<(String, usize)>> = HashMap::new();
 
     // ── 1. Local ready library files ────────────────────────────────
+    let local_progress = state.gateway.local_progress();
     for entry in state.gateway.library() {
+        let local_point = local_progress.get(&entry.id);
         let parsed = parse_clean_label(&entry.name, entry.media.kind);
         let origin = state.gateway.catalog_origin_for_file(&entry.name);
         let directory = entry
@@ -709,8 +711,8 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
             history_url: None,
             watched: false,
             last_activity_ms: None,
-            history_progress: None,
-            duration: None,
+            history_progress: local_point.map(|point| point.fraction()),
+            duration: local_point.map(|point| point.duration),
         });
         file_lookup_add(&mut file_lookup, &base, &group_id, index);
     }

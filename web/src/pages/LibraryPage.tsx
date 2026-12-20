@@ -50,6 +50,27 @@ type LinkFilter = 'all' | 'linked' | 'unmatched'
 type SourceFilter = 'all' | 'local' | 'watching' | 'history' | 'watched'
 type LibrarySort = 'recent' | 'largest' | 'name'
 
+const LIBRARY_KIND_ORDER = ['movie', 'series', 'anime', 'book', 'music', 'game'] as const
+
+function libraryKindRowLabel(kind: string): string {
+  switch (kind) {
+    case 'movie':
+      return 'Movies'
+    case 'series':
+      return 'TV Shows'
+    case 'anime':
+      return 'Anime'
+    case 'book':
+      return 'Books'
+    case 'music':
+      return 'Music'
+    case 'game':
+      return 'Games'
+    default:
+      return kind ? groupKindLabel(kind) : 'Other'
+  }
+}
+
 function groupKindLabel(kind: string): string {
   switch (kind) {
     case 'movie':
@@ -203,23 +224,28 @@ function LibraryGroupCard({
   const progressFile = files.find(file => historyResumeFraction(file) != null)
   const historyOnly = files.length > 0 && files.every(file => file.source === 'history')
   const watched = group.watched || files.some(file => file.watched)
-  const progressValue = activeStream ? activeStream.progress : (progressFile?.historyProgress ?? 0)
+  const historyProgress = progressFile?.historyProgress ?? null
+  const progressValue = activeStream
+    ? activeStream.progress
+    : historyProgress != null && historyProgress > 0.005
+      ? historyProgress
+      : watched
+        ? 1
+        : 0
   const lastActivity = group.lastActivityMs ?? group.updatedMs ?? null
   const statusBadge = activeStream
     ? streamStatusLabel(activeStream.status, activeStream.progress)
-    : progressFile
-      ? `Resume ${Math.round((progressFile.historyProgress ?? 0) * 100)}%`
-      : watched
-        ? 'Watched'
-        : historyOnly || group.hasHistory
-          ? 'History'
-          : null
+    : progressValue > 0.005
+      ? `${Math.round(Math.min(1, progressValue) * 100)}%`
+      : historyOnly || group.hasHistory
+        ? 'History'
+        : null
   const statusTone = activeStream
     ? 'text-[var(--accent)]'
-    : progressFile
-      ? 'text-[var(--badge-stream)]'
-      : watched
-        ? 'text-[var(--success)]'
+    : progressValue >= 0.999
+      ? 'text-[var(--success)]'
+      : progressValue > 0.005
+        ? 'text-[var(--badge-stream)]'
         : 'text-[var(--muted)]'
 
   const openPrimary = () => {
@@ -252,11 +278,14 @@ function LibraryGroupCard({
         >
           <LibraryPoster group={group} files={files} />
         </button>
-        {progressValue > 0.005 && progressValue < 0.999 && (
+        {progressValue > 0.005 && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
             <div
-              className="h-full bg-[var(--accent)]"
-              style={{ width: `${Math.max(2, Math.round(progressValue * 100))}%` }}
+              className={cn(
+                'h-full',
+                progressValue >= 0.999 ? 'bg-[var(--success)]' : 'bg-[var(--accent)]',
+              )}
+              style={{ width: `${Math.max(2, Math.round(Math.min(1, progressValue) * 100))}%` }}
             />
           </div>
         )}
@@ -280,8 +309,7 @@ function LibraryGroupCard({
                 statusTone,
               )}
             >
-              {watched && statusBadge === 'Watched' ? <Check className="size-3" /> : null}
-              {!watched && statusBadge === 'History' ? <Clock3 className="size-3" /> : null}
+              {statusBadge === 'History' ? <Clock3 className="size-3" /> : null}
               {statusBadge}
             </span>
           ) : null}
@@ -380,6 +408,7 @@ export function LibraryPage() {
   const { track, deactivate } = usePlayback()
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
+  const [genreFilter, setGenreFilter] = useState('all')
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [linkFilter, setLinkFilter] = useState<LinkFilter>('all')
   const [sort, setSort] = useState<LibrarySort>('recent')
@@ -428,6 +457,14 @@ export function LibraryPage() {
   const groups = useMemo(() => library.data?.groups ?? [], [library.data])
   const filesForGroup = (group: LibraryGroupView) =>
     group.files.map(file => withLiveDownload(file, downloadsById))
+  const genres = useMemo(
+    () =>
+      [...new Set(groups.flatMap(group => group.genres))].sort((left, right) =>
+        left.localeCompare(right),
+      ),
+    [groups],
+  )
+  const activeGenre = genreFilter !== 'all' && genres.includes(genreFilter) ? genreFilter : 'all'
 
   const filteredGroups = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -435,6 +472,7 @@ export function LibraryPage() {
       const files = group.files.map(file => withLiveDownload(file, downloadsById))
       if (linkFilter === 'linked' && !group.linked) return false
       if (linkFilter === 'unmatched' && group.linked) return false
+      if (activeGenre !== 'all' && !group.genres.includes(activeGenre)) return false
       if (sourceFilter === 'local' && !files.some(file => file.source === 'local')) return false
       if (
         sourceFilter === 'watching' &&
@@ -467,7 +505,20 @@ export function LibraryPage() {
       }
       return left.title.localeCompare(right.title)
     })
-  }, [downloadsById, groups, linkFilter, query, sort, sourceFilter])
+  }, [activeGenre, downloadsById, groups, linkFilter, query, sort, sourceFilter])
+
+  const groupedRows = useMemo(() => {
+    const extraKinds = [...new Set(filteredGroups.map(group => group.kind))].filter(
+      kind => !(LIBRARY_KIND_ORDER as readonly string[]).includes(kind),
+    )
+    return [...LIBRARY_KIND_ORDER, ...extraKinds]
+      .map(kind => ({
+        kind,
+        label: libraryKindRowLabel(kind),
+        groups: filteredGroups.filter(group => group.kind === kind),
+      }))
+      .filter(row => row.groups.length > 0)
+  }, [filteredGroups])
 
   const filteredFiles = useMemo(
     () =>
@@ -859,7 +910,7 @@ export function LibraryPage() {
             { value: 'local', label: 'Local files' },
             { value: 'watching', label: 'Watching' },
             { value: 'history', label: 'History' },
-            { value: 'watched', label: 'Watched' },
+            { value: 'watched', label: 'Finished' },
           ]}
         />
         <ToolbarSelect
@@ -889,6 +940,40 @@ export function LibraryPage() {
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
         </Button>
+        {genres.length > 0 && (
+          <div className="flex w-full flex-wrap items-center gap-2 border-t border-[var(--border-soft)] pt-3">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
+              Genres
+            </span>
+            <button
+              type="button"
+              onClick={() => setGenreFilter('all')}
+              className={cn(
+                'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                activeGenre === 'all'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
+              )}
+            >
+              All genres
+            </button>
+            {genres.slice(0, 14).map(genre => (
+              <button
+                key={genre}
+                type="button"
+                onClick={() => setGenreFilter(genre)}
+                className={cn(
+                  'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                  activeGenre === genre
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
+                )}
+              >
+                {genre}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {selectMode && (
@@ -951,20 +1036,37 @@ export function LibraryPage() {
           />
         )}
 
-      {!library.isLoading && !library.isError && filteredGroups.length > 0 && (
-        <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
-          {filteredGroups.map(group => (
-            <LibraryGroupCard
-              key={group.id}
-              group={group}
-              files={filesForGroup(group)}
-              selectedIds={selectedIds}
-              selectMode={selectMode}
-              onToggleGroup={toggleGroupSelection}
-              onPrimary={primaryAction}
-              onDelete={entry => setDeleteTargets([entry])}
-              onOpenGroup={setOpenGroup}
-            />
+      {!library.isLoading && !library.isError && groupedRows.length > 0 && (
+        <div className="space-y-10">
+          {groupedRows.map(row => (
+            <section key={row.kind} aria-label={`${row.label} library row`}>
+              <div className="mb-3 flex items-baseline justify-between gap-4">
+                <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
+                  {row.label}
+                </h2>
+                <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--faint)]">
+                  {row.groups.length} {row.groups.length === 1 ? 'title' : 'titles'}
+                </span>
+              </div>
+              <div className="-mx-2 overflow-x-auto pb-2">
+                <div className="flex gap-4 px-2">
+                  {row.groups.map(group => (
+                    <div key={group.id} className="w-[184px] shrink-0">
+                      <LibraryGroupCard
+                        group={group}
+                        files={filesForGroup(group)}
+                        selectedIds={selectedIds}
+                        selectMode={selectMode}
+                        onToggleGroup={toggleGroupSelection}
+                        onPrimary={primaryAction}
+                        onDelete={entry => setDeleteTargets([entry])}
+                        onOpenGroup={setOpenGroup}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
           ))}
         </div>
       )}
@@ -1012,6 +1114,8 @@ export function LibraryPage() {
               const progress = historyResumeFraction(file)
               const streamProgress =
                 file.source === 'stream' && file.status !== 'ready' ? file.progress : null
+              const rowProgress =
+                streamProgress ?? progress ?? (file.watched || openGroup.watched ? 1 : null)
               return (
                 <div
                   key={file.id}
@@ -1031,22 +1135,15 @@ export function LibraryPage() {
                             {streamStatusLabel(file.status, file.progress)}
                           </Badge>
                         ) : null}
-                        {file.source === 'history' && file.watched ? (
-                          <Badge tone="success" className="shrink-0">
-                            Watched
+                        {rowProgress != null ? (
+                          <Badge
+                            tone={rowProgress >= 0.999 ? 'success' : 'stream'}
+                            className="shrink-0"
+                          >
+                            {Math.round(Math.min(1, rowProgress) * 100)}%
                           </Badge>
                         ) : null}
-                        {file.source === 'local' && file.watched ? (
-                          <Badge tone="success" className="shrink-0">
-                            Watched
-                          </Badge>
-                        ) : null}
-                        {progress != null ? (
-                          <Badge tone="stream" className="shrink-0">
-                            Resume {Math.round(progress * 100)}%
-                          </Badge>
-                        ) : null}
-                        {file.source === 'history' && !file.watched && progress == null ? (
+                        {file.source === 'history' && rowProgress == null ? (
                           <Badge tone="neutral" className="shrink-0">
                             History
                           </Badge>
@@ -1062,11 +1159,17 @@ export function LibraryPage() {
                               ? 'History entry'
                               : ''}
                       </p>
-                      {(streamProgress != null || (progress != null && file.duration)) && (
+                      {rowProgress != null && (
                         <div className="mt-2 flex max-w-sm items-center gap-2">
                           <ProgressBar
-                            progress={streamProgress ?? progress ?? 0}
-                            tone={streamProgress != null ? 'stream' : 'accent'}
+                            progress={rowProgress}
+                            tone={
+                              rowProgress >= 0.999
+                                ? 'success'
+                                : streamProgress != null
+                                  ? 'stream'
+                                  : 'accent'
+                            }
                             height={4}
                           />
                           {file.duration && progress != null ? (
