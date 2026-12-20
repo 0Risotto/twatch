@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import { api } from '@/lib/api'
+import { formatTime } from '@/lib/format'
 import { readPlaybackPreferences, writePlaybackPreferences } from '@/lib/playerPreferences'
+
+import { useAppStore } from '@/store/app'
 
 import type { PlaybackTrack } from './playbackTrack'
 import { trackPreferenceKey } from './playbackTrack'
@@ -126,6 +129,7 @@ export function useMediaPlayer(
     onSeek,
   } = options
   const offset = Number.isFinite(timeOffset) ? timeOffset : 0
+  const addToast = useAppStore(state => state.addToast)
   const [state, setState] = useState<MediaPlayerState>(initialState)
   const [diagnostics, setDiagnostics] = useState<PlaybackDiagnostics>(initialDiagnostics)
   const [clock] = useState(() => new PlayerClock())
@@ -405,6 +409,7 @@ export function useMediaPlayer(
         positionRef.current = resumePosition
         clock.setTime(resumePosition)
         setState(previous => updateIfChanged(previous, { resumed: true }))
+        addToast('info', `Resuming at ${formatTime(resumePosition)}`)
         onSeekRef.current(resumePosition)
         return
       }
@@ -416,6 +421,7 @@ export function useMediaPlayer(
         positionRef.current = resumePosition
         clock.setTime(resumePosition)
         setState(previous => updateIfChanged(previous, { resumed: true }))
+        addToast('info', `Resuming at ${formatTime(resumePosition)}`)
       } catch {
         // Metadata/seekable range may still be settling; retry on the next event.
       }
@@ -508,6 +514,7 @@ export function useMediaPlayer(
       media.removeEventListener('leavepictureinpicture', onLeavePip)
     }
   }, [
+    addToast,
     advertisedDuration,
     clock,
     isHlsSource,

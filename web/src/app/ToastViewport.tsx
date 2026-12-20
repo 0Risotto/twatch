@@ -99,7 +99,6 @@ export function ToastViewport() {
     <div
       aria-live="polite"
       aria-atomic="false"
-      data-toast-viewport
       className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2"
     >
       <AnimatePresence initial={false}>

@@ -4,7 +4,6 @@ import {
   AudioLines,
   Captions,
   CaptionsOff,
-  Check,
   Gauge,
   Maximize,
   Minimize,
@@ -19,7 +18,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import type { ButtonHTMLAttributes } from 'react'
 
 import { cn } from '@/lib/cn'
 import { formatPlaybackTimes, formatTime } from '@/lib/format'
@@ -80,31 +78,22 @@ interface PlayerControlsProps {
   onToggleSubtitleOutline: () => void
 }
 
-function iconButton(active = false, className?: string) {
+function iconButton(active = false) {
   return cn(
-    'grid size-9 shrink-0 place-items-center rounded-[10px] text-white/70 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)]',
-    'hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/70',
+    'grid size-9 place-items-center rounded-[10px] text-white/80 transition-colors',
+    'hover:bg-white/12 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60',
     'disabled:pointer-events-none disabled:opacity-30',
-    active && 'bg-white/12 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]',
-    className,
+    active && 'bg-white/15 text-white',
   )
 }
 
-function ghostIcon(className?: string) {
+/** Prev/next live directly on the video: no button surface at all. */
+function ghostIcon() {
   return cn(
-    'grid size-9 shrink-0 place-items-center rounded-[10px] text-white/65 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)]',
-    'hover:bg-white/8 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/70',
-    'disabled:pointer-events-none disabled:opacity-25',
-    className,
+    'grid size-9 place-items-center rounded-[10px] text-white/75 transition-[color,transform,opacity]',
+    'hover:bg-white/8 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50',
+    'disabled:pointer-events-none disabled:opacity-30',
   )
-}
-
-function ControlButton({
-  active = false,
-  className,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
-  return <button type="button" {...props} className={iconButton(active, className)} />
 }
 
 function PlayerClockReadout({ clock, duration }: { clock: PlayerClock; duration: number }) {
@@ -112,41 +101,12 @@ function PlayerClockReadout({ clock, duration }: { clock: PlayerClock; duration:
   const { elapsed, remaining } = formatPlaybackTimes(currentTime, duration)
   return (
     <span
-      className="ml-1 whitespace-nowrap font-mono text-[11px] tabular text-white/80 sm:ml-1.5 sm:text-xs"
+      className="ml-1 whitespace-nowrap font-mono text-xs tabular text-white/85 sm:text-[13px]"
       title={`${formatTime(duration)} total`}
     >
       {elapsed}
-      <span className="text-white/35"> / {remaining}</span>
+      <span className="text-white/45"> / {remaining}</span>
     </span>
-  )
-}
-
-function MenuCheck({ active }: { active: boolean }) {
-  return (
-    <span className="grid size-4 shrink-0 place-items-center">
-      {active && <Check className="player-menu-check size-3.5 text-[var(--accent)]" />}
-    </span>
-  )
-}
-
-function OptionPill({
-  active,
-  children,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active: boolean }) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className={cn(
-        'rounded-[7px] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.04em] transition-colors duration-150',
-        active
-          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-          : 'text-white/50 hover:bg-white/8 hover:text-white',
-      )}
-    >
-      {children}
-    </button>
   )
 }
 
@@ -207,229 +167,202 @@ export function PlayerControls({
     const onPointerDown = (event: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenu(null)
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      setMenu(null)
-    }
     window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown, true)
-    }
+    return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [menu])
 
   const selectedTrack = tracks.find(track => track.name === selectedSubtitle) ?? null
   const currentSpeed = state.rate
   const volumeIcon =
     state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
-  const volumeValue = state.muted ? 0 : state.volume
 
   return (
     <div
       data-player-controls
-      className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/78 via-black/28 to-transparent px-2.5 pb-3 pt-20 text-white sm:px-5 sm:pb-5 sm:pt-24"
+      className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-4 pt-20 text-white sm:px-6 sm:pb-5"
     >
-      <div className="player-surface player-dock-surface mx-auto w-full max-w-[1240px] rounded-[18px] px-2.5 pb-2.5 pt-3 sm:px-3.5 sm:pb-3">
-        <Seekbar
-          clock={clock}
-          duration={state.duration}
-          chapters={chapters}
-          downloadId={downloadId}
-          fullyDownloaded={fullyDownloaded}
-          onSeek={onSeek}
-          getThumbnail={getThumbnail}
-          getCachedThumbnail={getCachedThumbnail}
-          prefetchThumbnail={prefetchThumbnail}
-        />
+      <Seekbar
+        clock={clock}
+        duration={state.duration}
+        chapters={chapters}
+        downloadId={downloadId}
+        fullyDownloaded={fullyDownloaded}
+        onSeek={onSeek}
+        getThumbnail={getThumbnail}
+        getCachedThumbnail={getCachedThumbnail}
+        prefetchThumbnail={prefetchThumbnail}
+      />
 
-        <div className="mt-1.5 flex min-w-0 items-center gap-0.5 sm:mt-2 sm:gap-1.5">
+      <div className="mt-2 flex items-center gap-1.5 sm:gap-2.5">
+        <button
+          type="button"
+          className={ghostIcon()}
+          onClick={onToggle}
+          aria-label={state.paused ? 'Play' : 'Pause'}
+          title={state.paused ? 'Play (K)' : 'Pause (K)'}
+        >
+          {state.paused ? (
+            <Play className="ml-0.5 size-5 fill-current" />
+          ) : (
+            <Pause className="size-5 fill-current" />
+          )}
+        </button>
+        <button
+          type="button"
+          className={ghostIcon()}
+          onClick={onPrev}
+          disabled={!hasPrev}
+          aria-label="Previous file"
+          title="Previous file (B)"
+        >
+          <SkipBack className="size-5" />
+        </button>
+        <button
+          type="button"
+          className={ghostIcon()}
+          onClick={onNext}
+          disabled={!hasNext}
+          aria-label="Next file"
+          title="Next file (N)"
+        >
+          <SkipForward className="size-5" />
+        </button>
+
+        <div className="ml-1 flex items-center gap-1">
           <button
             type="button"
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[0_8px_24px_color-mix(in_srgb,var(--accent)_34%,transparent)] transition-[transform,filter] duration-150 hover:brightness-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:size-11"
-            onClick={onToggle}
-            aria-label={state.paused ? 'Play' : 'Pause'}
-            title={state.paused ? 'Play (K)' : 'Pause (K)'}
+            className={iconButton()}
+            onClick={onToggleMute}
+            aria-label={state.muted ? 'Unmute' : 'Mute'}
+            title="Mute (M)"
           >
-            {state.paused ? (
-              <Play className="ml-0.5 size-5 fill-current" />
-            ) : (
-              <Pause className="size-5 fill-current" />
-            )}
+            {(() => {
+              const Icon = volumeIcon
+              return <Icon className="size-5" />
+            })()}
           </button>
-          <button
-            type="button"
-            className={ghostIcon('hidden sm:grid')}
-            onClick={onPrev}
-            disabled={!hasPrev}
-            aria-label="Previous file"
-            title="Previous file (B)"
-          >
-            <SkipBack className="size-[19px]" />
-          </button>
-          <button
-            type="button"
-            className={ghostIcon('hidden sm:grid')}
-            onClick={onNext}
-            disabled={!hasNext}
-            aria-label="Next file"
-            title="Next file (N)"
-          >
-            <SkipForward className="size-[19px]" />
-          </button>
+          <RangeSlider
+            min={0}
+            max={1}
+            step={0.01}
+            value={state.muted ? 0 : state.volume}
+            onChange={onVolume}
+            ariaLabel="Volume"
+            className="hidden w-24 sm:block"
+          />
+        </div>
 
-          <span className="mx-0.5 hidden h-5 w-px bg-white/10 sm:block" aria-hidden="true" />
+        <PlayerClockReadout clock={clock} duration={state.duration} />
 
-          <div className="hidden items-center gap-0.5 sm:flex">
-            <ControlButton
-              onClick={onToggleMute}
-              aria-label={state.muted ? 'Unmute' : 'Mute'}
-              title="Mute (M)"
+        {bufferingVisible && (
+          <span className="ml-2 hidden items-center gap-1.5 text-[11px] text-white/60 sm:flex">
+            <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
+            buffering
+          </span>
+        )}
+
+        <div className="ml-auto flex items-center gap-1" ref={menuRef}>
+          <div className="relative">
+            <button
+              type="button"
+              className={iconButton(menu === 'captions' || selectedTrack !== null)}
+              onClick={() => setMenu(menu === 'captions' ? null : 'captions')}
+              aria-label="Subtitles"
+              title={tracks.length === 0 ? 'Subtitles' : 'Subtitles'}
             >
-              {(() => {
-                const Icon = volumeIcon
-                return <Icon className="size-[19px]" />
-              })()}
-            </ControlButton>
-            <RangeSlider
-              min={0}
-              max={1}
-              step={0.01}
-              value={volumeValue}
-              onChange={onVolume}
-              ariaLabel="Volume"
-              className="hidden w-20 lg:block"
-            />
+              {selectedTrack ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
+            </button>
+            {menu === 'captions' && (
+              <div className="absolute bottom-12 right-0 max-h-[min(70vh,560px)] w-72 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-3 shadow-2xl">
+                <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
+                  Subtitles
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectSubtitle(null)}
+                  className={cn(
+                    'flex w-full items-center rounded-[8px] px-3 py-2.5 text-left text-[13px] hover:bg-white/10',
+                    selectedSubtitle === null && 'text-[var(--accent)]',
+                  )}
+                >
+                  Off
+                </button>
+                <div className="max-h-56 overflow-y-auto">
+                  {tracks.map(track => (
+                    <button
+                      key={`${track.embedded ? 'embedded' : track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`}
+                      type="button"
+                      onClick={() => onSelectSubtitle(track.name)}
+                      className={cn(
+                        'flex w-full items-center rounded-[8px] px-3 py-2.5 text-left text-[13px] hover:bg-white/10',
+                        selectedSubtitle === track.name && 'text-[var(--accent)]',
+                      )}
+                    >
+                      {subtitleLabel(track)}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 border-t border-white/10 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => subtitleInputRef.current?.click()}
+                    className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2.5 text-left text-[13px] text-white/70 hover:bg-white/10 hover:text-white"
+                  >
+                    <Upload className="size-4" />
+                    Load subtitle file
+                  </button>
+                  {externalSubtitleName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveExternalSubtitle()
+                        onSelectSubtitle(null)
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2.5 text-left text-[13px] text-white/55 hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="size-3.5" />
+                      Remove {externalSubtitleName}
+                    </button>
+                  )}
+                  <input
+                    ref={subtitleInputRef}
+                    type="file"
+                    accept=".srt,.vtt,.ass,.ssa"
+                    className="hidden"
+                    onChange={event => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) onLoadExternalSubtitle(file)
+                    }}
+                  />
+                </div>
+                <p className="mt-2 border-t border-white/10 px-3 pb-1 pt-3 text-[11px] leading-relaxed text-white/40">
+                  Size and delay are in playback settings.
+                </p>
+              </div>
+            )}
           </div>
 
-          <PlayerClockReadout clock={clock} duration={state.duration} />
-
-          {bufferingVisible && (
-            <span className="ml-2 hidden items-center gap-1.5 rounded-full border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--warning)] md:inline-flex">
-              <span className="size-1.5 animate-pulse rounded-full bg-[var(--warning)]" />
-              Buffering
-            </span>
-          )}
-
-          <div
-            className="ml-auto flex shrink-0 items-center gap-0.5 rounded-[12px] border border-white/8 bg-black/15 p-0.5"
-            ref={menuRef}
-          >
-            <div className="relative">
-              <ControlButton
-                active={menu === 'captions' || selectedTrack !== null}
-                onClick={() => setMenu(menu === 'captions' ? null : 'captions')}
-                aria-label="Subtitles"
-                title={tracks.length === 0 ? 'Subtitles' : 'Subtitles'}
-              >
-                {selectedTrack ? (
-                  <Captions className="size-[19px]" />
-                ) : (
-                  <CaptionsOff className="size-[19px]" />
-                )}
-              </ControlButton>
-              {menu === 'captions' && (
-                <div className="player-popover absolute bottom-[calc(100%+62px)] right-0 w-[min(19rem,calc(100vw-1.5rem))] overflow-hidden rounded-[14px] text-white">
-                  <div className="flex items-center justify-between px-3 pb-1 pt-2.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/45">
-                      Subtitles
-                    </span>
-                    <span className="font-mono text-[10px] tabular text-white/35">
-                      {tracks.length}
-                    </span>
-                  </div>
-                  <div className="max-h-[min(48vh,340px)] overflow-y-auto p-1.5 pt-0.5">
-                    <button
-                      type="button"
-                      data-active={selectedSubtitle === null}
-                      onClick={() => onSelectSubtitle(null)}
-                      className="player-menu-row"
-                    >
-                      <MenuCheck active={selectedSubtitle === null} />
-                      <span className="min-w-0 flex-1 truncate">Off</span>
-                    </button>
-                    {tracks.map(track => (
-                      <button
-                        key={`${track.embedded ? 'embedded' : track.external ? 'external' : 'torrent'}:${track.index}:${track.name}`}
-                        type="button"
-                        data-active={selectedSubtitle === track.name}
-                        onClick={() => onSelectSubtitle(track.name)}
-                        className="player-menu-row"
-                      >
-                        <MenuCheck active={selectedSubtitle === track.name} />
-                        <span className="min-w-0 flex-1 truncate">{subtitleLabel(track)}</span>
-                        <span className="shrink-0 rounded-[5px] border border-white/8 bg-white/5 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-white/35">
-                          {track.external ? 'File' : track.embedded ? 'Embedded' : 'Sidecar'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="border-t border-white/8 p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => subtitleInputRef.current?.click()}
-                      className="player-menu-row"
-                    >
-                      <span className="grid size-4 place-items-center text-white/45">
-                        <Upload className="size-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">Load subtitle file</span>
-                    </button>
-                    {externalSubtitleName && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onRemoveExternalSubtitle()
-                          onSelectSubtitle(null)
-                        }}
-                        className="player-menu-row text-white/55"
-                      >
-                        <span className="grid size-4 place-items-center">
-                          <X className="size-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">
-                          Remove {externalSubtitleName}
-                        </span>
-                      </button>
-                    )}
-                    <input
-                      ref={subtitleInputRef}
-                      type="file"
-                      accept=".srt,.vtt,.ass,.ssa"
-                      className="hidden"
-                      onChange={event => {
-                        const file = event.target.files?.[0]
-                        event.target.value = ''
-                        if (file) onLoadExternalSubtitle(file)
-                      }}
-                    />
-                  </div>
-                  <p className="border-t border-white/8 px-3 pb-2.5 pt-2 text-[10px] leading-relaxed text-white/35">
-                    Size and delay are in playback settings.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {audio && audio.tracks.length > 1 && (
+          {audio && audio.tracks.length > 1 && (
+            <>
+              <span className="mx-1 h-5 w-px bg-white/15" aria-hidden="true" />
               <div className="relative">
-                <ControlButton
-                  active={menu === 'audio'}
+                <button
+                  type="button"
+                  className={iconButton(menu === 'audio')}
                   onClick={() => setMenu(menu === 'audio' ? null : 'audio')}
                   aria-label="Audio output"
                   title="Audio output"
                 >
-                  <AudioLines className="size-[19px]" />
-                </ControlButton>
+                  <AudioLines className="size-5" />
+                </button>
                 {menu === 'audio' && (
-                  <div className="player-popover absolute bottom-[calc(100%+62px)] right-0 w-[min(16rem,calc(100vw-1.5rem))] overflow-hidden rounded-[14px] text-white">
-                    <div className="player-popover-label flex items-center gap-1.5">
+                  <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-56 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
+                    <p className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
                       <AudioLines className="size-3" />
                       Audio
-                    </div>
-                    <div className="max-h-[min(48vh,320px)] overflow-y-auto p-1.5 pt-0.5">
+                    </p>
+                    <div className="max-h-48 overflow-y-auto">
                       {audio.tracks.map(track => (
                         <button
                           key={track.id}
@@ -439,13 +372,15 @@ export function PlayerControls({
                             setMenu(null)
                           }}
                           aria-label={`Audio track ${track.name}`}
-                          data-active={audio.selected === track.id}
-                          className="player-menu-row"
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            audio.selected === track.id && 'text-[var(--accent)]',
+                          )}
                         >
-                          <MenuCheck active={audio.selected === track.id} />
+                          <Volume2 className="size-3.5 shrink-0" />
                           <span className="min-w-0 flex-1 truncate">{track.name}</span>
                           {track.lang && (
-                            <span className="shrink-0 font-mono text-[9px] uppercase text-white/35">
+                            <span className="shrink-0 text-[9px] uppercase text-white/40">
                               {track.lang}
                             </span>
                           )}
@@ -455,284 +390,303 @@ export function PlayerControls({
                   </div>
                 )}
               </div>
-            )}
+            </>
+          )}
 
-            <div className="relative">
-              <ControlButton
-                active={menu === 'settings'}
-                onClick={() => setMenu(menu === 'settings' ? null : 'settings')}
-                aria-label="Playback settings"
-                title="Playback settings"
-              >
-                <Gauge className="size-[19px]" />
-              </ControlButton>
-              {menu === 'settings' && (
-                <div className="player-popover absolute bottom-[calc(100%+62px)] right-0 max-h-[min(72vh,600px)] w-[min(19.5rem,calc(100vw-1.5rem))] overflow-y-auto rounded-[14px] p-1.5 text-white">
-                  {audio?.qualities && audio.qualities.length > 1 && audio.selectQuality && (
-                    <>
-                      <div className="player-popover-label">Quality</div>
-                      <div className="pb-1">
+          <div className="relative">
+            <button
+              type="button"
+              className={iconButton(menu === 'settings')}
+              onClick={() => setMenu(menu === 'settings' ? null : 'settings')}
+              aria-label="Playback settings"
+              title="Playback settings"
+            >
+              <Gauge className="size-5" />
+            </button>
+            {menu === 'settings' && (
+              <div className="absolute bottom-11 right-0 max-h-[min(70vh,560px)] w-64 overflow-y-auto rounded-[10px] border border-white/15 bg-black p-2 shadow-2xl">
+                {audio?.qualities && audio.qualities.length > 1 && audio.selectQuality && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Quality
+                    </p>
+                    <div className="max-h-40 overflow-y-auto px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.selectQuality?.(null)
+                          setMenu(null)
+                        }}
+                        aria-label="Quality Auto"
+                        className={cn(
+                          'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                          audio.selectedQuality == null && 'text-[var(--accent)]',
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 truncate">Auto</span>
+                      </button>
+                      {[...audio.qualities]
+                        .sort(
+                          (left, right) =>
+                            (right.height ?? 0) - (left.height ?? 0) ||
+                            right.bitrate - left.bitrate,
+                        )
+                        .map(level => (
+                          <button
+                            key={level.id}
+                            type="button"
+                            onClick={() => {
+                              audio.selectQuality?.(level.id)
+                              setMenu(null)
+                            }}
+                            aria-label={`Quality ${level.label}`}
+                            className={cn(
+                              'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                              audio.selectedQuality === level.id && 'text-[var(--accent)]',
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate">{level.label}</span>
+                          </button>
+                        ))}
+                    </div>
+                    <div className="my-2 border-t border-white/10" />
+                  </>
+                )}
+                {audio && audio.tracks.length > 1 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Audio
+                    </p>
+                    <div className="max-h-36 overflow-y-auto px-1">
+                      {audio.tracks.map(track => (
                         <button
+                          key={track.id}
                           type="button"
                           onClick={() => {
-                            audio.selectQuality?.(null)
+                            audio.select(track.id)
                             setMenu(null)
                           }}
-                          aria-label="Quality Auto"
-                          data-active={audio.selectedQuality == null}
-                          className="player-menu-row"
+                          aria-label={`Audio track ${track.name}`}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10',
+                            audio.selected === track.id && 'text-[var(--accent)]',
+                          )}
                         >
-                          <MenuCheck active={audio.selectedQuality == null} />
-                          <span className="min-w-0 flex-1 truncate">Auto</span>
-                        </button>
-                        {[...audio.qualities]
-                          .sort(
-                            (left, right) =>
-                              (right.height ?? 0) - (left.height ?? 0) ||
-                              right.bitrate - left.bitrate,
-                          )
-                          .map(level => (
-                            <button
-                              key={level.id}
-                              type="button"
-                              onClick={() => {
-                                audio.selectQuality?.(level.id)
-                                setMenu(null)
-                              }}
-                              aria-label={`Quality ${level.label}`}
-                              data-active={audio.selectedQuality === level.id}
-                              className="player-menu-row"
-                            >
-                              <MenuCheck active={audio.selectedQuality === level.id} />
-                              <span className="min-w-0 flex-1 truncate">{level.label}</span>
-                            </button>
-                          ))}
-                      </div>
-                    </>
-                  )}
-                  {audio && audio.tracks.length > 1 && (
-                    <>
-                      <div className="my-1 border-t border-white/8" />
-                      <div className="player-popover-label">Audio</div>
-                      <div className="pb-1">
-                        {audio.tracks.map(track => (
-                          <button
-                            key={track.id}
-                            type="button"
-                            onClick={() => {
-                              audio.select(track.id)
-                              setMenu(null)
-                            }}
-                            aria-label={`Audio track ${track.name}`}
-                            data-active={audio.selected === track.id}
-                            className="player-menu-row"
-                          >
-                            <MenuCheck active={audio.selected === track.id} />
-                            <span className="min-w-0 flex-1 truncate">{track.name}</span>
-                            {track.lang && (
-                              <span className="shrink-0 font-mono text-[9px] uppercase text-white/35">
-                                {track.lang}
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                  {tracks.length > 0 && (
-                    <>
-                      <div className="my-1 border-t border-white/8" />
-                      <div className="player-popover-label">Subtitles</div>
-                      <div className="mx-1 mb-1 space-y-1.5 rounded-[10px] border border-white/8 bg-white/[0.025] p-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-[0.1em] text-white/40">
-                            Size
-                          </span>
-                          <div className="flex items-center gap-0.5 rounded-[7px] bg-black/20 p-0.5">
-                            {(['sm', 'md', 'lg'] as SubtitleSize[]).map(value => (
-                              <OptionPill
-                                key={value}
-                                active={subtitleSize === value}
-                                onClick={() => onSubtitleSize(value)}
-                              >
-                                {value === 'sm' ? 'S' : value === 'md' ? 'M' : 'L'}
-                              </OptionPill>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-[0.1em] text-white/40">
-                            Delay
-                          </span>
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              type="button"
-                              className="rounded-[6px] px-1.5 py-1 text-xs text-white/60 hover:bg-white/8 hover:text-white"
-                              onClick={() => onSubtitleDelay(-0.1)}
-                              aria-label="Subtitle delay -0.1 seconds"
-                            >
-                              −.1
-                            </button>
-                            <button
-                              type="button"
-                              className="min-w-12 rounded-[6px] px-1 py-1 font-mono text-[10px] tabular text-white/75 hover:bg-white/8"
-                              onClick={onResetSubtitleDelay}
-                              title="Reset subtitle delay"
-                            >
-                              {subtitleDelay > 0 ? '+' : ''}
-                              {subtitleDelay.toFixed(1)}s
-                            </button>
-                            <button
-                              type="button"
-                              className="rounded-[6px] px-1.5 py-1 text-xs text-white/60 hover:bg-white/8 hover:text-white"
-                              onClick={() => onSubtitleDelay(0.1)}
-                              aria-label="Subtitle delay +0.1 seconds"
-                            >
-                              +.1
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-[0.1em] text-white/40">
-                            Background
-                          </span>
-                          <div className="flex items-center gap-0.5 rounded-[7px] bg-black/20 p-0.5">
-                            {(['soft', 'solid', 'none'] as SubtitleBackground[]).map(value => (
-                              <OptionPill
-                                key={value}
-                                active={subtitleBackground === value}
-                                onClick={() => onSubtitleBackground(value)}
-                                aria-pressed={subtitleBackground === value}
-                              >
-                                {value === 'soft' ? 'Soft' : value === 'solid' ? 'Solid' : 'None'}
-                              </OptionPill>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-[0.1em] text-white/40">
-                            Outline
-                          </span>
-                          <div className="flex items-center gap-0.5 rounded-[7px] bg-black/20 p-0.5">
-                            {[true, false].map(value => (
-                              <OptionPill
-                                key={String(value)}
-                                active={subtitleOutline === value}
-                                onClick={() => {
-                                  if (subtitleOutline !== value) onToggleSubtitleOutline()
-                                }}
-                                aria-pressed={subtitleOutline === value}
-                              >
-                                {value ? 'On' : 'Off'}
-                              </OptionPill>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {chapters.length > 1 && (
-                    <>
-                      <div className="my-1 border-t border-white/8" />
-                      <div className="player-popover-label">Chapters</div>
-                      <div className="max-h-40 overflow-y-auto pb-1">
-                        {chapters.map((chapter, index) => (
-                          <button
-                            key={`${chapter.start}-${index}`}
-                            type="button"
-                            onClick={() => {
-                              onSeek(chapter.start)
-                              setMenu(null)
-                            }}
-                            aria-label={`Chapter ${chapter.title}`}
-                            className="player-menu-row"
-                          >
-                            <span className="w-10 shrink-0 font-mono text-[10px] tabular text-white/35">
-                              {formatTime(chapter.start)}
+                          <Volume2 className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{track.name}</span>
+                          {track.lang && (
+                            <span className="shrink-0 text-[9px] uppercase text-white/40">
+                              {track.lang}
                             </span>
-                            <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="my-2 border-t border-white/10" />
+                  </>
+                )}
+                {tracks.length > 0 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Subtitles
+                    </p>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-1">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Size
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {(['sm', 'md', 'lg'] as SubtitleSize[]).map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => onSubtitleSize(value)}
+                            className={cn(
+                              'rounded-[1px] px-1.5 py-0.5 text-[11px] uppercase hover:bg-white/10',
+                              subtitleSize === value
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'text-white/55',
+                            )}
+                          >
+                            {value === 'sm' ? 'S' : value === 'md' ? 'M' : 'L'}
                           </button>
                         ))}
                       </div>
-                    </>
-                  )}
-                  <div className="my-1 border-t border-white/8" />
-                  <div className="player-popover-label">Speed</div>
-                  <div className="grid grid-cols-3 gap-1 px-1 pb-1.5">
-                    {SPEEDS.map(speed => (
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Delay
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          onClick={() => onSubtitleDelay(-0.1)}
+                          aria-label="Subtitle delay -0.1 seconds"
+                        >
+                          −.1
+                        </button>
+                        <button
+                          type="button"
+                          className="min-w-12 rounded-[1px] px-1 py-0.5 font-mono text-[11px] text-white/75 hover:bg-white/10"
+                          onClick={onResetSubtitleDelay}
+                          title="Reset subtitle delay"
+                        >
+                          {subtitleDelay > 0 ? '+' : ''}
+                          {subtitleDelay.toFixed(1)}s
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-[1px] px-1.5 py-0.5 text-xs hover:bg-white/10"
+                          onClick={() => onSubtitleDelay(0.1)}
+                          aria-label="Subtitle delay +0.1 seconds"
+                        >
+                          +.1
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Background
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {(['soft', 'solid', 'none'] as SubtitleBackground[]).map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => onSubtitleBackground(value)}
+                            aria-pressed={subtitleBackground === value}
+                            className={cn(
+                              'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                              subtitleBackground === value
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'text-white/55',
+                            )}
+                          >
+                            {value === 'soft' ? 'Soft' : value === 'solid' ? 'Solid' : 'None'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-1 pb-2">
+                      <span className="text-[10px] uppercase tracking-[0.1em] text-white/45">
+                        Outline
+                      </span>
                       <button
-                        key={speed}
                         type="button"
-                        onClick={() => {
-                          onRate(speed)
-                          setMenu(null)
-                        }}
+                        onClick={onToggleSubtitleOutline}
+                        aria-pressed={subtitleOutline}
                         className={cn(
-                          'rounded-[8px] border px-2 py-1.5 text-xs font-medium tabular transition-colors duration-150',
-                          Math.abs(currentSpeed - speed) < 0.01
-                            ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-white'
-                            : 'border-white/8 text-white/55 hover:border-white/15 hover:bg-white/8 hover:text-white',
+                          'rounded-[1px] px-2 py-0.5 text-[10px] uppercase hover:bg-white/10',
+                          subtitleOutline
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                            : 'text-white/55',
                         )}
                       >
-                        {speed}×
+                        {subtitleOutline ? 'On' : 'Off'}
                       </button>
-                    ))}
-                  </div>
-                  <div className="my-1 border-t border-white/8" />
-                  <div className="pb-0.5">
-                    {allowPip && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onTogglePip()
-                          setMenu(null)
-                        }}
-                        className="player-menu-row"
-                      >
-                        <span className="grid size-4 place-items-center text-white/45">
-                          <PictureInPicture2 className="size-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">Picture in picture</span>
-                      </button>
-                    )}
+                    </div>
+                    <div className="my-1 border-t border-white/10" />
+                  </>
+                )}
+                {chapters.length > 1 && (
+                  <>
+                    <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                      Chapters
+                    </p>
+                    <div className="max-h-40 overflow-y-auto px-1">
+                      {chapters.map((chapter, index) => (
+                        <button
+                          key={`${chapter.start}-${index}`}
+                          type="button"
+                          onClick={() => {
+                            onSeek(chapter.start)
+                            setMenu(null)
+                          }}
+                          aria-label={`Chapter ${chapter.title}`}
+                          className="flex w-full items-center gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs hover:bg-white/10"
+                        >
+                          <span className="w-10 shrink-0 font-mono text-[10px] text-white/40">
+                            {formatTime(chapter.start)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="my-2 border-t border-white/10" />
+                  </>
+                )}
+                <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                  Speed
+                </p>
+                <div className="flex flex-wrap gap-1 px-1">
+                  {SPEEDS.map(speed => (
+                    <button
+                      key={speed}
+                      type="button"
+                      onClick={() => {
+                        onRate(speed)
+                        setMenu(null)
+                      }}
+                      className={cn(
+                        'rounded-[1px] px-2 py-1 text-xs hover:bg-white/10',
+                        Math.abs(currentSpeed - speed) < 0.01
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : 'text-white/65',
+                      )}
+                    >
+                      {speed}×
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 border-t border-white/10 pt-2">
+                  {allowPip && (
                     <button
                       type="button"
-                      onClick={onToggleAutoFullscreen}
-                      aria-pressed={autoFullscreen}
-                      className="player-menu-row"
+                      onClick={() => {
+                        onTogglePip()
+                        setMenu(null)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
                     >
-                      <span className="grid size-4 place-items-center text-white/45">
-                        <Maximize className="size-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">Auto fullscreen</span>
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em]',
-                          autoFullscreen
-                            ? 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--accent)]'
-                            : 'bg-white/6 text-white/35',
-                        )}
-                      >
-                        {autoFullscreen ? 'On' : 'Off'}
-                      </span>
+                      <PictureInPicture2 className="size-4" />
+                      Picture in picture
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onToggleAutoFullscreen}
+                    aria-pressed={autoFullscreen}
+                    className="flex w-full items-center justify-between gap-2 rounded-[1px] px-2 py-1.5 text-left text-xs text-white/80 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Maximize className="size-4" />
+                      Auto fullscreen
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-[1px] px-1.5 py-0.5 text-[10px] uppercase',
+                        autoFullscreen
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : 'text-white/40',
+                      )}
+                    >
+                      {autoFullscreen ? 'On' : 'Off'}
+                    </span>
+                  </button>
                 </div>
-              )}
-            </div>
-
-            <ControlButton
-              onClick={onToggleFullscreen}
-              aria-label={state.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              title="Fullscreen (F)"
-            >
-              {state.fullscreen ? (
-                <Minimize className="size-[19px]" />
-              ) : (
-                <Maximize className="size-[19px]" />
-              )}
-            </ControlButton>
+              </div>
+            )}
           </div>
+
+          <button
+            type="button"
+            className={iconButton()}
+            onClick={onToggleFullscreen}
+            aria-label={state.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            title="Fullscreen (F)"
+          >
+            {state.fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+          </button>
         </div>
       </div>
     </div>

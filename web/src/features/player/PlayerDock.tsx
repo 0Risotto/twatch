@@ -268,7 +268,7 @@ export function PlayerDock({
       className={
         mode === 'full'
           ? 'overflow-hidden bg-black'
-          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[16px] border border-white/12 bg-black shadow-[0_22px_64px_rgba(0,0,0,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
+          : 'aspect-video max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-white/15 bg-black shadow-[0_16px_60px_rgba(0,0,0,0.65)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
       }
       style={style}
       data-player-dock={mode}
@@ -318,14 +318,14 @@ export function PlayerDock({
       />
       {mode === 'mini' && (
         <div
-          className="absolute inset-x-0 top-0 z-30 flex h-7 cursor-grab touch-none items-start justify-center pt-2 active:cursor-grabbing"
+          className="absolute inset-x-0 top-0 z-30 flex h-6 cursor-grab touch-none items-start justify-center pt-1.5 active:cursor-grabbing"
           onPointerDown={startDrag}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           title="Drag mini player"
         >
-          <span className="h-1 w-9 rounded-full border border-white/10 bg-white/55 shadow-[0_2px_8px_rgba(0,0,0,0.55)]" />
+          <span className="h-1 w-10 rounded-[1px] bg-white/45 shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
         </div>
       )}
     </div>

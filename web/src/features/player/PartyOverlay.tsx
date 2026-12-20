@@ -154,7 +154,6 @@ function miniPlayerBox(): Box | null {
 
 function playerControlsBox(): Box | null {
   const element =
-    document.querySelector('.player-dock-surface') ??
     document.querySelector('.player-controls [data-player-controls]') ??
     document.querySelector('.player-controls')
   if (!element) return null
@@ -480,7 +479,6 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   const widget = (
     <div
       ref={widgetRef}
-      data-party-widget
       style={{ left: resolved.x, top: resolved.y }}
       onPointerEnter={() => {
         setIdle(false)
@@ -493,8 +491,9 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
       }}
       onBlurCapture={() => scheduleAutoCollapse()}
       className={cn(
-        'fixed z-40 flex flex-col items-end gap-2 text-[var(--fg)] transition-[opacity,transform] duration-200 ease-[var(--ease-out)]',
+        'fixed z-40 flex flex-col items-end gap-2 text-[var(--fg)]',
         room && idle && !expanded && 'opacity-55',
+        room && !pending && !expanded && 'transition-[opacity,transform] duration-300',
         room && pending && 'pointer-events-auto',
       )}
     >
