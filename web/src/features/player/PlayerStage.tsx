@@ -58,6 +58,19 @@ const PLAYER_SHORTCUTS: Array<[string, string]> = [
   ['?', 'Toggle this help'],
 ]
 
+function measureBufferAhead(media: HTMLMediaElement | null): number {
+  if (!media) return 0
+  let ahead = 0
+  for (let index = 0; index < media.buffered.length; index += 1) {
+    const start = media.buffered.start(index)
+    const end = media.buffered.end(index)
+    if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
+      ahead = Math.max(ahead, end - media.currentTime)
+    }
+  }
+  return ahead
+}
+
 function readDiagnosticsPreference(): boolean {
   try {
     if (new URLSearchParams(window.location.search).get('diagnostics') === '1') return true
@@ -193,13 +206,14 @@ function DiagnosticsOverlay({
   player,
   mediaRef,
   track,
+  bufferAhead,
 }: {
   player: Player
   mediaRef: RefObject<HTMLMediaElement | null>
   track: PlaybackTrack
+  bufferAhead: number
 }) {
   const [droppedFrames, setDroppedFrames] = useState(0)
-  const [bufferAhead, setBufferAhead] = useState(0)
   const liveDownload = useAppStore(state =>
     track.download ? (state.downloads.find(item => item.id === track.download?.id) ?? null) : null,
   )
@@ -213,17 +227,6 @@ function DiagnosticsOverlay({
         | null
       const quality = media?.getVideoPlaybackQuality?.()
       setDroppedFrames(quality?.droppedVideoFrames ?? media?.webkitDroppedFrameCount ?? 0)
-      let ahead = 0
-      if (media) {
-        for (let index = 0; index < media.buffered.length; index += 1) {
-          const start = media.buffered.start(index)
-          const end = media.buffered.end(index)
-          if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
-            ahead = Math.max(ahead, end - media.currentTime)
-          }
-        }
-      }
-      setBufferAhead(ahead)
     }
     read()
     const timer = window.setInterval(read, 500)
@@ -350,6 +353,7 @@ export function PlayerStage({
   const [dragOver, setDragOver] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
+  const [bufferAhead, setBufferAhead] = useState(0)
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
@@ -415,6 +419,13 @@ export function PlayerStage({
     streamUrlRef.current = streamUrl
     setAudioController(null)
   }, [streamUrl])
+
+  useEffect(() => {
+    const read = () => setBufferAhead(measureBufferAhead(mediaRef.current))
+    read()
+    const timer = window.setInterval(read, 500)
+    return () => window.clearInterval(timer)
+  }, [mediaRef, streamUrl])
 
   useEffect(() => {
     if (!nextThumbnail) return
@@ -518,7 +529,14 @@ export function PlayerStage({
     }
     check(player.clock.getSnapshot().currentTime)
     return player.clock.subscribe(() => check(player.clock.getSnapshot().currentTime))
-  }, [nextQueueFile, player.clock, player.state.duration, track.download?.url, track.key, track.source])
+  }, [
+    nextQueueFile,
+    player.clock,
+    player.state.duration,
+    track.download?.url,
+    track.key,
+    track.source,
+  ])
 
   const errorDetails = useMemo(
     () =>
@@ -831,6 +849,32 @@ export function PlayerStage({
         </a>
       )}
 
+      {!compact &&
+        streamUrl &&
+        !state.error &&
+        kind !== 'image' &&
+        (showOverlay || (bufferAhead > 0 && bufferAhead < 5)) && (
+          <div
+            role="status"
+            aria-label="Buffer health"
+            title="Playback buffer ahead"
+            className={cn(
+              'pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border px-2.5 py-1 font-mono text-[10px] shadow-lg backdrop-blur sm:right-7',
+              bufferAhead < 5
+                ? 'border-[var(--warning)]/40 bg-black/70 text-[var(--warning)]'
+                : 'border-white/15 bg-black/55 text-white/75',
+            )}
+          >
+            <span
+              className={cn(
+                'size-1.5 rounded-full',
+                bufferAhead < 5 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]',
+              )}
+            />
+            <span>{bufferAhead < 1 ? 'Buffering…' : `${Math.round(bufferAhead)}s buffered`}</span>
+          </div>
+        )}
+
       {state.waiting && !state.error && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
@@ -907,7 +951,12 @@ export function PlayerStage({
       <PluginOverlay compact={compact} />
 
       {!compact && diagnosticsOpen && (
-        <DiagnosticsOverlay player={player} mediaRef={mediaRef} track={track} />
+        <DiagnosticsOverlay
+          player={player}
+          mediaRef={mediaRef}
+          track={track}
+          bufferAhead={bufferAhead}
+        />
       )}
 
       {!compact && resumedNotice && (

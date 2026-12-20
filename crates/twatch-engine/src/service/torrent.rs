@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 use twatch_core::domain::torrent::TorrentId;
 use twatch_core::domain::torrent::ports::{StreamPort, TorrentPort};
 use twatch_core::domain::torrent::{TorrentInfo, TorrentStats};
@@ -351,6 +352,12 @@ impl TorrentEngineImpl {
         let mut opts = AddTorrentOptions {
             overwrite: true,
             only_files: Some(file_indices),
+            force_tracker_interval: Some(Duration::from_secs(30)),
+            peer_opts: Some(librqbit::PeerConnectionOptions {
+                connect_timeout: Some(Duration::from_secs(6)),
+                read_write_timeout: Some(Duration::from_secs(15)),
+                keep_alive_interval: Some(Duration::from_secs(25)),
+            }),
             ..Default::default()
         };
 

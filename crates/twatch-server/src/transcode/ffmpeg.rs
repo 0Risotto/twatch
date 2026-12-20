@@ -104,6 +104,10 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
         command.args([
             "-v",
             "error",
+            "-probesize",
+            "4194304",
+            "-analyzeduration",
+            "3000000",
             "-show_entries",
             "stream=codec_type,codec_name:stream_tags=language,title:stream_disposition=default,attached_pic:format=duration:chapter=start_time,end_time:chapter_tags=title",
             "-of",

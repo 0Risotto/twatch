@@ -59,6 +59,139 @@ pub struct MediaProbeInfo {
     pub chapters: Vec<ChapterInfo>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HardwareEncoder {
+    Nvenc,
+    Qsv,
+    Vaapi(PathBuf),
+    VideoToolbox,
+}
+
+impl HardwareEncoder {
+    fn input_args(&self) -> Vec<String> {
+        match self {
+            Self::Vaapi(device) => vec!["-vaapi_device".into(), device.display().to_string()],
+            _ => Vec::new(),
+        }
+    }
+
+    fn video_args(&self) -> Vec<String> {
+        match self {
+            Self::Nvenc => vec![
+                "-c:v".into(),
+                "h264_nvenc".into(),
+                "-preset".into(),
+                "p1".into(),
+                "-rc".into(),
+                "vbr".into(),
+                "-cq".into(),
+                "23".into(),
+                "-b:v".into(),
+                "0".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            Self::Qsv => vec![
+                "-c:v".into(),
+                "h264_qsv".into(),
+                "-preset".into(),
+                "veryfast".into(),
+                "-global_quality".into(),
+                "23".into(),
+                "-pix_fmt".into(),
+                "nv12".into(),
+            ],
+            Self::Vaapi(_) => vec![
+                "-vf".into(),
+                "format=nv12,hwupload".into(),
+                "-c:v".into(),
+                "h264_vaapi".into(),
+                "-qp".into(),
+                "23".into(),
+            ],
+            Self::VideoToolbox => vec![
+                "-c:v".into(),
+                "h264_videotoolbox".into(),
+                "-b:v".into(),
+                "6M".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+        }
+    }
+
+    async fn works(&self) -> bool {
+        let mut command = Command::new("ffmpeg");
+        command.kill_on_drop(true);
+        command.args(["-hide_banner", "-loglevel", "error"]);
+        for arg in self.input_args() {
+            command.arg(arg);
+        }
+        command.args(["-f", "lavfi", "-i", "color=c=black:s=256x256:r=10:d=0.2", "-frames:v", "2"]);
+        for arg in self.video_args() {
+            command.arg(arg);
+        }
+        command.args(["-f", "null", "-"]);
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+        matches!(
+            tokio::time::timeout(Duration::from_secs(5), command.status()).await,
+            Ok(Ok(status)) if status.success()
+        )
+    }
+}
+
+fn first_vaapi_device() -> Option<PathBuf> {
+    let entries = std::fs::read_dir("/dev/dri").ok()?;
+    let mut devices: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("renderD"))
+        })
+        .collect();
+    devices.sort();
+    devices.into_iter().next()
+}
+
+fn hardware_encoder_candidates() -> Vec<HardwareEncoder> {
+    let requested =
+        std::env::var("TWATCH_VIDEO_ENCODER").ok().map(|value| value.to_ascii_lowercase());
+    match requested.as_deref() {
+        Some("libx264" | "software" | "off") => return Vec::new(),
+        Some("nvenc" | "h264_nvenc") => return vec![HardwareEncoder::Nvenc],
+        Some("qsv" | "h264_qsv") => return vec![HardwareEncoder::Qsv],
+        Some("vaapi" | "h264_vaapi") => {
+            return first_vaapi_device().map(HardwareEncoder::Vaapi).into_iter().collect();
+        }
+        Some("videotoolbox" | "h264_videotoolbox") => return vec![HardwareEncoder::VideoToolbox],
+        _ => {}
+    }
+    let mut candidates = Vec::new();
+    #[cfg(target_os = "macos")]
+    candidates.push(HardwareEncoder::VideoToolbox);
+    candidates.push(HardwareEncoder::Nvenc);
+    candidates.push(HardwareEncoder::Qsv);
+    if let Some(device) = first_vaapi_device() {
+        candidates.push(HardwareEncoder::Vaapi(device));
+    }
+    candidates
+}
+
+async fn detect_hardware_encoder() -> Option<HardwareEncoder> {
+    for candidate in hardware_encoder_candidates() {
+        if candidate.works().await {
+            tracing::info!(
+                encoder = ?candidate,
+                "Using hardware H.264 encoder for transcodes"
+            );
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 struct CachedProbe {
     probe: ffmpeg::MediaProbe,
     cached_at: Instant,
@@ -98,6 +231,7 @@ pub struct TranscodeService {
     probes: Mutex<HashMap<String, CachedProbe>>,
     key_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     download_keys: Mutex<HashMap<u64, String>>,
+    hardware_encoder: Mutex<Option<Option<HardwareEncoder>>>,
 }
 
 impl TranscodeService {
@@ -112,6 +246,7 @@ impl TranscodeService {
             probes: Mutex::new(HashMap::new()),
             key_locks: Mutex::new(HashMap::new()),
             download_keys: Mutex::new(HashMap::new()),
+            hardware_encoder: Mutex::new(None),
         }
     }
 
@@ -127,6 +262,16 @@ impl TranscodeService {
 
     pub async fn forget_download_key(&self, id: u64) {
         self.download_keys.lock().await.remove(&id);
+    }
+
+    async fn hardware_encoder(&self) -> Option<HardwareEncoder> {
+        let mut slot = self.hardware_encoder.lock().await;
+        if let Some(cached) = slot.as_ref() {
+            return cached.clone();
+        }
+        let detected = detect_hardware_encoder().await;
+        *slot = Some(detected.clone());
+        detected
     }
 
     async fn key_lock(&self, key: &str) -> Arc<Mutex<()>> {
@@ -283,9 +428,20 @@ impl TranscodeService {
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
+        let hardware = if audio_only || probe.video_codec.as_deref() == Some("h264") {
+            None
+        } else {
+            self.hardware_encoder().await
+        };
         let mut command = Command::new("ffmpeg");
         command.kill_on_drop(true);
         command.arg("-hide_banner").arg("-loglevel").arg("warning").arg("-y");
+        if let Some(encoder) = &hardware {
+            command.args(encoder.input_args());
+        }
+        // Avoid spending several seconds probing deep into the stream before
+        // the first segment can be produced.
+        command.args(["-analyzeduration", "2000000", "-probesize", "2000000"]);
         if let Some(header) = &auth_header {
             command.args(["-headers", header]);
         }
@@ -306,12 +462,17 @@ impl TranscodeService {
             command.args(["-vn"]);
         } else if probe.video_codec.as_deref() == Some("h264") {
             command.args(["-c:v", "copy"]);
+        } else if let Some(encoder) = &hardware {
+            command.args(encoder.video_args());
+            command.args(["-force_key_frames", "expr:gte(t,n_forced*2)"]);
         } else {
             command.args([
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                "superfast",
+                "-tune",
+                "zerolatency",
                 "-crf",
                 "22",
                 "-pix_fmt",
@@ -339,6 +500,8 @@ impl TranscodeService {
                     "hls",
                     "-hls_time",
                     "2",
+                    "-hls_init_time",
+                    "1",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",
@@ -358,6 +521,8 @@ impl TranscodeService {
                     "hls",
                     "-hls_time",
                     "2",
+                    "-hls_init_time",
+                    "1",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",
