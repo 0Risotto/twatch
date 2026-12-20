@@ -110,7 +110,7 @@ function renderPage(initialEntry = '/?q=demo') {
           <Route path="/" element={<HomePage />} />
           <Route path="/book" element={<div>Book route</div>} />
           <Route path="/player" element={<div>Player route</div>} />
-          <Route path="/library" element={<div>Library route</div>} />
+          <Route path="/downloads" element={<div>Downloads route</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -369,7 +369,7 @@ describe('HomePage', () => {
         episodeId: null,
       }),
     )
-    expect(await screen.findByText('Library route')).toBeInTheDocument()
+    expect(await screen.findByText('Downloads route')).toBeInTheDocument()
   })
 
   it('shows visual episodes and requests releases for the selected episode', async () => {

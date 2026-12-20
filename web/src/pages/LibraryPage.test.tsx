@@ -15,7 +15,7 @@ import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
 import { LibraryPage } from './LibraryPage'
 
-import { mediaForFiles, withMedia } from '@/test/fixtures'
+import { mediaForFiles } from '@/test/fixtures'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -25,9 +25,6 @@ vi.mock('@/lib/api', () => ({
     deleteLibraryFile: vi.fn(),
     deleteLibraryFiles: vi.fn(),
     refreshLibraryThumbnails: vi.fn(),
-    pauseDownload: vi.fn(),
-    resumeDownload: vi.fn(),
-    removeDownload: vi.fn(),
   },
 }))
 
@@ -354,48 +351,5 @@ describe('LibraryPage', () => {
     await screen.findByRole('heading', { name: 'Movie' })
     fireEvent.click(screen.getByRole('button', { name: /Refresh thumbnails/i }))
     await waitFor(() => expect(api.refreshLibraryThumbnails).toHaveBeenCalled())
-  })
-
-  it('shows active transfers with pause and removal controls', async () => {
-    vi.mocked(api.libraryGroups).mockResolvedValue(responseFor([{ entry: entries[0] }]))
-    vi.mocked(api.pauseDownload).mockResolvedValue({ ok: true })
-    vi.mocked(api.removeDownload).mockResolvedValue({ ok: true })
-    useAppStore.setState({
-      downloads: [
-        withMedia({
-          id: 9,
-          torrentId: 7,
-          torrentName: 'Transfer Torrent',
-          label: 'Transfer.mp4',
-          fileNames: ['Transfer.mp4'],
-          url: 'magnet:?xt=urn:btih:0000000000000000000000000000000000000009',
-          progress: 0.4,
-          speed: 1024,
-          uploadSpeed: 0,
-          peers: 2,
-          totalSize: 1000,
-          downloaded: 400,
-          etaSeconds: 60,
-          isStreaming: false,
-          state: 'downloading',
-          streamPath: null,
-          subtitles: [],
-          error: null,
-          fileIndex: 0,
-          queue: [],
-          resumePosition: null,
-        }),
-      ],
-    })
-    renderPage()
-
-    expect(await screen.findByRole('heading', { name: 'Active transfers' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
-    await waitFor(() => expect(api.pauseDownload).toHaveBeenCalledWith(9))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Transfer.mp4 from transfers' }))
-    expect(await screen.findByRole('heading', { name: 'Remove transfer?' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Keep files' }))
-    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(9, undefined))
   })
 })
