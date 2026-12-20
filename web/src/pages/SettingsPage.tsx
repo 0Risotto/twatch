@@ -764,7 +764,7 @@ export function SettingsPage() {
       )}
 
       {activeTab === 'system' && (
-        <div className="space-y-8">
+        <div className="grid items-start gap-8 lg:grid-cols-2 lg:gap-6">
           <div className="space-y-3">
             <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Local
@@ -782,16 +782,19 @@ export function SettingsPage() {
                     <dt className="text-[var(--muted)]">Version</dt>
                     <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
                   </div>
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <dt className="text-[var(--muted)]">Download dir</dt>
-                    <dd className="break-all font-mono text-[var(--fg)]">
+                    <dd
+                      className="truncate font-mono text-[11px] text-[var(--fg)]"
+                      title={config?.downloadDir ?? undefined}
+                    >
                       {config?.downloadDir ?? '—'}
                     </dd>
                   </div>
                 </dl>
               </SettingsSection>
               <SettingsSection icon={<Database className="size-4" />} title="Local data">
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-2 sm:grid-cols-2">
                   {[
                     {
                       label: 'Downloads',
@@ -819,11 +822,14 @@ export function SettingsPage() {
                   ].map(item => (
                     <div
                       key={item.target}
-                      className="flex h-full items-center justify-between gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2"
+                      className="flex h-full min-h-[58px] items-center justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-2"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-[var(--fg)]">{item.label}</p>
-                        <p className="mt-0.5 break-all font-mono text-[10px] text-[var(--muted)]">
+                        <p
+                          className="mt-0.5 truncate font-mono text-[10px] text-[var(--muted)]"
+                          title={item.path ?? undefined}
+                        >
                           {item.path ?? '—'}
                         </p>
                       </div>
