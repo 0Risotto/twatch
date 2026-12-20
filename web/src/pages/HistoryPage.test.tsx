@@ -184,8 +184,7 @@ describe('HistoryPage', () => {
   it('removes a single entry and clears all history', async () => {
     renderPage()
     await screen.findByText('Show Torrent')
-    fireEvent.click(screen.getAllByRole('button', { name: 'More history actions' })[0])
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete history entry' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete history entry' })[0])
     expect(await screen.findByRole('heading', { name: 'Remove from history?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry' }))
     await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledTimes(1))
@@ -208,8 +207,7 @@ describe('HistoryPage', () => {
     await screen.findByText('Show Torrent')
     expect(screen.getByText(/In progress · 50%/)).toBeInTheDocument()
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'More history actions' })[0])
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Reset progress' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset progress' })[0])
     await waitFor(() =>
       expect(api.resetProgress).toHaveBeenCalledWith({
         source: 'history',
@@ -222,16 +220,13 @@ describe('HistoryPage', () => {
       .getAllByRole('article')
       .find(article => article.textContent?.includes('Saved Movie'))
     expect(markSaved).toBeTruthy()
-    fireEvent.click(within(markSaved!).getByRole('button', { name: 'More history actions' }))
-    fireEvent.click(within(markSaved!).getByRole('menuitem', { name: 'Mark watched' }))
+    fireEvent.click(within(markSaved!).getByRole('button', { name: 'Mark watched' }))
     await waitFor(() => expect(api.setHistoryWatched).toHaveBeenCalledWith(entries[1].url, true))
     await waitFor(() =>
       expect(
-        within(markSaved!).getByRole('button', { name: 'More history actions' }),
+        within(markSaved!).getByRole('button', { name: 'Mark unwatched' }),
       ).toBeInTheDocument(),
     )
-    fireEvent.click(within(markSaved!).getByRole('button', { name: 'More history actions' }))
-    expect(within(markSaved!).getByRole('menuitem', { name: 'Mark unwatched' })).toBeInTheDocument()
   })
 
   it('resumes the latest in-progress file', async () => {
