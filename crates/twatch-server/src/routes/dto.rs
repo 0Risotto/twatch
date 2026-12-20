@@ -81,6 +81,15 @@ pub struct ConfigPatch {
     pub theme: Option<String>,
     pub seed_after_completion: Option<bool>,
     pub upload_limit_kib: Option<u64>,
+    pub stream_buffer_mib: Option<u64>,
+    pub seed_ratio_limit: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveDownloadQuery {
+    #[serde(default)]
+    pub delete_files: bool,
 }
 
 #[derive(Debug, Deserialize)]

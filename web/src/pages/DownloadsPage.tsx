@@ -31,6 +31,7 @@ import { useAppStore } from '@/store/app'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Modal } from '@/components/ui/Modal'
 import { ProgressBar } from '@/components/ui/Progress'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
@@ -91,14 +92,18 @@ function DownloadCard({
   selectMode,
   selected,
   onToggleSelect,
+  onRequestRemove,
 }: {
   download: DownloadSnapshot
   selectMode: boolean
   selected: boolean
   onToggleSelect: () => void
+  onRequestRemove: () => void
 }) {
   const addToast = useAppStore(state => state.addToast)
-  const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
+  const seedAfterCompletion = useAppStore(state => state.config?.seedAfterCompletion ?? true)
+  const showUploadMetrics =
+    seedAfterCompletion || download.seeding || download.uploadSpeed > 0 || download.uploaded > 0
   const navigate = useNavigate()
   const [busy, setBusy] = useState<string | null>(null)
   const kind = fileKind(download.fileNames[0] ?? download.label)
@@ -127,13 +132,6 @@ function DownloadCard({
         ? api.resumeDownload(download.id)
         : api.pauseDownload(download.id),
     )
-
-  const remove = () =>
-    void call('remove', async () => {
-      await api.removeDownload(download.id)
-      removeDownload(download.id)
-      addToast('success', 'Removed from activity — files remain on disk')
-    })
 
   const openLibrary = () =>
     void call('library', async () => {
@@ -243,19 +241,26 @@ function DownloadCard({
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--border-soft)] pt-4 sm:grid-cols-4">
+          <div
+            className={cn(
+              'mt-4 grid grid-cols-2 gap-4 border-t border-[var(--border-soft)] pt-4',
+              showUploadMetrics ? 'sm:grid-cols-4' : 'sm:grid-cols-3',
+            )}
+          >
             <Metric
               label="Speed"
               value={formatSpeed(download.speed)}
               detail={pluralize(download.peers, 'peer')}
               valueClassName={download.speed > 0 ? 'text-[var(--success)]' : undefined}
             />
-            <Metric
-              label="Upload"
-              value={formatSpeed(download.uploadSpeed)}
-              detail={`ratio ${download.ratio.toFixed(2)} · ${formatBytes(download.uploaded)} up`}
-              valueClassName={download.uploadSpeed > 0 ? 'text-[var(--accent)]' : undefined}
-            />
+            {showUploadMetrics && (
+              <Metric
+                label="Upload"
+                value={formatSpeed(download.uploadSpeed)}
+                detail={`ratio ${download.ratio.toFixed(2)} · ${formatBytes(download.uploaded)} up`}
+                valueClassName={download.uploadSpeed > 0 ? 'text-[var(--accent)]' : undefined}
+              />
+            )}
             <Metric label="ETA" value={eta} />
             <Metric
               label="Size"
@@ -339,7 +344,12 @@ function DownloadCard({
             {download.seeding ? 'Stop seeding' : 'Seed'}
           </Button>
         )}
-        <IconButton label="Remove from activity" size="sm" onClick={remove} className="ml-auto">
+        <IconButton
+          label="Remove from activity"
+          size="sm"
+          onClick={onRequestRemove}
+          className="ml-auto"
+        >
           <Trash2 className="size-3.5" />
         </IconButton>
       </div>
@@ -351,6 +361,7 @@ type SortMode = 'default' | 'largest' | 'fastest' | 'name'
 
 export function DownloadsPage() {
   const downloads = useAppStore(state => state.downloads)
+  const seedAfterCompletion = useAppStore(state => state.config?.seedAfterCompletion ?? true)
   const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const addToast = useAppStore(state => state.addToast)
   const [tab, setTab] = useState<Tab>('active')
@@ -359,6 +370,8 @@ export function DownloadsPage() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [removeTarget, setRemoveTarget] = useState<DownloadSnapshot | null>(null)
+  const [removeBusy, setRemoveBusy] = useState(false)
 
   const active = useMemo(
     () =>
@@ -415,6 +428,42 @@ export function DownloadsPage() {
       return left.label.localeCompare(right.label)
     })
   }, [query, sort, tabItems])
+  const grouped = useMemo(() => {
+    const groups: Array<{ key: string; items: DownloadSnapshot[] }> = []
+    const byKey = new Map<string, (typeof groups)[number]>()
+    for (const item of visible) {
+      const key = item.url || item.torrentName
+      let group = byKey.get(key)
+      if (!group) {
+        group = { key, items: [] }
+        byKey.set(key, group)
+        groups.push(group)
+      }
+      group.items.push(item)
+    }
+    return groups
+  }, [visible])
+
+  const confirmRemove = async (deleteFiles: boolean) => {
+    if (!removeTarget || removeBusy) return
+    const target = removeTarget
+    setRemoveBusy(true)
+    try {
+      await api.removeDownload(target.id, deleteFiles ? { deleteFiles: true } : undefined)
+      removeDownload(target.id)
+      setRemoveTarget(null)
+      addToast(
+        'success',
+        deleteFiles
+          ? 'Removed download and deleted its files'
+          : 'Removed from activity — files remain on disk',
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not remove download')
+    } finally {
+      setRemoveBusy(false)
+    }
+  }
 
   const toggleSelectMode = () => {
     setSelectMode(current => {
@@ -518,7 +567,7 @@ export function DownloadsPage() {
             {formatSpeed(totalSpeed)}
           </p>
           <p className="mt-1 font-mono text-[11px] tabular text-[var(--muted)]">
-            ↑ {formatSpeed(totalUpload)}
+            {seedAfterCompletion ? `↑ ${formatSpeed(totalUpload)}` : 'Uploads disabled'}
           </p>
         </div>
         <div className="panel px-5 py-4">
@@ -690,17 +739,84 @@ export function DownloadsPage() {
         )
       ) : (
         <m.div layout className={cn('grid gap-4', tab === 'active' && 'xl:grid-cols-2')}>
-          {visible.map(download => (
-            <DownloadCard
-              key={download.id}
-              download={download}
-              selectMode={selectMode}
-              selected={selectedIds.has(download.id)}
-              onToggleSelect={() => toggleSelected(download.id)}
-            />
-          ))}
+          {grouped.map(group =>
+            group.items.length > 1 ? (
+              <m.section
+                layout
+                key={group.key}
+                className="col-span-full space-y-3"
+                aria-label={`Torrent group ${group.items[0].torrentName}`}
+              >
+                <header className="flex flex-wrap items-center gap-2 px-1">
+                  <FolderOpen className="size-4 shrink-0 text-[var(--muted)]" />
+                  <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--fg)]">
+                    {group.items[0].torrentName}
+                  </h2>
+                  <Badge tone="neutral">{group.items.length} files</Badge>
+                  <span className="ml-auto font-mono text-[11px] tabular text-[var(--muted)]">
+                    {formatBytes(group.items.reduce((sum, item) => sum + item.totalSize, 0))}
+                  </span>
+                </header>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  {group.items.map(download => (
+                    <DownloadCard
+                      key={download.id}
+                      download={download}
+                      selectMode={selectMode}
+                      selected={selectedIds.has(download.id)}
+                      onToggleSelect={() => toggleSelected(download.id)}
+                      onRequestRemove={() => setRemoveTarget(download)}
+                    />
+                  ))}
+                </div>
+              </m.section>
+            ) : (
+              <DownloadCard
+                key={group.items[0].id}
+                download={group.items[0]}
+                selectMode={selectMode}
+                selected={selectedIds.has(group.items[0].id)}
+                onToggleSelect={() => toggleSelected(group.items[0].id)}
+                onRequestRemove={() => setRemoveTarget(group.items[0])}
+              />
+            ),
+          )}
         </m.div>
       )}
+
+      <Modal
+        open={removeTarget !== null}
+        onOpenChange={open => {
+          if (!open && !removeBusy) setRemoveTarget(null)
+        }}
+        title="Remove download?"
+        description="You can remove just the activity entry or also delete the downloaded files from disk."
+        footer={
+          <>
+            <Button variant="ghost" disabled={removeBusy} onClick={() => setRemoveTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              loading={removeBusy}
+              onClick={() => void confirmRemove(false)}
+            >
+              Keep files
+            </Button>
+            <Button variant="danger" loading={removeBusy} onClick={() => void confirmRemove(true)}>
+              <Trash2 className="size-4" />
+              Delete files
+            </Button>
+          </>
+        }
+      >
+        <p className="truncate text-sm font-medium text-[var(--fg)]">{removeTarget?.label ?? ''}</p>
+        {removeTarget && (
+          <p className="mt-1 truncate text-xs text-[var(--muted)]">
+            {removeTarget.torrentName} · {formatBytes(removeTarget.totalSize)}
+          </p>
+        )}
+      </Modal>
     </div>
   )
 }

@@ -36,10 +36,21 @@ pub struct Config {
     /// Global upload cap in KiB/s; zero means unlimited.
     #[serde(default)]
     pub upload_limit_kib: u64,
+    /// Target read-ahead buffer per active stream before pacing torrents.
+    #[serde(default = "default_stream_buffer_mib")]
+    pub stream_buffer_mib: u64,
+    /// Stop seeding a torrent once its upload/download ratio reaches this value.
+    /// Zero disables the limit.
+    #[serde(default)]
+    pub seed_ratio_limit: f64,
 }
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_stream_buffer_mib() -> u64 {
+    64
 }
 
 fn default_history_filename() -> String {
@@ -66,6 +77,8 @@ impl Default for Config {
             web_theme: "mono-dark".to_string(),
             seed_after_completion: true,
             upload_limit_kib: 0,
+            stream_buffer_mib: default_stream_buffer_mib(),
+            seed_ratio_limit: 0.0,
         }
     }
 }
@@ -143,6 +156,16 @@ fn merge_config(default: Config, user: Config) -> Config {
         web_theme: or_default_str(&user.web_theme, &default.web_theme),
         seed_after_completion: user.seed_after_completion,
         upload_limit_kib: user.upload_limit_kib,
+        stream_buffer_mib: if user.stream_buffer_mib == 0 {
+            default_stream_buffer_mib()
+        } else {
+            user.stream_buffer_mib
+        },
+        seed_ratio_limit: if user.seed_ratio_limit.is_finite() && user.seed_ratio_limit > 0.0 {
+            user.seed_ratio_limit.min(1000.0)
+        } else {
+            0.0
+        },
     }
 }
 

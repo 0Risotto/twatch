@@ -58,6 +58,12 @@ pub async fn continue_watching(State(state): State<AppState>) -> Json<Vec<Contin
     }
 
     items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
+    let mut seen_files = std::collections::HashSet::new();
+    items.retain(|item| {
+        let base =
+            item.subtitle.rsplit(['/', '\\']).next().unwrap_or(&item.subtitle).to_ascii_lowercase();
+        seen_files.insert(base)
+    });
     items.truncate(24);
     Json(items)
 }

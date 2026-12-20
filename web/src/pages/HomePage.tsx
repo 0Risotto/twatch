@@ -137,8 +137,13 @@ function ContinueWatchingShelf({
                     {entry.title}
                   </p>
                   <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{entry.subtitle}</p>
-                  <p className="mt-0.5 font-mono text-[10px] text-[var(--faint)]">
-                    {formatTime(entry.position)} / {formatTime(entry.duration)}
+                  <p className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--faint)]">
+                    <span>
+                      {formatTime(entry.position)} / {formatTime(entry.duration)}
+                    </span>
+                    <span className="uppercase tracking-[0.06em]">
+                      {entry.source === 'library' ? 'Local' : 'Torrent'}
+                    </span>
                   </p>
                 </button>
                 <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">

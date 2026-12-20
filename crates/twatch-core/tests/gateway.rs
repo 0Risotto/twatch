@@ -861,6 +861,34 @@ async fn remove_download_calls_engine() {
 }
 
 #[tokio::test]
+async fn remove_download_with_files_deletes_saved_file() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.download_files(&[0]).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gateway.tick();
+    let path = dir.join("downloads").join("Mock Torrent").join("one.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"data").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(1)).await.unwrap();
+
+    assert!(!path.exists());
+    assert!(gateway.downloads().is_empty());
+}
+
+#[tokio::test]
+async fn ratio_limit_is_exposed_and_clamped_in_config() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.update_torrent_settings(None, None, None, Some(0.5)).unwrap();
+    assert_eq!(gateway.config_view().seed_ratio_limit, 0.5);
+    gateway.update_torrent_settings(None, None, None, Some(-1.0)).unwrap();
+    assert_eq!(gateway.config_view().seed_ratio_limit, 0.0);
+}
+
+#[tokio::test]
 async fn removing_download_clears_session_activity() {
     let dir = temp_dir();
     let gateway = gateway(&dir);
@@ -1137,7 +1165,7 @@ async fn disabled_global_seeding_prevents_restored_seeding() {
     let dir = temp_dir();
     let torrent = Arc::new(MockTorrent::new());
     let gateway = gateway_with_torrent(&dir, torrent.clone());
-    gateway.update_torrent_settings(Some(false), None).unwrap();
+    gateway.update_torrent_settings(Some(false), None, None, None).unwrap();
     std::fs::write(
         dir.join("config").join("downloads.json"),
         persisted_download_json(true).to_string(),
@@ -1238,7 +1266,7 @@ async fn pausing_shared_download_keeps_seeding_entry_alive() {
 #[tokio::test]
 async fn disabling_seeding_updates_shared_torrent_selection() {
     let (_dir, torrent, gateway) = completed_seeding_with_active_shared_download().await;
-    gateway.update_torrent_settings(Some(false), None).unwrap();
+    gateway.update_torrent_settings(Some(false), None, None, None).unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(*torrent.pauses.lock().unwrap(), 0);
     assert_eq!(torrent.updated.lock().unwrap().last(), Some(&vec![1]));

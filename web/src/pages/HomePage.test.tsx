@@ -534,6 +534,8 @@ describe('HomePage', () => {
         pluginsDir: '/config/twatch/plugins',
         seedAfterCompletion: true,
         uploadLimitKib: 0,
+        streamBufferMib: 64,
+        seedRatioLimit: 0,
       },
     })
 

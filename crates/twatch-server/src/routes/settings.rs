@@ -23,10 +23,17 @@ pub async fn patch_config(
     if let Some(theme) = request.theme {
         state.gateway.update_theme(&theme)?;
     }
-    if request.seed_after_completion.is_some() || request.upload_limit_kib.is_some() {
-        state
-            .gateway
-            .update_torrent_settings(request.seed_after_completion, request.upload_limit_kib)?;
+    if request.seed_after_completion.is_some()
+        || request.upload_limit_kib.is_some()
+        || request.stream_buffer_mib.is_some()
+        || request.seed_ratio_limit.is_some()
+    {
+        state.gateway.update_torrent_settings(
+            request.seed_after_completion,
+            request.upload_limit_kib,
+            request.stream_buffer_mib,
+            request.seed_ratio_limit,
+        )?;
     }
     Ok(Json(state.gateway.config_view()))
 }

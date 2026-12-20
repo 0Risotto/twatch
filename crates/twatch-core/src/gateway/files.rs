@@ -1,6 +1,6 @@
 use super::*;
 
-fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
+pub(super) fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
     if relative.is_empty() || relative.starts_with('/') || relative.starts_with('\\') {
         return None;
     }

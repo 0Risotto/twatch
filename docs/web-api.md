@@ -28,6 +28,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/session/close` | Close the browse session (downloads keep running) |
 | POST | `/api/session/files/select` | `{indices, selected}` — toggle file selection |
 | POST | `/api/session/files/watch` | `{index}` — stream one file (video/audio/image) |
+| POST | `/api/session/files/prewarm` | `{index}` — start a hidden stream warm-up reused by a later `watch` |
 | POST | `/api/session/files/download` | `{indices}` — start per-file downloads; returns `DownloadSnapshot[]`, reusing complete local files |
 | PATCH | `/api/session/files/rename` | `{index, name}` — rename on disk + history |
 | DELETE | `/api/session/files` | `{indices}` — delete files from disk |
@@ -37,7 +38,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
 | POST | `/api/downloads/{id}/release` | Release a stream lease immediately and pause its transfer |
 | POST | `/api/downloads/{id}/seeding` | `{enabled}` — start or stop seeding a completed download |
-| DELETE | `/api/downloads/{id}` | Remove torrent from the engine |
+| DELETE | `/api/downloads/{id}` | Remove torrent from the engine; `?deleteFiles=true` also deletes the entry's saved files |
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
@@ -47,7 +48,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/catalog/item` | Full catalog item metadata |
 | GET | `/api/catalog/releases` | Release list with matched local copies prepended |
 | POST | `/api/catalog/origin` | `{url, filename, item, episodeId?}` — link a local file to its catalog item |
-| GET | `/api/continue-watching` | In-progress downloads and local files, newest first |
+| GET | `/api/continue-watching` | In-progress downloads and local files, newest first, deduplicated by file name; each item keeps its `source` (`download` or `library`) |
 | GET | `/api/history` | History entries |
 | PATCH | `/api/history` | `{url, name}` — rename a history entry |
 | DELETE | `/api/history` | `{url}` — remove a history entry |
@@ -61,7 +62,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/plugins/ui` | Declarative UI slots currently owned by plugins |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
-| GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, and `uploadLimitKib` (0 = unlimited) |
+| GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, `uploadLimitKib` (0 = unlimited), `streamBufferMib` (8–2048), and `seedRatioLimit` (0 = no limit) |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
 | GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
 | GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file |
@@ -211,10 +212,13 @@ record without deleting files so those pieces are verified and reused.
 
 Completed downloads seed by default. `Config.seedAfterCompletion` toggles
 seeding globally, `Config.uploadLimitKib` sets librqbit's global upload rate
-limiter, and `POST /api/downloads/{id}/seeding` starts or stops seeding for one
-entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`, plus
-`origin` (`torrent` or `local`) and `complete` so completed local files can be
-distinguished from torrent transfers. Torrent file snapshots also report
+limiter, `Config.seedRatioLimit` automatically stops a completed torrent once
+its uploaded/downloaded ratio reaches the configured value, and
+`POST /api/downloads/{id}/seeding` starts or stops seeding for one entry.
+`DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`, plus `origin`
+(`torrent` or `local`) and `complete` so completed local files can be
+distinguished from torrent transfers. When global seeding is disabled, the
+Downloads UI hides upload metrics until a transfer is explicitly seeded. Torrent file snapshots also report
 `complete` when the full file is present locally with the expected size. Entries
 that were seeding when the daemon stopped are automatically re-added on startup
 when global seeding is enabled; restored completed entries can also be seeded on
@@ -226,15 +230,28 @@ stream as a paused miniplayer at the last persisted position. If the daemon
 restarted and the stream no longer exists, the key is cleared and the restored
 download card is shown instead.
 
+Idle engine handles are released after two minutes with no active user. The UI
+entry stays intact and re-adds the torrent automatically when resumed or
+streamed again. Per-torrent identity locks serialize add/remove operations so
+an idle cleanup cannot race a new resume for the same torrent.
+
 ## Stream leases
 
 HTTP stream reads report their consumed byte offsets back to the gateway. When
-all active streams for a torrent have at least 64 MiB of verified data ahead of
-their read positions, the gateway pauses that torrent and resumes it once any
-stream falls to 24 MiB ahead, preventing fast swarms from saturating disk I/O.
-File length comes from torrent metadata instead of seeking the stream to EOF.
-For HLS transcodes, AAC audio is copied through unchanged when all mapped audio
-tracks are already AAC.
+all active streams for a torrent have at least `streamBufferMib` (default 64
+MiB) of verified data ahead of their read positions, the gateway pauses that
+torrent and resumes it once any stream falls to roughly 3/8 of the target (24
+MiB by default), preventing fast swarms from saturating disk I/O. The player
+shows live read-ahead health and buffer diagnostics, and the target is
+configurable in Settings. File length comes from torrent metadata instead of
+seeking the stream to EOF. For HLS transcodes, AAC audio is copied through
+unchanged when all mapped audio tracks are already AAC.
+
+`POST /api/session/files/prewarm` creates a hidden stream entry (excluded from
+`/api/downloads`) with a short lease. It selects the next file's pieces and
+lets the player warm the HLS playlist near the end of the current episode. A
+later `watch` for the same file promotes that entry to visible and reuses it;
+unused warm-ups disappear when their lease expires.
 
 A stream file stays selected while at least one player is heartbeating it.
 `POST /api/downloads/{id}/heartbeat` renews the lease for 90 seconds. The player
@@ -321,10 +338,14 @@ not start ffmpeg.
 The daemon probes the source with `ffprobe` and caches the normalized metadata
 (duration, audio tracks, chapters) in memory for 30 minutes so repeated
 metadata, audio-probe, and transcode requests do not re-run ffprobe. H.264
-video is stream-copied; other video codecs are transcoded with libx264. Audio
-is transcoded to AAC. The first playlist and segment are produced before the
-playlist request returns, so the browser does not need a separate prepare
-call. Temporary segments live under `$XDG_CONFIG_HOME/twatch/transcode/`. The player
+video is stream-copied; other video codecs use a hardware H.264 encoder when
+one is available (NVENC, QSV, VAAPI on Linux, or VideoToolbox on macOS) and
+fall back to libx264. Set `TWATCH_VIDEO_ENCODER=libx264` to disable hardware
+acceleration or name an encoder explicitly (`nvenc`, `qsv`, `vaapi`,
+`videotoolbox`). Input probing and segment startup are tuned for a faster first
+segment. Audio is transcoded to AAC when it cannot be copied. The first
+playlist and segment are produced before the playlist request returns, so the
+browser does not need a separate prepare call. Temporary segments live under `$XDG_CONFIG_HOME/twatch/transcode/`. The player
 holds per-client transcode leases while a stream is attached (including while
 paused), releases them immediately on close/switch/pagehide, and the server
 kills ffmpeg when the last client leaves. Abandoned sessions are reaped after
@@ -335,8 +356,13 @@ controls and subtitles.
 
 The `meta` endpoints return `{duration, audioTracks, chapters}`; chapter
 markers appear on the seekbar and in the player settings menu. Next queued
-local episodes are prefetched (ffprobe metadata immediately, HLS playlist near
-the end of the current episode).
+local and torrent episodes are prefetched (ffprobe metadata immediately, HLS
+playlist near the end of the current episode).
+
+The librqbit session listens on an ephemeral port range, enables UPnP port
+forwarding and fast resume, uses shorter peer connect/read timeouts with a
+25-second keep-alive, and polls trackers every 30 seconds for active torrents
+to bring swarms online faster.
 
 If direct video playback errors, the player automatically retries the file
 through the HLS compatibility path and resumes near the previous position.

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Database,
   ExternalLink,
+  Gauge,
   Monitor,
   Palette,
   Power,
@@ -106,13 +107,19 @@ export function SettingsPage() {
   const [savingTheme, setSavingTheme] = useState<string | null>(null)
   const [savingSeeding, setSavingSeeding] = useState(false)
   const [savingUploadLimit, setSavingUploadLimit] = useState(false)
+  const [savingStreamBuffer, setSavingStreamBuffer] = useState(false)
+  const [savingRatioLimit, setSavingRatioLimit] = useState(false)
   const [uploadLimit, setUploadLimit] = useState(() => String(config?.uploadLimitKib ?? 0))
+  const [streamBuffer, setStreamBuffer] = useState(() => String(config?.streamBufferMib ?? 64))
+  const [ratioLimit, setRatioLimit] = useState(() => String(config?.seedRatioLimit ?? 0))
   const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? 'mono-dark').mode)
   const [activeTab, setActiveTab] = useState<SettingsTab>(
     () => tabForHash(location.hash) ?? 'appearance',
   )
   const currentBase = splitTheme(config?.theme ?? 'mono-dark').base
   const uploadLimitKib = config?.uploadLimitKib
+  const streamBufferMib = config?.streamBufferMib
+  const seedRatioLimit = config?.seedRatioLimit
 
   useEffect(() => {
     if (config?.theme) setMode(splitTheme(config.theme).mode)
@@ -121,6 +128,14 @@ export function SettingsPage() {
   useEffect(() => {
     if (uploadLimitKib !== undefined) setUploadLimit(String(uploadLimitKib))
   }, [uploadLimitKib])
+
+  useEffect(() => {
+    if (streamBufferMib !== undefined) setStreamBuffer(String(streamBufferMib))
+  }, [streamBufferMib])
+
+  useEffect(() => {
+    if (seedRatioLimit !== undefined) setRatioLimit(String(seedRatioLimit))
+  }, [seedRatioLimit])
 
   useEffect(() => {
     const tab = tabForHash(location.hash)
@@ -191,6 +206,47 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not save upload limit')
     } finally {
       setSavingUploadLimit(false)
+    }
+  }
+
+  const saveStreamBuffer = async () => {
+    const parsed = Number.parseInt(streamBuffer, 10)
+    if (!Number.isFinite(parsed) || parsed < 8 || parsed > 2048) {
+      addToast('error', 'Stream buffer target must be between 8 and 2048 MiB')
+      return
+    }
+    if (parsed === (config?.streamBufferMib ?? 64)) return
+    setSavingStreamBuffer(true)
+    try {
+      const next = await api.patchConfig({ streamBufferMib: parsed })
+      setConfig(next)
+      addToast('success', `Stream buffer target set to ${parsed} MiB`)
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not save stream buffer')
+    } finally {
+      setSavingStreamBuffer(false)
+    }
+  }
+
+  const saveRatioLimit = async () => {
+    const parsed = Number.parseFloat(ratioLimit)
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000) {
+      addToast('error', 'Ratio limit must be between 0 and 1000')
+      return
+    }
+    if (parsed === (config?.seedRatioLimit ?? 0)) return
+    setSavingRatioLimit(true)
+    try {
+      const next = await api.patchConfig({ seedRatioLimit: parsed })
+      setConfig(next)
+      addToast(
+        'success',
+        parsed === 0 ? 'No seeding ratio limit' : `Seeding stops at ratio ${parsed.toFixed(2)}`,
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not save ratio limit')
+    } finally {
+      setSavingRatioLimit(false)
     }
   }
 
@@ -648,7 +704,60 @@ export function SettingsPage() {
                   </Button>
                 </div>
               </Field>
+              <Field
+                label="Stop seeding at ratio"
+                hint="0 keeps seeding until you stop it. Torrent uploads stop automatically once uploaded / downloaded reaches this ratio."
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Stop seeding at ratio"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={0.1}
+                    value={ratioLimit}
+                    onChange={event => setRatioLimit(event.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    loading={savingRatioLimit}
+                    onClick={() => void saveRatioLimit()}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </Field>
             </div>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<Gauge className="size-4" />}
+            title="Streaming buffer"
+            description="Read-ahead target for active torrent streams."
+          >
+            <Field
+              label="Buffer target (MiB)"
+              hint="Torrent prefetch pauses once every active stream is this far ahead and resumes around 3/8 of the target. Range 8–2048 MiB."
+            >
+              <div className="flex items-center gap-2">
+                <TextInput
+                  aria-label="Stream buffer target in MiB"
+                  type="number"
+                  min={8}
+                  max={2048}
+                  step={8}
+                  value={streamBuffer}
+                  onChange={event => setStreamBuffer(event.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  loading={savingStreamBuffer}
+                  onClick={() => void saveStreamBuffer()}
+                >
+                  Apply
+                </Button>
+              </div>
+            </Field>
           </SettingsSection>
 
           <SettingsSection

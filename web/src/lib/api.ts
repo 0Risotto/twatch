@@ -86,8 +86,7 @@ export const api = {
   selectFiles: (indices: number[], selected: boolean) =>
     post<SessionSnapshot>('/api/session/files/select', { indices, selected }),
   watchFile: (index: number) => post<DownloadSnapshot>('/api/session/files/watch', { index }),
-  prewarmFile: (index: number) =>
-    post<DownloadSnapshot>('/api/session/files/prewarm', { index }),
+  prewarmFile: (index: number) => post<DownloadSnapshot>('/api/session/files/prewarm', { index }),
   downloadFiles: (indices: number[]) =>
     post<DownloadSnapshot[]>('/api/session/files/download', { indices }),
   renameFile: (index: number, name: string) =>
@@ -121,7 +120,10 @@ export const api = {
     }),
   setDownloadSeeding: (id: number, enabled: boolean) =>
     post<{ ok: boolean }>(`/api/downloads/${id}/seeding`, { enabled }),
-  removeDownload: (id: number) => del<{ ok: boolean }>(`/api/downloads/${id}`),
+  removeDownload: (id: number, options?: { deleteFiles?: boolean }) =>
+    del<{ ok: boolean }>(
+      options?.deleteFiles ? `/api/downloads/${id}?deleteFiles=true` : `/api/downloads/${id}`,
+    ),
 
   library: () => request<LibraryEntry[]>('/api/library'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
@@ -201,6 +203,11 @@ export const api = {
 
   themes: () => request<ThemeSpec[]>('/api/themes'),
   config: () => request<ConfigView>('/api/config'),
-  patchConfig: (body: { theme?: string; seedAfterCompletion?: boolean; uploadLimitKib?: number }) =>
-    patch<ConfigView>('/api/config', body),
+  patchConfig: (body: {
+    theme?: string
+    seedAfterCompletion?: boolean
+    uploadLimitKib?: number
+    streamBufferMib?: number
+    seedRatioLimit?: number
+  }) => patch<ConfigView>('/api/config', body),
 }

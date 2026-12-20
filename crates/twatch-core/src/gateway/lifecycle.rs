@@ -1,3 +1,4 @@
+use super::files::safe_child_path;
 use super::*;
 
 impl Gateway {
@@ -87,6 +88,19 @@ impl Gateway {
     }
 
     pub async fn resume_download(&self, id: DownloadId) -> GatewayResult<()> {
+        // Serialize with idle-handle cleanup and add tasks for this torrent so
+        // a stale handle cannot be resumed while it is being removed.
+        let url = {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            downloads
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or(GatewayError::DownloadNotFound)?
+                .url
+                .clone()
+        };
+        let op_lock = self.torrent_op_lock(&url);
+        let _op_guard = op_lock.lock_owned().await;
         let (
             torrent_id,
             kind,
@@ -474,6 +488,68 @@ impl Gateway {
             self.spawn_seeding_add(id, url, file_indices, output_subfolder);
         }
         Ok(())
+    }
+
+    /// Remove a download entry and best-effort delete its files from disk.
+    pub async fn remove_download_with_files(&self, id: DownloadId) -> GatewayResult<()> {
+        let info = {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            downloads.iter().find(|entry| entry.id == id).map(|entry| {
+                (entry.url.clone(), entry.file_names.clone(), entry.output_subfolder.clone())
+            })
+        };
+        let Some((url, file_names, output_subfolder)) = info else {
+            return Ok(());
+        };
+        let config = self.config();
+        let roots = [&config.download_dir, &config.session_path];
+        let mut deleted = Vec::new();
+        for name in &file_names {
+            let mut removed = false;
+            for root in roots {
+                let root = match &output_subfolder {
+                    Some(folder) => root.join(folder),
+                    None => root.clone(),
+                };
+                let Some(path) = safe_child_path(&root, name) else {
+                    continue;
+                };
+                if !path.is_file() {
+                    continue;
+                }
+                match std::fs::remove_file(&path) {
+                    Ok(()) => removed = true,
+                    Err(error) => {
+                        tracing::warn!("Failed to delete {}: {error}", path.display());
+                    }
+                }
+            }
+            if removed {
+                deleted.push(name.clone());
+            }
+        }
+        if !deleted.is_empty() {
+            *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+            for name in &deleted {
+                self.history.mark_deleted(&url, name);
+            }
+            let session_changed = {
+                let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                match guard.as_mut() {
+                    Some(session) if same_torrent(&session.url, &url) => {
+                        session.watched_files.retain(|name| !deleted.contains(name));
+                        session.downloaded_files.retain(|name| !deleted.contains(name));
+                        session.downloading_files.retain(|name| !deleted.contains(name));
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            if session_changed {
+                self.emit(GatewayEvent::SessionChanged);
+            }
+        }
+        self.remove_download(id).await
     }
 
     pub async fn remove_download(&self, id: DownloadId) -> GatewayResult<()> {

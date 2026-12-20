@@ -1,16 +1,13 @@
 use super::*;
 
-const STREAM_BUFFER_HIGH_WATER: u64 = 64 * 1024 * 1024;
-const STREAM_BUFFER_LOW_WATER: u64 = 24 * 1024 * 1024;
-
-fn stream_pace_decision(ahead: &[u64], paced: bool) -> Option<bool> {
+fn stream_pace_decision(ahead: &[u64], paced: bool, high: u64, low: u64) -> Option<bool> {
     if ahead.is_empty() {
         return None;
     }
-    if !paced && ahead.iter().all(|bytes| *bytes >= STREAM_BUFFER_HIGH_WATER) {
+    if !paced && ahead.iter().all(|bytes| *bytes >= high) {
         return Some(true);
     }
-    if paced && ahead.iter().any(|bytes| *bytes <= STREAM_BUFFER_LOW_WATER) {
+    if paced && ahead.iter().any(|bytes| *bytes <= low) {
         return Some(false);
     }
     None
@@ -26,7 +23,9 @@ impl Gateway {
         let mut changed = false;
         let mut completed: Vec<(String, Vec<String>, String)> = Vec::new();
         let mut unseeded_completed: Vec<(TorrentId, String)> = Vec::new();
+        let mut ratio_stopped: Vec<String> = Vec::new();
         let mut resurfaced = false;
+        let ratio_limit = self.config().seed_ratio_limit;
 
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -91,6 +90,18 @@ impl Gateway {
                             entry.label.clone(),
                         ));
                     }
+                } else if is_seeding
+                    && ratio_limit > 0.0
+                    && entry.total_size > 0
+                    && entry.uploaded as f64 / entry.total_size as f64 >= ratio_limit
+                {
+                    entry.seeding = false;
+                    entry.state = DownloadState::Completed;
+                    entry.paused_at = None;
+                    entry.upload_speed = 0;
+                    changed = true;
+                    unseeded_completed.push((torrent_id, entry.url.clone()));
+                    ratio_stopped.push(entry.label.clone());
                 }
             }
         }
@@ -162,10 +173,19 @@ impl Gateway {
             });
             self.emit(GatewayEvent::DownloadsChanged);
         }
+        for label in ratio_stopped {
+            self.emit(GatewayEvent::Toast {
+                level: ToastLevel::Info,
+                message: format!("Stopped seeding at ratio limit: {label}"),
+            });
+        }
         if had_completed || resurfaced {
             // Completed or re-verified files appeared/changed under the
             // downloads root, so the local index may be stale.
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+            self.persist_downloads();
+        }
+        if changed {
             self.persist_downloads();
         }
     }
@@ -514,6 +534,7 @@ impl Gateway {
     /// data buffered, and resume it again as the player consumes the buffer.
     fn update_stream_pacing(&self) {
         let now = Instant::now();
+        let (high_water, low_water) = self.stream_buffer_limits();
         let actions: Vec<(TorrentId, bool)> = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let mut paced = self.paced_torrents.lock().unwrap_or_else(|e| e.into_inner());
@@ -548,7 +569,9 @@ impl Gateway {
                     .map(|entry| entry.downloaded.saturating_sub(entry.stream_position))
                     .collect();
                 let is_paced = paced.contains(&torrent_id);
-                if let Some(should_pause) = stream_pace_decision(&ahead, is_paced) {
+                if let Some(should_pause) =
+                    stream_pace_decision(&ahead, is_paced, high_water, low_water)
+                {
                     if should_pause {
                         paced.insert(torrent_id);
                     } else {
@@ -588,8 +611,8 @@ impl Gateway {
             let mut idle_torrents: HashMap<TorrentId, String> = HashMap::new();
             for entry in downloads.iter_mut() {
                 if entry.torrent_id.is_none()
-                    || entry.state != DownloadState::Paused
                     || entry.seeding
+                    || !matches!(entry.state, DownloadState::Paused | DownloadState::Completed)
                 {
                     continue;
                 }
@@ -607,6 +630,11 @@ impl Gateway {
                 if still_needed {
                     continue;
                 }
+                // Skip while a resume/add operation owns this torrent; it will
+                // be picked up on a later tick if it stays idle.
+                let Ok(_op_guard) = self.torrent_op_lock(&url).try_lock_owned() else {
+                    continue;
+                };
                 for entry in downloads.iter_mut() {
                     if entry.torrent_id == Some(torrent_id) {
                         entry.torrent_id = None;
@@ -671,17 +699,18 @@ impl Gateway {
 
 #[cfg(test)]
 mod tests {
-    use super::{STREAM_BUFFER_HIGH_WATER, STREAM_BUFFER_LOW_WATER, stream_pace_decision};
+    use super::stream_pace_decision;
 
     #[test]
     fn paces_when_all_streams_are_buffered_and_resumes_at_low_water() {
-        assert_eq!(stream_pace_decision(&[], false), None);
-        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_HIGH_WATER - 1], false), None);
-        assert_eq!(
-            stream_pace_decision(&[STREAM_BUFFER_HIGH_WATER, STREAM_BUFFER_HIGH_WATER], false),
-            Some(true)
-        );
-        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_LOW_WATER + 1], true), None);
-        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_LOW_WATER], true), Some(false));
+        let high = 64 * 1024 * 1024;
+        let low = 24 * 1024 * 1024;
+        assert_eq!(stream_pace_decision(&[], false, high, low), None);
+        assert_eq!(stream_pace_decision(&[high - 1], false, high, low), None);
+        assert_eq!(stream_pace_decision(&[high, high], false, high, low), Some(true));
+        assert_eq!(stream_pace_decision(&[low + 1], true, high, low), None);
+        assert_eq!(stream_pace_decision(&[low], true, high, low), Some(false));
+        // With multiple streams, any slow stream keeps the torrent active.
+        assert_eq!(stream_pace_decision(&[high, low], false, high, low), None);
     }
 }

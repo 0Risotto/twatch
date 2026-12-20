@@ -570,6 +570,8 @@ impl Gateway {
             plugins_dir: config.config_dir.join("plugins").display().to_string(),
             seed_after_completion: config.seed_after_completion,
             upload_limit_kib: config.upload_limit_kib,
+            stream_buffer_mib: config.stream_buffer_mib,
+            seed_ratio_limit: config.seed_ratio_limit,
         }
     }
 

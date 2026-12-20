@@ -1,9 +1,9 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 
 use twatch_core::gateway::{DownloadId, DownloadSnapshot};
 
-use super::dto::{OkResponse, SeedingRequest};
+use super::dto::{OkResponse, RemoveDownloadQuery, SeedingRequest};
 use super::transcode;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -47,6 +47,7 @@ pub async fn heartbeat_download(
 pub async fn remove_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
+    Query(query): Query<RemoveDownloadQuery>,
 ) -> Result<Json<OkResponse>, ApiError> {
     let key = state
         .gateway
@@ -59,7 +60,11 @@ pub async fn remove_download(
     if let Some(key) = key {
         state.transcode.stop(&key).await;
     }
-    state.gateway.remove_download(DownloadId::new(id)).await?;
+    if query.delete_files {
+        state.gateway.remove_download_with_files(DownloadId::new(id)).await?;
+    } else {
+        state.gateway.remove_download(DownloadId::new(id)).await?;
+    }
     state.transcode.forget_download_key(id).await;
     Ok(Json(OkResponse { ok: true }))
 }

@@ -205,6 +205,9 @@ pub struct ConfigView {
     pub seed_after_completion: bool,
     #[ts(type = "number")]
     pub upload_limit_kib: u64,
+    #[ts(type = "number")]
+    pub stream_buffer_mib: u64,
+    pub seed_ratio_limit: f64,
 }
 
 /// Everything the SPA needs for its first paint.
