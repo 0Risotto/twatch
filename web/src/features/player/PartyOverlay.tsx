@@ -78,7 +78,14 @@ function clampPosition(position: WidgetPosition, width: number, height: number):
 
 function defaultPosition(width: number, height: number): WidgetPosition {
   const margin = 16
-  const bottom = window.innerWidth < 768 ? 84 : 20
+  const onPlayer = window.location.pathname === '/player'
+  const bottom = onPlayer
+    ? window.innerWidth < 640
+      ? 176
+      : 116
+    : window.innerWidth < 768
+      ? 84
+      : 20
   return clampPosition(
     { x: window.innerWidth - width - margin, y: window.innerHeight - height - bottom },
     width,
@@ -86,30 +93,41 @@ function defaultPosition(width: number, height: number): WidgetPosition {
   )
 }
 
+function avoidBox(
+  position: WidgetPosition,
+  width: number,
+  height: number,
+  box: Box | null,
+): WidgetPosition {
+  const base = clampPosition(position, width, height)
+  if (!box) return base
+  const overlaps =
+    base.x < box.left + box.width + MINI_GAP &&
+    base.x + width + MINI_GAP > box.left &&
+    base.y < box.top + box.height + MINI_GAP &&
+    base.y + height + MINI_GAP > box.top
+  if (!overlaps) return base
+  const margin = 8
+  const above = { x: base.x, y: box.top - height - MINI_GAP }
+  if (above.y >= margin) return clampPosition(above, width, height)
+  const left = { x: box.left - width - MINI_GAP, y: base.y }
+  if (left.x >= margin) return clampPosition(left, width, height)
+  const below = { x: base.x, y: box.top + box.height + MINI_GAP }
+  if (below.y + height <= window.innerHeight - margin) {
+    return clampPosition(below, width, height)
+  }
+  return clampPosition(base, width, height)
+}
+
 function avoidMiniPlayer(
   position: WidgetPosition,
   width: number,
   height: number,
   mini: Box | null,
+  controls: Box | null,
 ): WidgetPosition {
-  const base = clampPosition(position, width, height)
-  if (!mini) return base
-  const overlaps =
-    base.x < mini.left + mini.width + MINI_GAP &&
-    base.x + width + MINI_GAP > mini.left &&
-    base.y < mini.top + mini.height + MINI_GAP &&
-    base.y + height + MINI_GAP > mini.top
-  if (!overlaps) return base
-  const margin = 8
-  const above = { x: base.x, y: mini.top - height - MINI_GAP }
-  if (above.y >= margin) return clampPosition(above, width, height)
-  const left = { x: mini.left - width - MINI_GAP, y: base.y }
-  if (left.x >= margin) return clampPosition(left, width, height)
-  const below = { x: base.x, y: mini.top + mini.height + MINI_GAP }
-  if (below.y + height <= window.innerHeight - margin) {
-    return clampPosition(below, width, height)
-  }
-  return clampPosition(base, width, height)
+  const clearMini = avoidBox(position, width, height, mini)
+  return avoidBox(clearMini, width, height, controls)
 }
 
 function readPosition(): WidgetPosition | null {
@@ -128,6 +146,16 @@ function readPosition(): WidgetPosition | null {
 
 function miniPlayerBox(): Box | null {
   const element = document.querySelector('[data-player-dock="mini"]')
+  if (!element) return null
+  const rect = element.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return null
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+}
+
+function playerControlsBox(): Box | null {
+  const element =
+    document.querySelector('.player-controls [data-player-controls]') ??
+    document.querySelector('.player-controls')
   if (!element) return null
   const rect = element.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return null
@@ -203,6 +231,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   const [inviteBusy, setInviteBusy] = useState(false)
   const [position, setPosition] = useState<WidgetPosition | null>(() => readPosition())
   const [mini, setMini] = useState<Box | null>(null)
+  const [controlsBox, setControlsBox] = useState<Box | null>(null)
   const [size, setSize] = useState<{ width: number; height: number }>({
     width: 264,
     height: 52,
@@ -286,6 +315,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
         )
       }
       setMini(miniPlayerBox())
+      setControlsBox(playerControlsBox())
     }
     update()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
@@ -340,7 +370,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   }, [room])
 
   const preferred = position ?? defaultPosition(size.width, size.height)
-  const resolved = avoidMiniPlayer(preferred, size.width, size.height, mini)
+  const resolved = avoidMiniPlayer(preferred, size.width, size.height, mini, controlsBox)
 
   const beginDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return
