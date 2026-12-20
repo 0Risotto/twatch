@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
@@ -58,10 +58,37 @@ export function VideoSurface({
     preferenceKey,
   })
   useNativeAudioTracks(resolvedRef, !isHls, onHlsAudioController, source)
+  useEffect(() => {
+    if (!autoPlay) return
+    const media = resolvedRef.current
+    if (!media) return
+    let cancelled = false
+    const start = () => {
+      if (cancelled || media.ended) return
+      const result = media.play?.()
+      if (result && typeof result.catch === 'function') {
+        void result.catch(() => {
+          // Autoplay policy may require another user gesture; controls stay visible.
+        })
+      }
+    }
+    if (media.readyState >= 2) {
+      start()
+      return
+    }
+    media.addEventListener('loadeddata', start)
+    media.addEventListener('canplay', start)
+    return () => {
+      cancelled = true
+      media.removeEventListener('loadeddata', start)
+      media.removeEventListener('canplay', start)
+    }
+  }, [autoPlay, resolvedRef, source])
+
   const retryPlayback = () => {
     const media = resolvedRef.current
     const resumeAt = media?.currentTime ?? 0
-    const shouldPlay = media ? !media.paused : autoPlay
+    const shouldPlay = autoPlay || (media ? !media.paused : false)
     if (media) {
       const restore = () => {
         if (resumeAt > 0.5) {
@@ -109,7 +136,6 @@ export function VideoSurface({
         ref={resolvedRef as RefObject<HTMLVideoElement | null>}
         src={isHls ? undefined : source}
         controls={controls}
-        autoPlay={autoPlay}
         playsInline
         poster={poster}
         className={className}

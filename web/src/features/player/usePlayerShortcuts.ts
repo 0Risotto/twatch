@@ -4,6 +4,7 @@ interface ShortcutActions {
   enabled: boolean
   toggle: () => void
   seek: (time: number) => void
+  seekToEnd: () => void
   skip: (delta: number) => void
   setVolume: (volume: number) => void
   volume: () => number
@@ -154,6 +155,10 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
           break
         case 'Home':
           current.seek(0)
+          handled = true
+          break
+        case 'End':
+          current.seekToEnd()
           handled = true
           break
         default:

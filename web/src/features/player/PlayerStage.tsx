@@ -53,7 +53,7 @@ const PLAYER_SHORTCUTS: Array<[string, string]> = [
   ['N / B', 'Next / previous file'],
   ['[ / ]', 'Playback speed − / +'],
   ['\\', 'Reset speed'],
-  ['Home', 'Start of video'],
+  ['Home / End', 'Start / end of video'],
   ['D', 'Toggle diagnostics (dev)'],
   ['?', 'Toggle this help'],
 ]

@@ -14,7 +14,7 @@ import { useStableDownload } from '@/store/useStableDownload'
 
 import { usePlayback } from '@/features/player/playbackContext'
 import { downloadTrack } from '@/features/player/playbackTrack'
-import { hlsUrlFor, useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
+import { useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
 
 import { PlayerEmptyState } from './player/PlayerEmptyState'
 import { PlayerSlot } from './player/PlayerSlot'
@@ -32,6 +32,7 @@ export function PlayerPage() {
     activateLibrary,
     deactivate,
     registerSlot,
+    streamUrl: playbackStreamUrl,
   } = usePlayback()
 
   const requestedId = Number(params.get('download')) || null
@@ -100,7 +101,7 @@ export function PlayerPage() {
 
   const download = track?.download ?? null
   const directAudio = useDirectAudioProbe(track)
-  const streamUrl = directAudio.useHls && track ? hlsUrlFor(track) : (track?.streamPath ?? null)
+  const streamUrl = playbackStreamUrl ?? track?.streamPath ?? null
   const preparingDraft = Boolean(download) && !streamUrl && download?.state !== 'failed'
   const liveDownload = useAppStore(
     useShallow(state => {
@@ -135,12 +136,22 @@ export function PlayerPage() {
 
   const goBack = () => {
     const from = (location.state as { from?: string } | null)?.from
-    if (from) {
-      navigate(from)
+    const leave = () => {
+      if (from) {
+        navigate(from)
+        return
+      }
+      if (window.history.length > 1) navigate(-1)
+      else navigate(track?.source === 'library' ? '/library' : '/downloads')
+    }
+    if (document.fullscreenElement) {
+      void document
+        .exitFullscreen()
+        .catch(() => undefined)
+        .finally(leave)
       return
     }
-    if (window.history.length > 1) navigate(-1)
-    else navigate(track?.source === 'library' ? '/library' : '/downloads')
+    leave()
   }
 
   const copyStream = async () => {

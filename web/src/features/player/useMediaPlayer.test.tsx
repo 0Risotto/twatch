@@ -118,7 +118,67 @@ describe('useMediaPlayer bug fixes', () => {
     rerender({ track: second })
 
     await waitFor(() =>
-      expect(api.saveProgress).toHaveBeenCalledWith('magnet:first', 'first.mp4', 42, 100),
+      expect(api.saveProgress).toHaveBeenCalledWith(
+        'magnet:first',
+        'first.mp4',
+        42,
+        100,
+        expect.any(Number),
+      ),
+    )
+  })
+
+  it('does not overwrite HLS progress with offset-only time when the media is detached', async () => {
+    const firstMedia = videoElement(600 - 341.17)
+    firstMedia.currentTime = 4.08
+    const ref = { current: firstMedia as HTMLMediaElement | null }
+    const first = downloadTrack(
+      makeDownload({
+        id: 31,
+        url: 'magnet:first-hls',
+        label: 'show.mkv',
+        fileNames: ['show.mkv'],
+        streamPath: '/api/transcode/download/31/index.m3u8?start=341.170',
+      }),
+    )
+    const second = downloadTrack(
+      makeDownload({
+        id: 32,
+        url: 'magnet:second-hls',
+        label: 'other.mkv',
+        fileNames: ['other.mkv'],
+        streamPath: '/api/transcode/download/32/index.m3u8?start=0.000',
+      }),
+    )
+    const { rerender } = renderHook(
+      ({ track, offset }: { track: ReturnType<typeof downloadTrack>; offset: number }) =>
+        useMediaPlayer(track, ref, { duration: 600, timeOffset: offset }),
+      { initialProps: { track: first, offset: 341.17 } },
+    )
+    act(() => {
+      firstMedia.dispatchEvent(new Event('timeupdate'))
+    })
+    // Simulate the old media element being detached and reset before cleanup.
+    firstMedia.currentTime = 0
+    const secondMedia = videoElement(600)
+    ref.current = secondMedia
+    rerender({ track: second, offset: 0 })
+
+    await waitFor(() =>
+      expect(api.saveProgress).toHaveBeenCalledWith(
+        'magnet:first-hls',
+        'show.mkv',
+        345.25,
+        600,
+        expect.any(Number),
+      ),
+    )
+    expect(api.saveProgress).not.toHaveBeenCalledWith(
+      'magnet:first-hls',
+      'show.mkv',
+      341.17,
+      600,
+      expect.any(Number),
     )
   })
 
@@ -167,7 +227,13 @@ describe('useMediaPlayer bug fixes', () => {
 
     act(() => result.current.saveProgress(true))
     await waitFor(() =>
-      expect(api.saveProgress).toHaveBeenCalledWith('magnet:test', 'movie.mkv', 150, 180),
+      expect(api.saveProgress).toHaveBeenCalledWith(
+        'magnet:test',
+        'movie.mkv',
+        150,
+        180,
+        expect.any(Number),
+      ),
     )
   })
 

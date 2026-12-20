@@ -135,8 +135,17 @@ export function useMediaPlayer(
   const [clock] = useState(() => new PlayerClock())
   const lastSaved = useRef(0)
   const lastSavedPosition = useRef<number | null>(null)
+  const positionRef = useRef(0)
+  const lastDurationRef = useRef(0)
+  const activityAt = useRef(0)
+  const offsetRef = useRef(offset)
+  offsetRef.current = offset
+  const advertisedDurationRef = useRef(advertisedDuration ?? null)
+  advertisedDurationRef.current = advertisedDuration ?? null
+  const resumePositionRef = useRef<number | null>(null)
   const lastPositionState = useRef(0)
   const lastTrack = useRef<string | null>(null)
+  const lastSource = useRef<string | null>(null)
   const resumeApplied = useRef(false)
   const startedAt = useRef(0)
   const hasPlayed = useRef(false)
@@ -158,41 +167,105 @@ export function useMediaPlayer(
   const label = track?.title ?? ''
   const torrentName = track?.torrentName ?? ''
   const resumePosition = track?.resumePosition ?? null
+  resumePositionRef.current = resumePosition
   const isHlsSource = track?.media.playback === 'hls'
   const preferenceKey = trackPreferenceKey(track)
 
   const persistProgress = useCallback(
     (media: HTMLMediaElement | null, force = false) => {
-      if (!media || !url || !label) return
-      const currentTime = media.currentTime + offset
-      const duration = Math.max(
-        Number.isFinite(media.duration) ? media.duration + offset : 0,
-        advertisedDuration ?? 0,
+      if (!url || !label) return
+      const hasMediaTime = Boolean(
+        media &&
+        Number.isFinite(media.currentTime) &&
+        ((media === mediaRef.current && media.isConnected) || media.currentTime > 0.001),
       )
+      const currentTime = hasMediaTime && media ? media.currentTime + offset : positionRef.current
+      let duration = Math.max(lastDurationRef.current, advertisedDuration ?? 0)
+      if (hasMediaTime && media && Number.isFinite(media.duration) && media.duration > 0) {
+        duration = Math.max(duration, media.duration + offset)
+      }
       if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return
       if (currentTime < 0) return
+      const clamped = Math.min(currentTime, duration)
       // A fresh, never-played stream should not overwrite an existing resume point with 0.
-      if (currentTime === 0 && !hasPlayed.current) return
+      if (clamped === 0 && !hasPlayed.current) return
       if (
         lastSavedPosition.current != null &&
-        Math.abs(lastSavedPosition.current - currentTime) < 0.005
+        Math.abs(lastSavedPosition.current - clamped) < 0.005
       ) {
         return
       }
       const now = Date.now()
       if (!force && now - lastSaved.current < 5_000) return
       lastSaved.current = now
-      lastSavedPosition.current = currentTime
-      void api.saveProgress(url, label, currentTime, duration).catch(() => {
+      lastSavedPosition.current = clamped
+      void api.saveProgress(url, label, clamped, duration, activityAt.current).catch(() => {
         // Progress is best-effort; a later tick will retry.
       })
     },
-    [advertisedDuration, label, offset, url],
+    [advertisedDuration, label, mediaRef, offset, url],
   )
   const saveProgress = useCallback(
     (force = false) => persistProgress(mediaRef.current, force),
     [mediaRef, persistProgress],
   )
+
+  // Reset per-track UI state only when the actual track changes. HLS offset
+  // restarts swap the media source but remain the same playback session.
+  useEffect(() => {
+    const key = track?.key ?? ''
+    if (lastTrack.current === key) return
+    lastTrack.current = key
+    lastSaved.current = 0
+    lastSavedPosition.current = null
+    positionRef.current = 0
+    lastDurationRef.current = 0
+    activityAt.current = Date.now()
+    resumeApplied.current = false
+    startedAt.current = performance.now()
+    hasPlayed.current = false
+    firstFrameRecorded.current = false
+    seekStartedAt.current = null
+    setDiagnostics(initialDiagnostics)
+    clock.reset()
+    const saved = readPlaybackPreferences(preferenceKey)
+    const media = mediaRef.current
+    const nextVolume =
+      typeof saved.volume === 'number' ? Math.max(0, Math.min(1, saved.volume)) : state.volume
+    const nextMuted = typeof saved.muted === 'boolean' ? saved.muted : state.muted
+    const nextRate = typeof saved.rate === 'number' ? Math.max(0.25, Math.min(4, saved.rate)) : 1
+    if (media) {
+      media.volume = nextVolume
+      media.muted = nextMuted
+      media.playbackRate = nextRate
+    }
+    if (nextVolume > 0 && !nextMuted) lastAudibleVolume.current = nextVolume
+    setState({
+      ...initialState,
+      paused: media?.paused ?? true,
+      duration: advertisedDuration ?? 0,
+      volume: nextVolume,
+      muted: nextMuted,
+      rate: nextRate,
+    })
+    // Intentionally do not depend on volume; this must only run per stream.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [advertisedDuration, clock, mediaRef, preferenceKey, track?.key])
+
+  // Keep the display timeline anchored when a source swap starts at an HLS
+  // offset without resetting the resumable playback session.
+  useEffect(() => {
+    const key = `${track?.key ?? ''}:${streamPath ?? ''}`
+    if (lastSource.current === key) return
+    lastSource.current = key
+    positionRef.current = offset
+    clock.setTime(offset)
+    clock.setBuffered([])
+    seekStartedAt.current = null
+    setState(previous =>
+      updateIfChanged(previous, { error: false, errorDetails: null, waiting: false }),
+    )
+  }, [clock, offset, streamPath, track?.key])
 
   useEffect(() => {
     const media = mediaRef.current
@@ -200,17 +273,29 @@ export function useMediaPlayer(
 
     const totalDuration = () =>
       Math.max(
-        Number.isFinite(media.duration) ? media.duration + offset : 0,
-        advertisedDuration ?? 0,
+        Number.isFinite(media.duration) ? media.duration + offsetRef.current : 0,
+        advertisedDurationRef.current ?? 0,
+        lastDurationRef.current,
       )
 
+    const updatePosition = () => {
+      if (media.readyState >= 1 && Number.isFinite(media.currentTime)) {
+        const displayTime = media.currentTime + offsetRef.current
+        positionRef.current = displayTime
+        clock.setTime(displayTime)
+      }
+      const duration = totalDuration()
+      if (duration > 0) lastDurationRef.current = duration
+      return duration
+    }
+
     const sync = () => {
-      clock.setTime(media.currentTime + offset)
-      clock.setBuffered(readBuffered(media, offset))
+      const duration = updatePosition()
+      clock.setBuffered(readBuffered(media, offsetRef.current))
       setState(previous =>
         updateIfChanged(previous, {
           paused: media.paused,
-          duration: totalDuration() || previous.duration,
+          duration: duration || previous.duration,
           volume: media.volume,
           muted: media.muted,
           rate: media.playbackRate,
@@ -219,7 +304,14 @@ export function useMediaPlayer(
       )
     }
 
+    const markActivity = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        activityAt.current = Date.now()
+      }
+    }
+
     const onPlay = () => {
+      markActivity()
       sync()
       setState(previous =>
         updateIfChanged(previous, {
@@ -234,9 +326,11 @@ export function useMediaPlayer(
       setState(previous => updateIfChanged(previous, { waiting: false }))
     }
     const onTimeUpdate = () => {
-      const displayTime = media.currentTime + offset
+      const displayTime = media.currentTime + offsetRef.current
+      positionRef.current = displayTime
       clock.setTime(displayTime)
       const total = totalDuration()
+      if (total > 0) lastDurationRef.current = total
       if ('mediaSession' in navigator && Number.isFinite(media.duration) && media.duration > 0) {
         const now = performance.now()
         // `timeupdate` fires several times per second; keep the OS media
@@ -254,7 +348,7 @@ export function useMediaPlayer(
         }
       }
     }
-    const onProgress = () => clock.setBuffered(readBuffered(media, offset))
+    const onProgress = () => clock.setBuffered(readBuffered(media, offsetRef.current))
     const onWaiting = () => {
       if (media.paused || media.readyState >= 3) return
       setState(previous => updateIfChanged(previous, { waiting: true }))
@@ -264,6 +358,8 @@ export function useMediaPlayer(
     }
     const onPlaying = () => {
       window.clearTimeout(seekRecoveryTimer.current)
+      markActivity()
+      sync()
       setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
       hasPlayed.current = true
       if (!firstFrameRecorded.current) {
@@ -274,6 +370,7 @@ export function useMediaPlayer(
     }
     const onSeeked = () => {
       window.clearTimeout(seekRecoveryTimer.current)
+      sync()
       const started = seekStartedAt.current
       if (started == null) return
       seekStartedAt.current = null
@@ -285,33 +382,43 @@ export function useMediaPlayer(
     }
     const applyResume = () => {
       if (resumeApplied.current) return
+      const resumePosition = resumePositionRef.current
       if (!resumePosition || resumePosition <= 5) return
+      // Wait for the first decoded frame before seeking direct media in a real
+      // browser; seeking at loadedmetadata alone can race Chromium's decoder.
+      if (!isHlsSource && media.isConnected && media.readyState < 2) return
       const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0
-      const total = Math.max(mediaDuration + offset, advertisedDuration ?? 0)
+      const total = Math.max(
+        mediaDuration + offsetRef.current,
+        advertisedDurationRef.current ?? 0,
+        lastDurationRef.current,
+      )
       if (total <= 0) return
       if (resumePosition >= total - 5) {
         // HLS event playlists initially report only the generated prefix as duration.
         // Wait for the probed total (or a growing duration) before deciding it is finished.
-        if (!isHlsSource || advertisedDuration != null) resumeApplied.current = true
+        if (!isHlsSource || advertisedDurationRef.current != null) resumeApplied.current = true
         return
       }
-      if (Math.abs(media.currentTime + offset - resumePosition) < 2) {
+      if (Math.abs(media.currentTime + offsetRef.current - resumePosition) < 2) {
         resumeApplied.current = true
         return
       }
-      if (isHlsSource && Math.abs(offset) < 0.01 && onSeekRef.current) {
+      if (isHlsSource && Math.abs(offsetRef.current) < 0.01 && onSeekRef.current) {
         resumeApplied.current = true
+        positionRef.current = resumePosition
         clock.setTime(resumePosition)
         setState(previous => updateIfChanged(previous, { resumed: true }))
         addToast('info', `Resuming at ${formatTime(resumePosition)}`)
         onSeekRef.current(resumePosition)
         return
       }
-      const mediaTarget = resumePosition - offset
+      const mediaTarget = resumePosition - offsetRef.current
       if (mediaTarget < 0 || (mediaDuration > 0 && mediaTarget > mediaDuration + 1)) return
       try {
         media.currentTime = mediaTarget
         resumeApplied.current = true
+        positionRef.current = resumePosition
         clock.setTime(resumePosition)
         setState(previous => updateIfChanged(previous, { resumed: true }))
         addToast('info', `Resuming at ${formatTime(resumePosition)}`)
@@ -340,6 +447,7 @@ export function useMediaPlayer(
       writePlaybackPreferences(preferenceKey, { rate: media.playbackRate })
     }
     const onError = () => {
+      sync()
       const details = mediaErrorDetails(media)
       setState(previous =>
         updateIfChanged(previous, { error: true, errorDetails: details, waiting: false }),
@@ -411,10 +519,8 @@ export function useMediaPlayer(
     clock,
     isHlsSource,
     mediaRef,
-    offset,
     persistProgress,
     preferenceKey,
-    resumePosition,
     streamPath,
     track?.key,
   ])
@@ -438,44 +544,6 @@ export function useMediaPlayer(
     }, 500)
     return () => window.clearInterval(timer)
   }, [mediaRef, streamPath, track?.key])
-
-  // Reset per-stream UI state when the stream changes.
-  useEffect(() => {
-    const key = `${track?.key ?? ''}:${streamPath ?? ''}`
-    if (lastTrack.current === key) return
-    lastTrack.current = key
-    lastSaved.current = 0
-    lastSavedPosition.current = null
-    resumeApplied.current = false
-    startedAt.current = performance.now()
-    hasPlayed.current = false
-    firstFrameRecorded.current = false
-    seekStartedAt.current = null
-    setDiagnostics(initialDiagnostics)
-    clock.reset()
-    const saved = readPlaybackPreferences(preferenceKey)
-    const media = mediaRef.current
-    const nextVolume =
-      typeof saved.volume === 'number' ? Math.max(0, Math.min(1, saved.volume)) : state.volume
-    const nextMuted = typeof saved.muted === 'boolean' ? saved.muted : state.muted
-    const nextRate = typeof saved.rate === 'number' ? Math.max(0.25, Math.min(4, saved.rate)) : 1
-    if (media) {
-      media.volume = nextVolume
-      media.muted = nextMuted
-      media.playbackRate = nextRate
-    }
-    if (nextVolume > 0 && !nextMuted) lastAudibleVolume.current = nextVolume
-    setState({
-      ...initialState,
-      paused: media?.paused ?? true,
-      duration: advertisedDuration ?? 0,
-      volume: nextVolume,
-      muted: nextMuted,
-      rate: nextRate,
-    })
-    // Intentionally do not depend on volume; this must only run per stream.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [advertisedDuration, clock, mediaRef, preferenceKey, streamPath, track?.key])
 
   useEffect(() => {
     if (!advertisedDuration || advertisedDuration <= 0) return
@@ -571,6 +639,9 @@ export function useMediaPlayer(
   }, [artworkUrl, clock, label, mediaRef, offset, onNext, onPrev, torrentName])
 
   const play = useCallback(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      activityAt.current = Date.now()
+    }
     void mediaRef.current?.play().catch(error => {
       const name = playErrorName(error)
       if (name === 'NotAllowedError') {
@@ -617,6 +688,9 @@ export function useMediaPlayer(
       if (!Number.isFinite(target)) return
       const mediaTarget = target - offset
       if (mediaTarget < 0) return
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        activityAt.current = Date.now()
+      }
       seekStartedAt.current = performance.now()
       try {
         media.currentTime = Math.min(
@@ -627,6 +701,7 @@ export function useMediaPlayer(
         seekStartedAt.current = null
         return
       }
+      positionRef.current = target
       clock.setTime(media.currentTime + offset)
       window.clearTimeout(seekRecoveryTimer.current)
       seekRecoveryTimer.current = window.setTimeout(() => {
@@ -650,9 +725,9 @@ export function useMediaPlayer(
     (delta: number) => {
       const media = mediaRef.current
       if (!media) return
-      seek(media.currentTime + offset + delta)
+      seek(media.currentTime + offsetRef.current + delta)
     },
-    [mediaRef, offset, seek],
+    [mediaRef, seek],
   )
 
   const setVolume = useCallback(
@@ -709,9 +784,9 @@ export function useMediaPlayer(
     const resume = () => {
       if (resumeAt > 1) {
         try {
-          const mediaTarget = Math.max(0, resumeAt - offset)
+          const mediaTarget = Math.max(0, resumeAt - offsetRef.current)
           media.currentTime = mediaTarget
-          clock.setTime(mediaTarget + offset)
+          clock.setTime(mediaTarget + offsetRef.current)
         } catch {
           // Metadata may still be unavailable; start from the beginning.
         }
@@ -722,7 +797,7 @@ export function useMediaPlayer(
     }
     media.addEventListener('loadedmetadata', resume, { once: true })
     media.load()
-  }, [clock, mediaRef, offset])
+  }, [clock, mediaRef])
 
   const togglePiP = useCallback(async () => {
     const media = mediaRef.current
