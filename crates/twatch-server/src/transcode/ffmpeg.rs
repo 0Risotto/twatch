@@ -4,14 +4,34 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::process::Command;
 
+fn positive_extinf(playlist: &str) -> bool {
+    playlist.lines().any(|line| {
+        line.trim()
+            .strip_prefix("#EXTINF:")
+            .and_then(|value| value.split(',').next())
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .is_some_and(|duration| duration.is_finite() && duration > 0.0)
+    })
+}
+
+fn first_segment(playlist: &str) -> Option<&str> {
+    playlist.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+async fn segment_ready(dir: &Path, name: &str) -> bool {
+    if name.is_empty() || name.contains("..") || name.contains(['/', '\\']) {
+        return false;
+    }
+    tokio::fs::metadata(dir.join(name))
+        .await
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+}
+
 pub(super) async fn playlist_ready(dir: &Path) -> bool {
     let playlist = match tokio::fs::read_to_string(dir.join("index.m3u8")).await {
         Ok(playlist) => playlist,
         Err(_) => return false,
     };
-    if playlist.contains("#EXTINF") {
-        return has_segment(dir).await;
-    }
     if playlist.contains("#EXT-X-STREAM-INF") {
         let mut variants: Vec<String> = Vec::new();
         for line in playlist.lines() {
@@ -41,35 +61,26 @@ pub(super) async fn playlist_ready(dir: &Path) -> bool {
         }
         return true;
     }
-    false
+    if !positive_extinf(&playlist) {
+        return false;
+    }
+    let Some(segment) = first_segment(&playlist) else {
+        return false;
+    };
+    segment_ready(dir, segment).await
 }
 
 async fn variant_ready(dir: &Path, name: &str) -> bool {
     let Ok(playlist) = tokio::fs::read_to_string(dir.join(name)).await else {
         return false;
     };
-    if !playlist.contains("#EXTINF") {
+    if !positive_extinf(&playlist) {
         return false;
     }
-    let Some(segment) =
-        playlist.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))
-    else {
+    let Some(segment) = first_segment(&playlist) else {
         return false;
     };
-    tokio::fs::metadata(dir.join(segment)).await.is_ok()
-}
-
-async fn has_segment(dir: &Path) -> bool {
-    let mut entries = match tokio::fs::read_dir(dir).await {
-        Ok(entries) => entries,
-        Err(_) => return false,
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        if entry.file_name().to_string_lossy().ends_with(".ts") {
-            return true;
-        }
-    }
-    false
+    segment_ready(dir, segment).await
 }
 
 #[derive(Clone)]

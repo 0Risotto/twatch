@@ -385,6 +385,19 @@ impl TranscodeService {
             terminate_session(session).await;
         }
 
+        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
+        let mut probe = self.cached_probe(input_url, token).await;
+        if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            probe = self.cached_probe(input_url, token).await;
+        }
+        let mut start_seconds = start_seconds;
+        if let Some(duration) = probe.duration
+            && start_seconds > (duration - 0.5).max(0.0)
+        {
+            start_seconds = (duration - 0.5).max(0.0);
+        }
+
         let existing = {
             let sessions = self.sessions.lock().await;
             sessions.get(key).map(|session| (session.dir.clone(), session.start_seconds))
@@ -431,12 +444,6 @@ impl TranscodeService {
             .await
             .map_err(|error| format!("Could not create transcode directory: {error}"))?;
 
-        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        let mut probe = self.cached_probe(input_url, token).await;
-        if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            probe = self.cached_probe(input_url, token).await;
-        }
         let audio_only = probe.video_codec.is_none();
         if audio_only && probe.audio.is_empty() {
             let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -1107,7 +1114,7 @@ mod tests {
             .expect("write variant");
         assert!(!playlist_ready(&dir).await);
 
-        std::fs::write(dir.join("v0-seg00000.ts"), b"").expect("write segment");
+        std::fs::write(dir.join("v0-seg00000.ts"), b"segment").expect("write segment");
         assert!(playlist_ready(&dir).await);
 
         let _ = std::fs::remove_dir_all(dir);
@@ -1288,6 +1295,32 @@ seg00000.ts
 
         std::fs::write(dir.join("seg00000.ts"), b"segment").expect("write segment");
         assert!(playlist_ready(&dir).await);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn empty_or_failed_playlists_are_not_ready() {
+        let dir = scratch_dir();
+        std::fs::create_dir_all(&dir).expect("create dir");
+
+        std::fs::write(
+            dir.join("index.m3u8"),
+            "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:0.000,\nseg00000.ts\n",
+        )
+        .expect("write playlist");
+        std::fs::write(dir.join("seg00000.ts"), b"").expect("write empty segment");
+        assert!(!playlist_ready(&dir).await);
+
+        std::fs::write(
+            dir.join("index.m3u8"),
+            "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:2.000,\nseg00000.ts\n",
+        )
+        .expect("write playlist");
+        assert!(!playlist_ready(&dir).await);
+
+        std::fs::write(dir.join("seg00000.ts"), b"segment").expect("write segment");
+        assert!(playlist_ready(&dir).await);
+
         let _ = std::fs::remove_dir_all(dir);
     }
 
