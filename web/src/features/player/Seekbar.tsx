@@ -57,6 +57,10 @@ export function Seekbar({
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
   const display = seeking && hover !== null ? hover : progress
   const hoverTime = hover !== null && duration > 0 ? (hover / 100) * duration : null
+  const hoverChapter = useMemo(() => {
+    if (hoverTime == null || !chapters?.length) return null
+    return [...chapters].reverse().find(chapter => chapter.start <= hoverTime) ?? null
+  }, [chapters, hoverTime])
 
   const segments = useMemo(() => {
     if (duration <= 0) return []
@@ -226,19 +230,19 @@ export function Seekbar({
         if (!seeking) commitHover(null)
       }}
       onKeyDown={onKeyDown}
-      className="group/seek relative flex h-6 w-full cursor-pointer touch-none items-center outline-none"
+      className="group/seek relative flex h-8 w-full cursor-pointer touch-none items-center outline-none"
     >
-      <div className="relative h-[3px] w-full overflow-hidden rounded-[2px] bg-white/20 transition-[height] duration-150 group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5">
+      <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/15 shadow-[inset_0_1px_1px_rgba(0,0,0,0.24)] transition-[height] duration-200 ease-[var(--ease-out)] group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5 group-active/seek:h-1.5">
         {seekLimited && downloadedFraction > 0 && (
           <div
-            className="absolute inset-y-0 left-0 bg-[var(--accent)]/25"
+            className="absolute inset-y-0 left-0 bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]"
             style={{ width: `${maxSeekPercent}%` }}
           />
         )}
         {segments.map((segment, index) => (
           <div
             key={`${segment.left}-${index}`}
-            className="absolute inset-y-0 bg-white/25"
+            className="absolute inset-y-0 bg-white/20"
             style={{ left: `${segment.left}%`, width: `${segment.width}%` }}
           />
         ))}
@@ -249,27 +253,32 @@ export function Seekbar({
               <span
                 key={`${chapter.start}-${index}`}
                 title={chapter.title}
-                className="pointer-events-none absolute top-1/2 h-3 w-[2px] -translate-y-1/2 bg-white/55"
+                className="pointer-events-none absolute inset-y-0 w-px bg-white/30"
                 style={{ left: `${(chapter.start / duration) * 100}%` }}
               />
             ))}
         <div
-          className="absolute inset-y-0 left-0 bg-[var(--accent)]"
+          className="absolute inset-y-0 left-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_82%,white_18%),var(--accent))]"
           style={{ width: `${display}%` }}
         />
       </div>
 
       <div
-        className="pointer-events-none absolute top-1/2 h-3.5 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-[2px] bg-[var(--accent)] shadow-[0_0_0_2px_rgba(0,0,0,0.45)]"
+        className={cn(
+          'pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/80 bg-white shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent),0_2px_8px_rgba(0,0,0,0.5)] transition-[opacity,transform] duration-150 ease-[var(--ease-out)]',
+          seeking
+            ? 'size-3.5 scale-100 opacity-100'
+            : 'size-3 scale-95 opacity-0 group-hover/seek:scale-100 group-hover/seek:opacity-100 group-focus-visible/seek:scale-100 group-focus-visible/seek:opacity-100',
+        )}
         style={{ left: `${display}%` }}
       />
 
       {hover !== null && hoverTime !== null && (
         <div
-          className="pointer-events-none absolute bottom-full z-20 mb-0.5 flex w-40 -translate-x-1/2 flex-col items-center gap-1.5"
-          style={{ left: `clamp(5rem, ${hover}%, calc(100% - 5rem))` }}
+          className="pointer-events-none absolute bottom-full z-30 mb-2 flex w-44 -translate-x-1/2 flex-col items-center gap-1.5"
+          style={{ left: `clamp(5.5rem, ${hover}%, calc(100% - 5.5rem))` }}
         >
-          <div className="relative aspect-video w-full overflow-hidden rounded-[4px] border border-white/15 bg-[#07080a] shadow-[0_12px_40px_rgba(0,0,0,0.7)]">
+          <div className="relative aspect-video w-full overflow-hidden rounded-[10px] border border-white/12 bg-[#07090d] shadow-[0_16px_44px_rgba(0,0,0,0.62)]">
             {thumbnail && (
               <img
                 src={thumbnail}
@@ -281,9 +290,9 @@ export function Seekbar({
               />
             )}
             {(loading || !thumbnail) && (
-              <div className="absolute inset-0 grid place-items-center">
+              <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06),transparent_70%)]">
                 {loading ? (
-                  <Loader2 className="size-4 animate-spin text-white/70" />
+                  <Loader2 className="size-4 animate-spin text-[var(--accent)]" />
                 ) : (
                   <span className="text-[9px] uppercase tracking-[0.16em] text-white/35">
                     no frame
@@ -291,9 +300,14 @@ export function Seekbar({
                 )}
               </div>
             )}
-          </div>
-          <div className="rounded-[4px] border border-white/15 bg-black px-2 py-0.5 font-mono text-[10px] tabular text-white/90 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
-            {formatTime(hoverTime)}
+            <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-5">
+              <span className="min-w-0 truncate text-[9px] font-medium text-white/65">
+                {hoverChapter?.title ?? ''}
+              </span>
+              <span className="shrink-0 rounded-full border border-white/12 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] tabular text-white/95 backdrop-blur">
+                {formatTime(hoverTime)}
+              </span>
+            </div>
           </div>
         </div>
       )}

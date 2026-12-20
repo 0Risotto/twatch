@@ -93,99 +93,121 @@ export function PlayerSlot({
         )}
 
         {streamUrl && !error && !previewable && !image && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <FileTypeIcon name={track.media.filename} className="size-10" />
-            <p className="text-sm font-semibold text-[var(--fg)]">
-              {kindLabel(kind)} preview is not available in the browser
-            </p>
-            <p className="max-w-md text-xs leading-relaxed text-[var(--muted)]">
-              The stream is ready. Open it directly or copy the URL.
-            </p>
-            <div className="mt-1 flex flex-wrap justify-center gap-2">
-              <a
-                href={streamUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary h-8 px-3 text-xs"
-              >
-                <Eye className="size-4" />
-                Open file
-              </a>
-              <Button variant="secondary" size="sm" onClick={onCopy}>
-                <Copy className="size-4" />
-                Copy stream URL
-              </Button>
+          <div className="flex h-full items-center justify-center p-5">
+            <div className="player-overlay-card flex w-full max-w-[440px] flex-col items-center gap-3 rounded-[18px] px-6 py-7 text-center text-white">
+              <span className="grid size-12 place-items-center rounded-[14px] border border-white/10 bg-white/5 text-white/60">
+                <FileTypeIcon name={track.media.filename} className="size-6" />
+              </span>
+              <p className="text-sm font-semibold tracking-[-0.01em]">
+                {kindLabel(kind)} preview is not available in the browser
+              </p>
+              <p className="max-w-sm text-xs leading-relaxed text-white/50">
+                The stream is ready. Open it directly or copy the URL.
+              </p>
+              <div className="mt-1 flex flex-wrap justify-center gap-2">
+                <a
+                  href={streamUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
+                >
+                  <Eye className="size-4" />
+                  Open file
+                </a>
+                <button
+                  type="button"
+                  onClick={onCopy}
+                  className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <Copy className="size-4" />
+                  Copy stream URL
+                </button>
+              </div>
             </div>
           </div>
         )}
 
         {preparing && !streamUrl && (
-          <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-            <div className="relative grid size-20 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--surface-2)]">
-              <PreparingIcon className="size-8 text-[var(--accent)]" />
-              <span className="absolute inset-0 animate-ping rounded-full border border-[var(--accent)] opacity-30" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-[var(--fg)]">
-                Preparing {previewable ? kindLabel(kind).toLowerCase() : 'file'}…
-              </p>
-              <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--muted)]">
-                {probingAudio
-                  ? 'Checking the file for multiple audio tracks before playback starts.'
-                  : download
-                    ? waitingForPeers
-                      ? 'Waiting for peers. The preview starts automatically once data starts moving.'
-                      : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'
-                    : 'Preparing local playback…'}
-              </p>
-            </div>
-            {download && (
-              <div className="w-56">
-                <ProgressBar progress={download.progress} tone="stream" />
-                <p className="mt-2 font-mono text-[10px] tabular text-[var(--muted)]">
-                  {formatPercent(download.progress)} · {formatSpeed(download.speed)} ·{' '}
-                  {download.peers} peers · {formatEta(download.etaSeconds)} left
+          <div className="flex h-full items-center justify-center p-5">
+            <div className="player-overlay-card flex w-full max-w-[420px] flex-col items-center gap-4 rounded-[18px] px-6 py-7 text-center text-white">
+              <div className="relative grid size-16 place-items-center rounded-[18px] border border-[var(--accent)]/20 bg-[var(--accent-soft)]">
+                <PreparingIcon className="size-7 text-[var(--accent)]" />
+                <span className="absolute inset-0 animate-ping rounded-[18px] border border-[var(--accent)]/25" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold tracking-[-0.01em]">
+                  Preparing {previewable ? kindLabel(kind).toLowerCase() : 'file'}…
+                </p>
+                <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-white/50">
+                  {probingAudio
+                    ? 'Checking the file for multiple audio tracks before playback starts.'
+                    : download
+                      ? waitingForPeers
+                        ? 'Waiting for peers. The preview starts automatically once data starts moving.'
+                        : 'Waiting for the first pieces from the swarm. The preview starts automatically once the first bytes are available.'
+                      : 'Preparing local playback…'}
                 </p>
               </div>
-            )}
+              {download && (
+                <div className="w-full max-w-[240px]">
+                  <ProgressBar progress={download.progress} tone="stream" />
+                  <p className="mt-2 font-mono text-[10px] tabular text-white/45">
+                    {formatPercent(download.progress)} · {formatSpeed(download.speed)} ·{' '}
+                    {download.peers} peers · {formatEta(download.etaSeconds)} left
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {error && !dockActive && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <AlertTriangle className="size-7 text-[var(--warning)]" />
-            <p className="text-sm font-semibold text-[var(--fg)]">
-              {image
-                ? 'Could not load this image'
-                : audio
-                  ? 'This audio codec cannot play in the browser'
-                  : 'This video container cannot play in the browser'}
-            </p>
-            <p className="max-w-md text-xs leading-relaxed text-[var(--muted)]">
-              The stream is ready. Open the file directly, or copy the stream URL.
-            </p>
-            <div className="mt-1 flex flex-wrap justify-center gap-2">
-              {streamUrl && (
-                <Button variant="secondary" size="sm" onClick={player.retry}>
-                  <Play className="size-4" />
-                  Retry
-                </Button>
-              )}
-              {streamUrl && (
-                <a
-                  href={streamUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-secondary h-8 px-3 text-xs"
+          <div className="flex h-full items-center justify-center p-5">
+            <div className="player-overlay-card flex w-full max-w-[460px] flex-col items-center gap-3 rounded-[18px] px-6 py-7 text-center text-white">
+              <span className="grid size-12 place-items-center rounded-full bg-[var(--warning-soft)] text-[var(--warning)]">
+                <AlertTriangle className="size-5" />
+              </span>
+              <p className="text-sm font-semibold tracking-[-0.01em]">
+                {image
+                  ? 'Could not load this image'
+                  : audio
+                    ? 'This audio codec cannot play in the browser'
+                    : 'This video container cannot play in the browser'}
+              </p>
+              <p className="max-w-sm text-xs leading-relaxed text-white/50">
+                The stream is ready. Open the file directly, or copy the stream URL.
+              </p>
+              <div className="mt-1 flex flex-wrap justify-center gap-2">
+                {streamUrl && (
+                  <button
+                    type="button"
+                    onClick={player.retry}
+                    className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
+                  >
+                    <Play className="size-4" />
+                    Retry
+                  </button>
+                )}
+                {streamUrl && (
+                  <a
+                    href={streamUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <Eye className="size-4" />
+                    Open file
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={onCopy}
+                  className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
                 >
-                  <Eye className="size-4" />
-                  Open file
-                </a>
-              )}
-              <Button variant="secondary" size="sm" onClick={onCopy}>
-                <Copy className="size-4" />
-                Copy stream URL
-              </Button>
+                  <Copy className="size-4" />
+                  Copy stream URL
+                </button>
+              </div>
             </div>
           </div>
         )}

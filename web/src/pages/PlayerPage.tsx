@@ -193,33 +193,35 @@ export function PlayerPage() {
         onCopy={() => void copyStream()}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-4 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 sm:p-7">
-        <button
-          type="button"
-          onClick={goBack}
-          aria-label="Back"
-          className="pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/45 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
-        >
-          <ArrowLeft className="size-[18px]" />
-        </button>
-        <div className="min-w-0 pt-0.5">
-          <h1 className="truncate text-base font-semibold text-white sm:text-lg">
-            {displayTrack?.title}
-          </h1>
-          <p className="mt-1 truncate text-xs text-white/55 sm:text-[13px]">
-            {displayTrack?.subtitle} · {formatBytes(displayTrack?.size ?? 0)}
-          </p>
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-3 p-3 sm:p-5">
+        <div className="player-surface pointer-events-auto flex min-w-0 max-w-[min(78vw,640px)] items-center gap-2.5 rounded-[16px] p-1.5 pr-4">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Back"
+            className="grid size-10 shrink-0 place-items-center rounded-[12px] text-white/75 transition-[background-color,color,transform] duration-150 hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/70"
+          >
+            <ArrowLeft className="size-[18px]" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-white sm:text-[15px]">
+              {displayTrack?.title}
+            </h1>
+            <p className="mt-0.5 truncate text-[10px] text-white/45 sm:text-[11px]">
+              {displayTrack?.subtitle} · {formatBytes(displayTrack?.size ?? 0)}
+            </p>
+          </div>
         </div>
-        <div className="pointer-events-auto ml-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
           {streamUrl && (
             <button
               type="button"
               onClick={() => void copyStream()}
               aria-label="Copy stream URL"
               title="Copy stream URL"
-              className="grid size-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white/75 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+              className="player-surface grid size-10 place-items-center rounded-[14px] text-white/70 transition-[border-color,color,transform] duration-150 hover:border-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/70"
             >
-              <Copy className="size-[18px]" />
+              <Copy className="size-[17px]" />
             </button>
           )}
           {streamUrl && !previewable && (
@@ -227,7 +229,7 @@ export function PlayerPage() {
               href={streamUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex h-10 items-center gap-2 rounded-full border border-white/15 bg-black/45 px-4 text-[13px] text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+              className="player-surface flex h-10 items-center gap-2 rounded-[14px] px-3.5 text-xs font-semibold text-white/80 transition-[border-color,color] duration-150 hover:border-white/20 hover:text-white"
             >
               <Eye className="size-4" />
               Open file

@@ -5,6 +5,7 @@ import {
   ListVideo,
   Loader2,
   Maximize2,
+  Music2,
   Pause,
   Play,
   TriangleAlert,
@@ -97,11 +98,14 @@ function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration:
   const { elapsed, remaining } = formatPlaybackTimes(currentTime, duration)
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
   return (
-    <div className="mt-1 flex items-center gap-2">
-      <div className="h-[2px] flex-1 overflow-hidden rounded-[1px] bg-white/20">
-        <div className="h-full bg-[var(--accent)]" style={{ width: `${progress}%` }} />
+    <div className="mt-1.5 flex items-center gap-2">
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+        <div
+          className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200 ease-linear"
+          style={{ width: `${progress}%` }}
+        />
       </div>
-      <span className="shrink-0 font-mono text-[9px] tabular text-white/60">
+      <span className="shrink-0 font-mono text-[9px] tabular text-white/50">
         {elapsed} / {remaining}
       </span>
     </div>
@@ -138,13 +142,13 @@ function NextUpOverlay({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.18 }}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md sm:p-6"
     >
       <m.div
         initial={{ opacity: 0, y: 10, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
-        className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl"
+        className="player-overlay-card w-full max-w-[460px] overflow-hidden rounded-[18px] text-white"
       >
         {detail?.thumbnail ? (
           <div className="relative aspect-video w-full overflow-hidden bg-black">
@@ -156,24 +160,25 @@ function NextUpOverlay({
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
           </div>
         ) : (
-          <div className="grid aspect-video w-full place-items-center bg-white/5 text-white/25">
+          <div className="grid aspect-video w-full place-items-center bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.07),transparent_70%)] text-white/25">
             <ListVideo className="size-8" />
           </div>
         )}
-        <div className="h-[3px] w-full bg-white/10">
+        <div className="h-1 w-full bg-white/8">
           <div
-            className="h-full bg-[var(--accent)] transition-[width] duration-1000 ease-linear"
+            className="h-full rounded-r-full bg-[var(--accent)] transition-[width] duration-1000 ease-linear"
             style={{ width: `${(remaining / NEXT_UP_SECONDS) * 100}%` }}
           />
         </div>
         <div className="space-y-3 p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+          <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+            <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
             Up next · playing in {remaining}s
           </p>
-          <h3 className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">{label}</h3>
+          <h3 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">{label}</h3>
           {detail?.description && (
             <p className="line-clamp-3 text-[13px] leading-relaxed text-white/55">
               {detail.description}
@@ -183,7 +188,7 @@ function NextUpOverlay({
             <button
               type="button"
               onClick={onPlayNow}
-              className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:brightness-110"
+              className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] shadow-[0_8px_24px_color-mix(in_srgb,var(--accent)_28%,transparent)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
             >
               <Play className="size-3.5 fill-current" />
               Play now
@@ -191,7 +196,7 @@ function NextUpOverlay({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex h-9 items-center rounded-[8px] border border-white/15 px-4 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white"
+              className="inline-flex h-10 items-center rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             >
               Cancel
             </button>
@@ -261,9 +266,10 @@ function DiagnosticsOverlay({
     <div
       role="status"
       aria-label="Playback diagnostics"
-      className="pointer-events-none absolute left-3 top-20 z-30 w-60 rounded-[8px] border border-white/15 bg-black/85 p-3 font-mono text-[10px] text-white/80 shadow-xl"
+      className="player-surface pointer-events-none absolute left-4 top-24 z-30 w-64 rounded-[12px] p-3 font-mono text-[10px] text-white/80"
     >
-      <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+      <p className="mb-2 flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+        <span className="size-1.5 rounded-full bg-[var(--accent)]" />
         Playback diagnostics
       </p>
       <dl className="space-y-1">
@@ -466,6 +472,18 @@ export function PlayerStage({
     showControls(true)
     return () => window.clearTimeout(hideTimer.current)
   }, [menuOpen, showControls, state.paused])
+
+  useEffect(() => {
+    const root = document.documentElement
+    const open =
+      !compact &&
+      (menuOpen || playlistOpen || shortcutsOpen || nextUpOpen || dragOver || state.error)
+    if (open) root.dataset.playerMenuOpen = 'true'
+    else delete root.dataset.playerMenuOpen
+    return () => {
+      delete root.dataset.playerMenuOpen
+    }
+  }, [compact, dragOver, menuOpen, nextUpOpen, playlistOpen, shortcutsOpen, state.error])
 
   useEffect(() => {
     if (!player.state.resumed) {
@@ -697,7 +715,7 @@ export function PlayerStage({
             />
           )}
           <div
-            className="absolute right-4 top-[72px] z-30 sm:right-7 sm:top-[84px]"
+            className="absolute right-3 top-[76px] z-30 sm:right-5 sm:top-[92px]"
             data-player-controls
           >
             <button
@@ -705,23 +723,23 @@ export function PlayerStage({
               aria-label="Playlist"
               aria-expanded={playlistOpen}
               onClick={() => setPlaylistOpen(open => !open)}
-              className="flex items-center gap-2 rounded-[10px] border border-white/15 bg-black/70 px-3.5 py-2 text-[13px] font-medium text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/90 hover:text-white"
+              className="player-surface flex items-center gap-2 rounded-[12px] px-3 py-2 text-xs font-semibold text-white/85 transition-[border-color,color] duration-150 hover:border-white/20 hover:text-white"
             >
               <ListVideo className="size-4 text-[var(--accent)]" />
               <span>Episodes</span>
-              <span className="font-mono text-[11px] text-white/45">
+              <span className="rounded-full border border-white/8 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] tabular text-white/45">
                 {Math.max(1, queueIndex + 1)} / {queue.length}
               </span>
             </button>
             {playlistOpen && (
-              <div className="absolute right-0 mt-3 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-[12px] border border-white/15 bg-black p-2.5 shadow-2xl">
-                <div className="flex items-center justify-between px-2.5 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
+              <div className="player-popover absolute right-0 mt-2.5 w-[400px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] p-1.5 text-white">
+                <div className="player-popover-label flex items-center justify-between">
                   <span>Episodes</span>
-                  <span>
+                  <span className="font-mono tabular text-white/35">
                     {Math.max(1, queueIndex + 1)} / {queue.length}
                   </span>
                 </div>
-                <div className="max-h-[420px] overflow-y-auto">
+                <div className="max-h-[420px] overflow-y-auto p-0.5">
                   {queue.map((file, index) => {
                     const detail = detailByIndex.get(file.index)
                     const label = detail
@@ -740,13 +758,18 @@ export function PlayerStage({
                         }}
                         aria-current={index === queueIndex ? 'true' : undefined}
                         className={cn(
-                          'flex w-full items-start gap-3 rounded-[8px] p-2.5 text-left transition-colors hover:bg-white/10',
+                          'flex w-full items-start gap-3 rounded-[10px] p-2 text-left transition-colors duration-150 hover:bg-white/8',
                           index === queueIndex
-                            ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
-                            : 'text-white/70 hover:text-white',
+                            ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-white ring-1 ring-inset ring-[var(--accent)]/25'
+                            : 'text-white/65 hover:text-white',
                         )}
                       >
-                        <span className="relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[4px] border border-white/10 bg-white/5">
+                        <span
+                          className={cn(
+                            'relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[8px] border bg-white/5',
+                            index === queueIndex ? 'border-[var(--accent)]/45' : 'border-white/10',
+                          )}
+                        >
                           {detail?.thumbnail ? (
                             <img
                               src={detail.thumbnail}
@@ -767,7 +790,7 @@ export function PlayerStage({
                             {label}
                           </span>
                           {showSubtitle && detail && (
-                            <span className="mt-1 block truncate font-mono text-[10px] text-white/40">
+                            <span className="mt-1 block truncate font-mono text-[10px] text-white/35">
                               {detail.subtitle}
                             </span>
                           )}
@@ -777,7 +800,7 @@ export function PlayerStage({
                             </span>
                           )}
                         </span>
-                        <span className="shrink-0 pt-0.5 font-mono text-[10px] tabular text-white/35">
+                        <span className="shrink-0 pt-0.5 font-mono text-[10px] tabular text-white/30">
                           {formatBytes(file.size)}
                         </span>
                       </button>
@@ -793,50 +816,66 @@ export function PlayerStage({
       {kind === 'audio' && streamUrl && !state.error && (
         <div
           className={cn(
-            'absolute inset-0 flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--warning)_14%,transparent),transparent_68%)]',
-            compact ? 'gap-2 p-4' : 'gap-6 p-8',
+            'absolute inset-0 flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_32%,color-mix(in_srgb,var(--accent)_16%,transparent),transparent_54%),linear-gradient(180deg,#07090e_0%,#0c1018_52%,#07090d_100%)]',
+            compact ? 'gap-1 px-4 pb-16 pt-8' : 'gap-6 px-8 pb-36 pt-24 sm:gap-7 sm:pb-40',
           )}
         >
-          {coverUrl ? (
-            <img
-              src={coverUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              className={cn(
-                'rounded-[var(--radius-lg)] border border-white/10 object-cover shadow-[0_24px_80px_rgba(0,0,0,0.6)]',
-                compact ? 'h-20 w-20' : 'h-44 w-44',
-              )}
-            />
-          ) : (
-            <div
-              className={cn(
-                'relative grid place-items-center rounded-full border border-white/15 bg-white/5',
-                compact ? 'size-20' : 'size-40',
-              )}
-            >
-              <div className="absolute inset-3 rounded-full border border-white/10" />
-              <Play
-                className={
-                  compact ? 'size-7 text-[var(--warning)]' : 'size-10 text-[var(--warning)]'
-                }
-              />
+          {!compact && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+              <span className="absolute left-1/2 top-[24%] size-[360px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent)]/10 blur-[96px]" />
+              <span className="absolute left-[58%] top-[32%] size-[220px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--warning)]/8 blur-[80px]" />
             </div>
           )}
-          <div className={cn('text-center', compact ? 'max-w-[14rem]' : 'max-w-lg')}>
-            <p className={cn('truncate font-semibold text-white', compact ? 'text-xs' : 'text-sm')}>
-              {track.title}
-            </p>
-            <p className={cn('mt-1 truncate text-white/55', compact ? 'text-[10px]' : 'text-xs')}>
-              {track.subtitle}
-            </p>
+
+          <div className="relative">
+            {coverUrl ? (
+              <img
+                src={coverUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className={cn(
+                  'relative rounded-[18px] border border-white/12 object-cover shadow-[0_28px_90px_rgba(0,0,0,0.65)]',
+                  compact ? 'h-20 w-20 rounded-[12px]' : 'h-48 w-48 sm:h-56 sm:w-56',
+                )}
+              />
+            ) : (
+              <div
+                className={cn(
+                  'relative grid place-items-center overflow-hidden border border-white/12 bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_28%,#11151f),#0b0e15)] shadow-[0_28px_90px_rgba(0,0,0,0.55)]',
+                  compact ? 'size-14 rounded-[14px]' : 'size-48 rounded-[26px] sm:size-56',
+                )}
+              >
+                <div className="absolute inset-3 rounded-[22px] border border-white/8" />
+                <Music2
+                  className={cn(
+                    'relative text-[var(--accent)] drop-shadow-[0_8px_24px_color-mix(in_srgb,var(--accent)_35%,transparent)]',
+                    compact ? 'size-6' : 'size-14',
+                  )}
+                />
+              </div>
+            )}
           </div>
+
+          {!compact && (
+            <div className="relative max-w-xl text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-white/55">
+                <Music2 className="size-3 text-[var(--accent)]" />
+                Audio
+              </span>
+              <p className="mt-3 truncate text-xl font-semibold tracking-[-0.02em] text-white sm:text-2xl">
+                {track.title}
+              </p>
+              <p className="mt-1.5 truncate text-sm text-white/50">{track.subtitle}</p>
+            </div>
+          )}
+
           {track.media.playback === 'hls' ? (
             <VideoSurface
               source={streamUrl}
               mediaRef={mediaRef}
               autoPlay={autoPlay}
               containerClassName="absolute inset-0"
-              className="h-full w-full pointer-events-none opacity-0"
+              className="pointer-events-none h-full w-full opacity-0"
               onHlsAudioController={setAudioController}
               preferenceKey={trackPreferenceKey(track)}
               errorCopy={{
@@ -874,23 +913,26 @@ export function PlayerStage({
           role="status"
           aria-label="Buffer health"
           title="Playback buffer ahead"
-          className="pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border border-[var(--warning)]/40 bg-black/70 px-2.5 py-1 font-mono text-[10px] text-[var(--warning)] shadow-lg backdrop-blur sm:right-7"
+          className={cn(
+            'player-surface pointer-events-none absolute z-40 flex items-center gap-2 rounded-full px-3 py-1.5 font-mono text-[10px] text-white/75',
+            compact ? 'right-2 top-2' : 'left-1/2 top-[76px] -translate-x-1/2 sm:top-[88px]',
+          )}
         >
-          <span className="size-1.5 rounded-full bg-[var(--warning)]" />
+          <span className="size-1.5 animate-pulse rounded-full bg-[var(--warning)]" />
           <span>Buffering…</span>
         </div>
       )}
 
       {showBuffering && !hasStarted && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+        <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center">
           <div
             className={cn(
-              'flex items-center justify-center gap-2 rounded-full border border-white/10 bg-black/55 font-semibold uppercase tracking-[0.08em] text-white/75 shadow-lg backdrop-blur-md',
+              'player-surface flex items-center justify-center gap-2.5 rounded-full font-semibold uppercase tracking-[0.12em] text-white/80',
               compact ? 'px-3 py-2 text-[9px]' : 'px-4 py-2.5 text-[10px]',
             )}
           >
             <Loader2
-              className={cn('animate-spin text-white/85', compact ? 'size-3.5' : 'size-4')}
+              className={cn('animate-spin text-[var(--accent)]', compact ? 'size-3.5' : 'size-4')}
             />
             <span>Loading stream</span>
           </div>
@@ -898,58 +940,83 @@ export function PlayerStage({
       )}
 
       {state.error && (
-        <div
-          className={cn(
-            'absolute inset-0 flex flex-col items-center justify-center bg-black/85 text-center text-white',
-            compact ? 'gap-2 px-4' : 'gap-3 px-6',
-          )}
-        >
-          <TriangleAlert
-            className={compact ? 'size-5 text-[var(--warning)]' : 'size-8 text-[var(--warning)]'}
-          />
-          <p className={cn('font-semibold', compact ? 'text-xs' : 'text-sm')}>
-            {kind === 'audio'
-              ? 'Audio codec unsupported'
-              : kind === 'image'
-                ? 'Could not load this image'
-                : 'Container cannot play in the browser'}
-          </p>
-          {!compact && (
-            <p className="max-w-md text-xs leading-relaxed text-white/60">
-              The stream is ready. Retry, or download the file and play it locally.
-            </p>
-          )}
-          {!compact && player.state.errorDetails && (
-            <p className="max-w-lg break-all font-mono text-[10px] leading-relaxed text-white/35">
-              {player.state.errorDetails}
-            </p>
-          )}
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={player.retry}
-              className="rounded-[8px] border border-white/20 bg-white/10 px-4 py-2 text-[13px] text-white hover:bg-white/20"
-            >
-              Retry
-            </button>
-            {streamUrl && (
-              <a
-                href={streamUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/80 hover:bg-white/10"
-              >
-                Open file
-              </a>
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4 text-center text-white backdrop-blur-sm">
+          <div
+            className={cn(
+              'player-overlay-card flex w-full flex-col items-center',
+              compact
+                ? 'max-w-[18rem] gap-2 rounded-[14px] px-4 py-4'
+                : 'max-w-[480px] gap-3 rounded-[18px] px-6 py-6',
             )}
-            <button
-              type="button"
-              onClick={copyErrorDetails}
-              className="inline-flex items-center gap-1.5 rounded-[8px] border border-white/20 px-4 py-2 text-[13px] text-white/75 hover:bg-white/10 hover:text-white"
+          >
+            <span
+              className={cn(
+                'grid place-items-center rounded-full bg-[var(--warning-soft)] text-[var(--warning)]',
+                compact ? 'size-9' : 'size-12',
+              )}
             >
-              <Copy className="size-3.5" />
-              {copiedError ? 'Copied' : 'Copy details'}
-            </button>
+              <TriangleAlert className={compact ? 'size-4' : 'size-5'} />
+            </span>
+            <p
+              className={cn('font-semibold tracking-[-0.01em]', compact ? 'text-xs' : 'text-base')}
+            >
+              {kind === 'audio'
+                ? 'Audio codec unsupported'
+                : kind === 'image'
+                  ? 'Could not load this image'
+                  : 'Container cannot play in the browser'}
+            </p>
+            {!compact && (
+              <p className="max-w-md text-xs leading-relaxed text-white/55">
+                The stream is ready. Retry, or download the file and play it locally.
+              </p>
+            )}
+            {!compact && player.state.errorDetails && (
+              <p className="max-h-24 w-full overflow-auto break-all rounded-[10px] border border-white/8 bg-black/25 p-2.5 text-left font-mono text-[10px] leading-relaxed text-white/40">
+                {player.state.errorDetails}
+              </p>
+            )}
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-center gap-2',
+                compact ? 'mt-0.5' : 'mt-1',
+              )}
+            >
+              <button
+                type="button"
+                onClick={player.retry}
+                className={cn(
+                  'rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]',
+                  compact ? 'h-8 text-xs' : 'h-10',
+                )}
+              >
+                Retry
+              </button>
+              {streamUrl && (
+                <a
+                  href={streamUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={cn(
+                    'inline-flex items-center rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white',
+                    compact ? 'h-8 text-xs' : 'h-10',
+                  )}
+                >
+                  Open file
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={copyErrorDetails}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-[10px] border border-white/12 bg-white/5 px-4 text-[13px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white',
+                  compact ? 'h-8 text-xs' : 'h-10',
+                )}
+              >
+                <Copy className="size-3.5" />
+                {copiedError ? 'Copied' : 'Copy details'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -966,7 +1033,8 @@ export function PlayerStage({
       )}
 
       {!compact && resumedNotice && (
-        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-[8px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
+        <div className="player-surface absolute left-1/2 top-[76px] z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full px-3 py-1.5 text-[11px] text-white/85 sm:top-[88px]">
+          <span className="size-1.5 rounded-full bg-[var(--accent)]" />
           <span>Resumed playback</span>
           <button
             type="button"
@@ -974,7 +1042,7 @@ export function PlayerStage({
               player.seek(0)
               setResumedNotice(false)
             }}
-            className="rounded-[4px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+            className="rounded-full bg-[var(--accent)] px-2.5 py-1 text-[10px] font-semibold text-[var(--accent-fg)] transition-[filter] hover:brightness-110"
           >
             Start over
           </button>
@@ -982,7 +1050,7 @@ export function PlayerStage({
             type="button"
             aria-label="Dismiss resumed notice"
             onClick={() => setResumedNotice(false)}
-            className="text-white/45 hover:text-white"
+            className="grid size-5 place-items-center rounded-full text-white/40 transition-colors hover:bg-white/8 hover:text-white"
           >
             <X className="size-3.5" />
           </button>
@@ -990,17 +1058,19 @@ export function PlayerStage({
       )}
 
       {touchGestures.feedback && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-white/15 bg-black/80 px-4 py-2.5 text-[15px] font-semibold text-white shadow-xl">
+        <div className="player-overlay-card pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-white">
           {touchGestures.feedback}
         </div>
       )}
 
       {dragOver && !compact && (
-        <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-2 border-dashed border-[var(--accent)] bg-black/80 p-6 text-center text-white">
-          <div>
-            <Upload className="mx-auto size-8 text-[var(--accent)]" />
-            <p className="mt-3 text-lg font-semibold">Drop subtitle file</p>
-            <p className="mt-1 text-sm text-white/55">SRT, VTT, ASS, or SSA</p>
+        <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center bg-black/70 p-5 text-center text-white backdrop-blur-md">
+          <div className="player-overlay-card flex flex-col items-center rounded-[18px] border-2 border-dashed border-[var(--accent)]/55 px-8 py-7">
+            <span className="grid size-12 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+              <Upload className="size-6" />
+            </span>
+            <p className="mt-3 text-lg font-semibold tracking-[-0.02em]">Drop subtitle file</p>
+            <p className="mt-1 text-sm text-white/50">SRT, VTT, ASS, or SSA</p>
           </div>
         </div>
       )}
@@ -1017,14 +1087,14 @@ export function PlayerStage({
       {shortcutsOpen && !compact && (
         <div
           data-player-controls
-          className="absolute inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"
+          className="absolute inset-0 z-50 grid place-items-center bg-black/65 p-4 backdrop-blur-md"
           onClick={() => setShortcutsOpen(false)}
         >
           <div
-            className="w-full max-w-[560px] rounded-[12px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
+            className="player-overlay-card w-full max-w-[580px] rounded-[18px] p-5 text-white"
             onClick={event => event.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold tracking-[-0.02em]">Player shortcuts</h3>
                 <p className="mt-0.5 text-xs text-white/45">Press Esc or ? to close</p>
@@ -1033,19 +1103,19 @@ export function PlayerStage({
                 type="button"
                 aria-label="Close shortcuts"
                 onClick={() => setShortcutsOpen(false)}
-                className="grid size-8 place-items-center rounded-[6px] text-white/60 hover:bg-white/10 hover:text-white"
+                className="grid size-8 place-items-center rounded-[9px] text-white/55 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/70"
               >
                 <X className="size-4" />
               </button>
             </div>
-            <dl className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+            <dl className="mt-4 grid gap-x-6 gap-y-0 sm:grid-cols-2">
               {PLAYER_SHORTCUTS.map(([keys, label]) => (
                 <div
                   key={keys}
-                  className="flex items-center justify-between gap-3 border-b border-white/8 py-1.5 last:border-0"
+                  className="flex items-center justify-between gap-3 border-b border-white/6 py-2 last:border-0 sm:[&:nth-last-child(2)]:border-0"
                 >
-                  <dt className="text-[12px] text-white/75">{label}</dt>
-                  <dd className="whitespace-nowrap rounded-[4px] border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+                  <dt className="text-[12px] text-white/70">{label}</dt>
+                  <dd className="whitespace-nowrap rounded-[6px] border border-white/12 bg-white/7 px-1.5 py-0.5 font-mono text-[10px] text-white/80">
                     {keys}
                   </dd>
                 </div>
@@ -1064,27 +1134,29 @@ export function PlayerStage({
               aria-label="Play"
               className="group/play absolute inset-0 z-10 grid place-items-center"
             >
-              <Play className="ml-0.5 size-8 fill-current text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/play:scale-110" />
+              <span className="grid size-16 place-items-center rounded-full border border-white/12 bg-black/40 text-white shadow-[0_18px_50px_rgba(0,0,0,0.5)] backdrop-blur-md transition-[transform,background-color] duration-200 ease-[var(--ease-out)] group-hover/play:scale-105 group-hover/play:bg-black/60 sm:size-[72px]">
+                <Play className="ml-1 size-7 fill-current sm:size-8" />
+              </span>
             </button>
           )}
 
           {compact ? (
-            <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-2.5 pb-2 pt-8">
-              <div className="flex items-center gap-2">
+            <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2 pb-2 pt-9">
+              <div className="flex items-center gap-2 rounded-[12px] border border-white/8 bg-black/35 px-1.5 py-1.5 backdrop-blur-md">
                 <button
                   type="button"
                   onClick={player.toggle}
                   aria-label={state.paused ? 'Play' : 'Pause'}
-                  className="grid size-8 shrink-0 place-items-center text-white/90 hover:text-white"
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[0_4px_14px_color-mix(in_srgb,var(--accent)_30%,transparent)] transition-[filter,transform] hover:brightness-110 active:scale-95"
                 >
                   {state.paused ? (
-                    <Play className="ml-0.5 size-4 fill-current" />
+                    <Play className="ml-0.5 size-3.5 fill-current" />
                   ) : (
-                    <Pause className="size-4 fill-current" />
+                    <Pause className="size-3.5 fill-current" />
                   )}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-semibold text-white">{track.title}</p>
+                  <p className="truncate text-[11px] font-semibold text-white/95">{track.title}</p>
                   <CompactPlayerClock clock={player.clock} duration={state.duration} />
                 </div>
                 {onExpand && (
@@ -1093,7 +1165,7 @@ export function PlayerStage({
                     onClick={onExpand}
                     aria-label="Expand player"
                     title="Expand player"
-                    className="grid size-7 shrink-0 place-items-center rounded-[2px] text-white/75 hover:bg-white/10 hover:text-white"
+                    className="grid size-7 shrink-0 place-items-center rounded-[8px] text-white/65 transition-colors hover:bg-white/10 hover:text-white"
                   >
                     <Maximize2 className="size-3.5" />
                   </button>
@@ -1104,7 +1176,7 @@ export function PlayerStage({
                     onClick={onClose}
                     aria-label="Close player"
                     title="Close player"
-                    className="grid size-7 shrink-0 place-items-center rounded-[2px] text-white/75 hover:bg-white/10 hover:text-white"
+                    className="grid size-7 shrink-0 place-items-center rounded-[8px] text-white/65 transition-colors hover:bg-white/10 hover:text-white"
                   >
                     <X className="size-4" />
                   </button>
@@ -1112,12 +1184,7 @@ export function PlayerStage({
               </div>
             </div>
           ) : (
-            <div
-              className={cn(
-                'player-controls transition-opacity duration-200',
-                showOverlay ? 'opacity-100' : 'pointer-events-none opacity-0',
-              )}
-            >
+            <div className="player-controls">
               <PlayerControls
                 state={state}
                 clock={player.clock}
