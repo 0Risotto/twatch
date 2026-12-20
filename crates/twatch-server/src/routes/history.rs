@@ -52,7 +52,13 @@ pub async fn save_progress(
     State(state): State<AppState>,
     Json(request): Json<ProgressRequest>,
 ) -> Json<OkResponse> {
-    state.gateway.save_progress(&request.url, &request.file, request.position, request.duration);
+    state.gateway.save_progress_with_session(
+        &request.url,
+        &request.file,
+        request.position,
+        request.duration,
+        request.session_started_at,
+    );
     Json(OkResponse { ok: true })
 }
 

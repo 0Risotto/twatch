@@ -57,6 +57,8 @@ pub struct ProgressRequest {
     pub file: String,
     pub position: f64,
     pub duration: f64,
+    #[serde(rename = "sessionStartedAt", default)]
+    pub session_started_at: u64,
 }
 
 #[derive(Debug, Deserialize)]

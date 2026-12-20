@@ -371,12 +371,21 @@ fn gateway(dir: &Path) -> Arc<Gateway> {
 }
 
 fn gateway_with_torrent(dir: &Path, torrent: Arc<dyn TorrentPort>) -> Arc<Gateway> {
-    let config = Config {
+    gateway_with_config(dir, |_| {}, torrent)
+}
+
+fn gateway_with_config(
+    dir: &Path,
+    adjust: impl FnOnce(&mut Config),
+    torrent: Arc<dyn TorrentPort>,
+) -> Arc<Gateway> {
+    let mut config = Config {
         config_dir: dir.join("config"),
         download_dir: dir.join("downloads"),
         session_path: dir.join("session"),
         ..Config::default()
     };
+    adjust(&mut config);
     std::fs::create_dir_all(&config.config_dir).unwrap();
     std::fs::create_dir_all(&config.download_dir).unwrap();
     std::fs::create_dir_all(&config.session_path).unwrap();
@@ -883,6 +892,55 @@ async fn progress_controls_clear_resume_points_and_mark_watched() {
     assert!(!entry.watched);
     assert!(entry.watched_files.is_empty());
     assert!(entry.progress.is_empty());
+}
+
+#[tokio::test]
+async fn stale_playback_sessions_cannot_overwrite_newer_progress() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+
+    gateway.save_progress_with_session("magnet:test", "one.bin", 90.0, 100.0, 200);
+    gateway.save_progress_with_session("magnet:test", "one.bin", 12.0, 100.0, 100);
+
+    let entry = &gateway.history()[0];
+    assert!((entry.progress.get("one.bin").unwrap().position - 90.0).abs() < f64::EPSILON);
+    assert_eq!(gateway.downloads()[0].resume_position, Some(90.0));
+
+    gateway.save_progress_with_session("magnet:test", "one.bin", 95.0, 100.0, 300);
+    let entry = &gateway.history()[0];
+    assert!((entry.progress.get("one.bin").unwrap().position - 95.0).abs() < f64::EPSILON);
+}
+
+#[tokio::test]
+async fn clearing_history_also_clears_local_progress_without_deleting_files() {
+    let dir = temp_dir();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let path = downloads.join("Movie.Sample.mp4");
+    std::fs::write(&path, b"media bytes").unwrap();
+    let gateway = gateway_with_config(
+        &dir,
+        |config| {
+            config.download_dir = downloads.clone();
+        },
+        Arc::new(MockTorrent::new()),
+    );
+    let entry = gateway.library().into_iter().next().expect("library entry");
+    gateway.save_progress_with_session(
+        &format!("library:{}", entry.id),
+        &entry.name,
+        45.0,
+        100.0,
+        10,
+    );
+    assert!(gateway.local_progress().contains_key(&entry.id));
+
+    let report = gateway.clear_history();
+    assert_eq!(report.deleted, 0);
+    assert!(gateway.local_progress().is_empty());
+    assert!(path.is_file());
 }
 
 #[tokio::test]

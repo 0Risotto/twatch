@@ -97,9 +97,25 @@ impl Gateway {
     pub(super) fn clear_local_progress(&self, library_id: &str) {
         let config_dir = self.config().config_dir;
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
-        if local.remove(library_id).is_some() {
+        let removed = local.remove(library_id).is_some();
+        if removed {
             log_save(write_private_json(&config_dir.join(LOCAL_PROGRESS_FILE), &*local));
         }
+        drop(local);
+        self.progress_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&format!("library:{library_id}"));
+    }
+
+    pub(super) fn clear_all_local_progress(&self) {
+        let config_dir = self.config().config_dir;
+        let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
+        if local.is_empty() {
+            return;
+        }
+        local.clear();
+        log_save(write_private_json(&config_dir.join(LOCAL_PROGRESS_FILE), &*local));
     }
 }
 

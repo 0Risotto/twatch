@@ -1135,6 +1135,24 @@ async fn local_progress_feeds_continue_watching_and_resume_positions() {
 
     let response = app
         .clone()
+        .oneshot(json_request("POST", "/api/history/clear", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let response =
+        app.clone().oneshot(request("/api/continue-watching", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let watching: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(watching, serde_json::json!([]));
+    assert!(downloads.join("Show.Name.S01E02.1080p.mkv").is_file());
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+    assert!(entries[0]["resumePosition"].is_null());
+
+    let response = app
+        .clone()
         .oneshot(json_request(
             "PUT",
             "/api/history/progress",

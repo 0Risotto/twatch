@@ -196,8 +196,20 @@ export const api = {
   deleteHistoryEntries: (urls: string[]) => post<DeleteReport>('/api/history/delete', { urls }),
   clearHistory: () => post<DeleteReport>('/api/history/clear'),
   openHistory: (url: string) => post<SessionSnapshot>('/api/history/open', { url }),
-  saveProgress: (url: string, file: string, position: number, duration: number) =>
-    put<{ ok: boolean }>('/api/history/progress', { url, file, position, duration }),
+  saveProgress: (
+    url: string,
+    file: string,
+    position: number,
+    duration: number,
+    sessionStartedAt = 0,
+  ) =>
+    put<{ ok: boolean }>('/api/history/progress', {
+      url,
+      file,
+      position,
+      duration,
+      ...(sessionStartedAt > 0 ? { sessionStartedAt } : {}),
+    }),
   resetProgress: (target: { source: 'history' | 'library'; url?: string; libraryId?: string }) =>
     post<{ ok: boolean }>('/api/progress/reset', target),
   setHistoryWatched: (url: string, watched: boolean) =>

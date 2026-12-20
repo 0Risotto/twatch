@@ -23,6 +23,7 @@ impl Gateway {
             .iter()
             .position(|entry| same_torrent(&entry.url, url))
             .ok_or(GatewayError::HistoryNotFound)?;
+        let removed_url = self.history.history()[index].url.clone();
         self.history.remove_entry(index)?;
         let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
         for entry in downloads.iter_mut() {
@@ -30,6 +31,12 @@ impl Gateway {
                 entry.resume_position = None;
             }
         }
+        drop(downloads);
+        let prefix = format!("history:{removed_url}\0");
+        self.progress_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|key, _| !key.starts_with(&prefix));
         Ok(())
     }
 
@@ -46,19 +53,52 @@ impl Gateway {
         report
     }
 
-    /// Clear all history records without touching files on disk.
+    /// Clear all history records and local playback progress without touching
+    /// files on disk.
     #[must_use]
     pub fn clear_history(&self) -> DeleteReport {
         let urls: Vec<String> = self.history().into_iter().map(|entry| entry.url).collect();
-        self.delete_history_entries(&urls)
+        let report = self.delete_history_entries(&urls);
+        self.clear_all_local_progress();
+        self.progress_sessions.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+        for entry in downloads.iter_mut() {
+            entry.resume_position = None;
+        }
+        report
     }
 
     /// Persist the resume position for one file in the history entry.
     pub fn save_progress(&self, url: &str, file_name: &str, position: f64, duration: f64) {
+        self.save_progress_with_session(url, file_name, position, duration, 0);
+    }
+
+    /// Persist progress while rejecting writes from an older playback session
+    /// (for example a background tab that was left on a stale position).
+    pub fn save_progress_with_session(
+        &self,
+        url: &str,
+        file_name: &str,
+        position: f64,
+        duration: f64,
+        session_started_at: u64,
+    ) {
         if !position.is_finite() || !duration.is_finite() || position < 0.0 || duration <= 0.0 {
             return;
         }
         let position = position.min(duration);
+        let session_key = if let Some(library_id) = url.strip_prefix("library:") {
+            format!("library:{library_id}")
+        } else {
+            format!("history:{url}\0{file_name}")
+        };
+        if session_started_at > 0 {
+            let mut sessions = self.progress_sessions.lock().unwrap_or_else(|e| e.into_inner());
+            if sessions.get(&session_key).is_some_and(|current| *current > session_started_at) {
+                return;
+            }
+            sessions.insert(session_key, session_started_at);
+        }
         if let Some(library_id) = url.strip_prefix("library:") {
             self.save_local_progress(library_id, file_name, position, duration);
             return;
@@ -95,6 +135,11 @@ impl Gateway {
                     return Err(GatewayError::HistoryNotFound);
                 }
                 self.history.clear_progress(url);
+                let prefix = format!("history:{url}\0");
+                self.progress_sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|key, _| !key.starts_with(&prefix));
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
                 for entry in downloads.iter_mut() {
                     if same_torrent(&entry.url, url) {
