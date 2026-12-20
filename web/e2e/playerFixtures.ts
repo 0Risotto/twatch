@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 
-export const E2E_CACHE = '/tmp/twatch-playwright/cache/twatch/session'
+export const E2E_CACHE = '/tmp/twatch-playwright/downloads'
 
 async function exists(path: string): Promise<boolean> {
   try {

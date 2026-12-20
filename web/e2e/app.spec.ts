@@ -78,15 +78,15 @@ test('searches and opens a catalog item', async ({ page }) => {
 
 test('opens a local book through the player fallback', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book playback is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  const path = `${cache}/Book.Sample.mobi`
-  await mkdir(cache, { recursive: true })
+  const downloads = '/tmp/twatch-playwright/downloads'
+  const path = `${downloads}/Book.Sample.mobi`
+  await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample book')
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
   await page.getByLabel('Filter local library').fill('book.sample')
-  await expect(page.getByText('Book.Sample.mobi').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Open Book Sample' }).click()
   await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Book.Sample.mobi' })).toBeVisible()
@@ -96,14 +96,15 @@ test('opens a local book through the player fallback', async ({ page, isMobile }
 
 test('reads a local PDF in the app', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book reading is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  const path = `${cache}/Reader.Sample.pdf`
-  await mkdir(cache, { recursive: true })
+  const downloads = '/tmp/twatch-playwright/downloads'
+  const path = `${downloads}/Reader.Sample.pdf`
+  await mkdir(downloads, { recursive: true })
   await writeFile(path, await readFile(new URL('./fixtures/sample.pdf', import.meta.url)))
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
   await page.getByLabel('Filter local library').fill('reader.sample.pdf')
+  await page.getByRole('button', { name: 'Open Reader Sample' }).click()
   await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Reader.Sample.pdf' })).toBeVisible()
@@ -141,14 +142,15 @@ test('reads a local PDF in the app', async ({ page, isMobile }) => {
 
 test('reads a local EPUB in the app', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book reading is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  const path = `${cache}/Reader.Sample.epub`
-  await mkdir(cache, { recursive: true })
+  const downloads = '/tmp/twatch-playwright/downloads'
+  const path = `${downloads}/Reader.Sample.epub`
+  await mkdir(downloads, { recursive: true })
   await writeFile(path, await readFile(new URL('./fixtures/sample.epub', import.meta.url)))
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
   await page.getByLabel('Filter local library').fill('reader.sample.epub')
+  await page.getByRole('button', { name: 'Open Reader Sample' }).click()
   await page.getByRole('button', { name: 'Open', exact: true }).first().click()
   await expect(page).toHaveURL(/\/book\?library=/)
   await expect(page.getByRole('heading', { name: 'Reader.Sample.epub' })).toBeVisible()
@@ -176,9 +178,9 @@ test('reads a local EPUB in the app', async ({ page, isMobile }) => {
 
 test('searches local media from the catalog search', async ({ page, isMobile }) => {
   test.skip(isMobile, 'catalog search is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  const path = `${cache}/Shelf.Sample.mp4`
-  await mkdir(cache, { recursive: true })
+  const downloads = '/tmp/twatch-playwright/downloads'
+  const path = `${downloads}/Shelf.Sample.mp4`
+  await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample shelf media')
 
   await page.goto('/library')
@@ -248,46 +250,44 @@ test('opens catalog search', async ({ page }) => {
   await expect(page.getByLabel('Search catalog')).toHaveValue('demo')
 })
 
-test('indexes files from the local cache', async ({ page, isMobile }) => {
+test('indexes files from the local downloads folder', async ({ page, isMobile }) => {
   test.skip(isMobile, 'library playback is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  await mkdir(cache, { recursive: true })
-  await writeFile(`${cache}/Library.Sample.mp4`, 'sample media')
+  const downloads = '/tmp/twatch-playwright/downloads'
+  await mkdir(downloads, { recursive: true })
+  await writeFile(`${downloads}/Library.Sample.mp4`, 'sample media')
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
-  await expect(page.getByText('Library.Sample.mp4').first()).toBeVisible()
-  await expect(page.getByText('Cache', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Library Sample').first()).toBeVisible()
 
   await page.getByLabel('Filter local library').fill('sample')
-  await expect(page.getByText('Library.Sample.mp4').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Play' }).first().click()
+  await page.getByRole('button', { name: 'Open Library Sample' }).click()
+  await page.getByRole('button', { name: 'Play', exact: true }).first().click()
   await expect(page).toHaveURL(/\/player\?library=/)
   await expect(page.getByRole('heading', { name: 'Library.Sample.mp4' })).toBeVisible()
   await page.goto('/library')
   await page.getByLabel('Filter local library').fill('missing')
   await expect(page.getByText('No matches', { exact: true })).toBeVisible()
 
-  await rm(`${cache}/Library.Sample.mp4`, { force: true })
+  await rm(`${downloads}/Library.Sample.mp4`, { force: true })
 })
 
 test('deletes a file from the local library', async ({ page, isMobile }) => {
   test.skip(isMobile, 'library deletion is covered in the desktop project')
-  const cache = '/tmp/twatch-playwright/cache/twatch/session'
-  const path = `${cache}/Delete.Sample.mp4`
-  await mkdir(cache, { recursive: true })
+  const downloads = '/tmp/twatch-playwright/downloads'
+  const path = `${downloads}/Delete.Sample.mp4`
+  await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample media')
 
   await page.goto('/library')
   await page.getByRole('button', { name: /rescan/i }).click()
   await page.getByLabel('Filter local library').fill('delete.sample')
-  await expect(page.getByText('Delete.Sample.mp4').first()).toBeVisible()
-
+  await page.getByRole('button', { name: 'Open Delete Sample' }).click()
   await page.getByRole('button', { name: 'Delete Delete.Sample.mp4' }).click()
   await expect(page.getByRole('heading', { name: 'Delete this file?' })).toBeVisible()
   await page.getByRole('button', { name: 'Delete file' }).click()
 
-  await expect(page.getByText('Delete.Sample.mp4')).toHaveCount(0)
+  await expect(page.getByText('Delete Sample')).toHaveCount(0)
   await expect
     .poll(async () => {
       try {
@@ -305,6 +305,7 @@ test('persists the selected theme', async ({ page, isMobile }) => {
   test.skip(isMobile, 'theme persistence is covered in the desktop project')
   await page.goto('/settings')
   await page.getByRole('tab', { name: 'Appearance' }).click()
+  await page.locator('#appearance header button[aria-expanded]').click()
   const card = page.getByRole('button', { name: /Gruvbox/ }).first()
   await expect(card).toBeVisible()
   await page.waitForTimeout(250)

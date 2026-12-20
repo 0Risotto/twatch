@@ -22,7 +22,7 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `rm -rf /tmp/twatch-playwright && mkdir -p /tmp/twatch-playwright/config/twatch/plugins && cp -r examples/plugins/demo /tmp/twatch-playwright/config/twatch/plugins/ && XDG_CONFIG_HOME=/tmp/twatch-playwright/config XDG_CACHE_HOME=/tmp/twatch-playwright/cache cargo run -p twatchd -- --port ${PORT} --token ${TOKEN} --web-dir web/dist`,
+    command: `rm -rf /tmp/twatch-playwright && mkdir -p /tmp/twatch-playwright/config/twatch/plugins /tmp/twatch-playwright/downloads /tmp/twatch-playwright/session && cp -r examples/plugins/demo /tmp/twatch-playwright/config/twatch/plugins/ && printf '{"download_dir":"/tmp/twatch-playwright/downloads","session_path":"/tmp/twatch-playwright/session"}\\n' > /tmp/twatch-playwright/config/twatch/config.json && XDG_CONFIG_HOME=/tmp/twatch-playwright/config cargo run -p twatchd -- --port ${PORT} --token ${TOKEN} --web-dir web/dist`,
     cwd: '..',
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: !process.env.CI,
