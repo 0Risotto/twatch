@@ -50,6 +50,7 @@ const session: SessionSnapshot = {
       watched: false,
       downloaded: false,
       downloading: false,
+      complete: false,
     },
   ],
   selectedCount: 0,

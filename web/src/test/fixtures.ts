@@ -72,8 +72,11 @@ export function mediaForFiles(
   return { id, title, filename, kind, playback, streamPath: resolvedStreamPath, size }
 }
 
-type DownloadFixtureInput = Omit<DownloadSnapshot, 'media' | 'uploaded' | 'ratio' | 'seeding'> &
-  Partial<Pick<DownloadSnapshot, 'uploaded' | 'ratio' | 'seeding'>>
+type DownloadFixtureInput = Omit<
+  DownloadSnapshot,
+  'media' | 'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete'
+> &
+  Partial<Pick<DownloadSnapshot, 'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete'>>
 
 export function withMedia(download: DownloadFixtureInput): DownloadSnapshot {
   const filename = download.fileNames[0] ?? download.label
@@ -81,7 +84,9 @@ export function withMedia(download: DownloadFixtureInput): DownloadSnapshot {
     uploaded: 0,
     ratio: 0,
     seeding: false,
+    origin: 'torrent',
     ...download,
+    complete: download.complete ?? download.state === 'completed',
     media: mediaForFiles(
       { kind: 'download', value: download.id },
       download.label,

@@ -167,6 +167,36 @@ describe('DownloadsPage', () => {
     expect(await screen.findByText('Seeding.mp4')).toBeInTheDocument()
   })
 
+  it('distinguishes complete local files from completed torrents', async () => {
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 21,
+          label: 'Local.mp4',
+          fileNames: ['Local.mp4'],
+          state: 'completed',
+          progress: 1,
+          origin: 'local',
+          complete: true,
+        }),
+        download({
+          id: 22,
+          label: 'Torrent.mp4',
+          fileNames: ['Torrent.mp4'],
+          state: 'completed',
+          progress: 1,
+          origin: 'torrent',
+          complete: true,
+        }),
+      ],
+    })
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed 2/ }))
+    expect(await screen.findByText('Local file')).toBeInTheDocument()
+    expect(screen.getByText('Torrent complete')).toBeInTheDocument()
+    expect(screen.getByText('1 local · 1 torrent')).toBeInTheDocument()
+  })
+
   it('stops all seeding without removing the completed records', async () => {
     useAppStore.setState({
       downloads: [

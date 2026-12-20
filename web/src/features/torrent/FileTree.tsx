@@ -40,8 +40,9 @@ function FileBadges({ file }: { file: FileSnapshot }) {
           downloading
         </Badge>
       )}
+      {file.complete && <Badge tone="success">local</Badge>}
       {file.watched && <Badge tone="stream">watched</Badge>}
-      {file.downloaded && <Badge tone="success">saved</Badge>}
+      {file.downloaded && !file.complete && <Badge tone="success">saved</Badge>}
     </span>
   )
 }

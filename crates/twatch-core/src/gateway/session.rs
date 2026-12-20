@@ -45,7 +45,7 @@ impl Gateway {
             .flat_map(|download| download.file_names)
             .collect();
         session.mark_downloading(&downloading);
-        let snapshot = session.snapshot();
+        let snapshot = session.snapshot(&download_dir);
 
         *self.session.write().unwrap_or_else(|e| e.into_inner()) = Some(session);
         self.emit(GatewayEvent::SessionChanged);

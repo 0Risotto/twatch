@@ -31,6 +31,16 @@ pub struct LibraryCatalogLink {
     pub episode_thumbnail: Option<String>,
 }
 
+/// Where a download entry came from: a torrent transfer or an existing local file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DownloadOrigin {
+    #[default]
+    Torrent,
+    Local,
+}
+
 /// Lifecycle state shown in the downloads UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +67,8 @@ pub struct FileSnapshot {
     pub watched: bool,
     pub downloaded: bool,
     pub downloading: bool,
+    /// The complete file is present locally with the expected size.
+    pub complete: bool,
 }
 
 /// The currently browsed torrent.
@@ -165,6 +177,10 @@ pub struct DownloadSnapshot {
     pub eta_seconds: Option<u64>,
     pub is_streaming: bool,
     pub state: DownloadState,
+    /// Whether this entry is a torrent transfer or a reused local file.
+    pub origin: DownloadOrigin,
+    /// The complete file is present locally.
+    pub complete: bool,
     /// Whether a completed download is still available for seeding.
     pub seeding: bool,
     pub stream_path: Option<String>,

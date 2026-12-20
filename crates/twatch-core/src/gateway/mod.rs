@@ -150,7 +150,8 @@ impl SessionState {
         }
     }
 
-    fn snapshot(&self) -> SessionSnapshot {
+    fn snapshot(&self, download_dir: &Path) -> SessionSnapshot {
+        let root = self.download_root_dir(download_dir);
         let files: Vec<FileSnapshot> = self
             .files
             .iter()
@@ -163,6 +164,8 @@ impl SessionState {
                 watched: self.watched_files.iter().any(|f| f == &file.name),
                 downloaded: self.downloaded_files.iter().any(|f| f == &file.name),
                 downloading: self.downloading_files.iter().any(|f| f == &file.name),
+                complete: fs::metadata(root.join(&file.name))
+                    .is_ok_and(|meta| meta.is_file() && meta.len() == file.size),
             })
             .collect();
 
@@ -227,6 +230,7 @@ struct DownloadEntry {
     speed_ema: f64,
     kind: TransferKind,
     state: DownloadState,
+    origin: DownloadOrigin,
     seeding: bool,
     /// Whether a background add/resume task is currently in flight for this entry.
     pending_add: bool,
@@ -259,6 +263,8 @@ struct PersistedDownload {
     progress: f64,
     is_streaming: bool,
     state: DownloadState,
+    #[serde(default)]
+    origin: DownloadOrigin,
     #[serde(default)]
     seeding: bool,
     #[serde(default)]
@@ -313,6 +319,12 @@ impl DownloadEntry {
             eta_seconds,
             is_streaming: self.kind.is_streaming(),
             state: self.state,
+            origin: self.origin,
+            complete: self.state == DownloadState::Completed
+                || (self.seeding
+                    && self.progress >= 1.0
+                    && self.total_size > 0
+                    && self.downloaded >= self.total_size),
             seeding: self.seeding,
             stream_path: self.stream_path.clone(),
             subtitles: self.subtitles.clone(),
@@ -392,6 +404,7 @@ impl DownloadEntry {
             progress: self.progress,
             is_streaming: self.kind.is_streaming(),
             state: self.state,
+            origin: self.origin,
             seeding: self.seeding,
             uploaded: self.uploaded,
             file_index: self.file_index,
@@ -504,7 +517,12 @@ impl Gateway {
 
     #[must_use]
     pub fn session(&self) -> Option<SessionSnapshot> {
-        self.session.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(SessionState::snapshot)
+        let download_dir = self.config().download_dir;
+        self.session
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|session| session.snapshot(&download_dir))
     }
 
     #[must_use]
@@ -699,8 +717,8 @@ mod subtitle_tests {
 #[cfg(test)]
 mod lease_tests {
     use super::{
-        DownloadEntry, DownloadId, DownloadState, STREAM_LEASE_TTL, TorrentId, TransferKind,
-        desired_files,
+        DownloadEntry, DownloadId, DownloadOrigin, DownloadState, STREAM_LEASE_TTL, TorrentId,
+        TransferKind, desired_files,
     };
     use std::time::Instant;
 
@@ -728,6 +746,7 @@ mod lease_tests {
             speed_ema: 0.0,
             kind,
             state,
+            origin: DownloadOrigin::Torrent,
             seeding: false,
             pending_add: false,
             uploaded: 0,

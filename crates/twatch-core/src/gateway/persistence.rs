@@ -113,6 +113,7 @@ impl Gateway {
                 } else {
                     DownloadState::Paused
                 },
+                origin: entry.origin,
                 seeding: restore_seeding,
                 pending_add: restore_seeding,
                 uploaded: entry.uploaded,

@@ -211,12 +211,23 @@ function DownloadCard({
               </h3>
               <p className="mt-1 truncate text-xs text-[var(--muted)]">{download.torrentName}</p>
             </div>
-            {(download.subtitles?.length ?? 0) > 0 && (
-              <Badge tone="neutral" className="shrink-0">
-                <Captions className="size-3" />
-                {download.subtitles?.length ?? 0} CC
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <Badge tone={download.seeding ? 'accent' : download.complete ? 'success' : 'neutral'}>
+                {download.origin === 'local'
+                  ? 'Local file'
+                  : download.seeding
+                    ? 'Seeding torrent'
+                    : download.complete
+                      ? 'Torrent complete'
+                      : 'Torrent'}
               </Badge>
-            )}
+              {(download.subtitles?.length ?? 0) > 0 && (
+                <Badge tone="neutral" className="shrink-0">
+                  <Captions className="size-3" />
+                  {download.subtitles?.length ?? 0} CC
+                </Badge>
+              )}
+            </div>
           </div>
 
           <div className="mt-4 flex items-center gap-4">
@@ -367,6 +378,8 @@ export function DownloadsPage() {
     () => downloads.filter(download => download.state === 'failed'),
     [downloads],
   )
+  const localCompleted = completed.filter(download => download.origin === 'local').length
+  const torrentCompleted = completed.length - localCompleted
   const totalSpeed = active.reduce((sum, download) => sum + download.speed, 0)
   const totalUpload = downloads.reduce((sum, download) => sum + download.uploadSpeed, 0)
   const totalSize = downloads.reduce((sum, download) => sum + download.totalSize, 0)
@@ -530,6 +543,9 @@ export function DownloadsPage() {
             Completed
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{completed.length}</p>
+          <p className="mt-1 text-[11px] text-[var(--muted)]">
+            {localCompleted} local · {torrentCompleted} torrent
+          </p>
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">

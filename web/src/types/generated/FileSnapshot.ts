@@ -3,4 +3,8 @@
 /**
  * A single file in the current torrent session.
  */
-export type FileSnapshot = { index: number, name: string, size: number, selected: boolean, watched: boolean, downloaded: boolean, downloading: boolean, };
+export type FileSnapshot = { index: number, name: string, size: number, selected: boolean, watched: boolean, downloaded: boolean, downloading: boolean, 
+/**
+ * The complete file is present locally with the expected size.
+ */
+complete: boolean, };

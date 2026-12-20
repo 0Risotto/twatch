@@ -17,7 +17,7 @@ use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
-use twatch_core::gateway::{DownloadId, DownloadState, Gateway, GatewayEvent};
+use twatch_core::gateway::{DownloadId, DownloadOrigin, DownloadState, Gateway, GatewayEvent};
 
 struct MockTorrent {
     stats: Mutex<TorrentStats>,
@@ -594,6 +594,8 @@ async fn batch_download_reuses_the_active_transfer() {
     gateway.preview("magnet:test").await.unwrap();
 
     let first = gateway.download_files(&[0, 1]).unwrap();
+    assert_eq!(first[0].origin, DownloadOrigin::Torrent);
+    assert!(!first[0].complete);
     let second = gateway.download_files(&[1, 0]).unwrap();
     assert_eq!(first.len(), 2);
     assert_eq!(first.len(), second.len());
@@ -1004,6 +1006,8 @@ async fn complete_local_file_is_reused_without_adding_torrent_again() {
     assert_eq!(first.len(), 1);
     let entry = &first[0];
     assert_eq!(entry.state, DownloadState::Completed);
+    assert_eq!(entry.origin, DownloadOrigin::Local);
+    assert!(entry.complete);
     assert_eq!(entry.torrent_id, None);
     assert_eq!(entry.progress, 1.0);
     assert_eq!(entry.downloaded, 1_000);
@@ -1013,6 +1017,29 @@ async fn complete_local_file_is_reused_without_adding_torrent_again() {
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].id, entry.id);
     assert_eq!(gateway.downloads().len(), 1);
+
+    let restored = gateway_with_torrent(&dir, Arc::new(MockTorrent::new()));
+    restored.restore_downloads();
+    let restored_entry = &restored.downloads()[0];
+    assert_eq!(restored_entry.origin, DownloadOrigin::Local);
+    assert!(restored_entry.complete);
+}
+
+#[tokio::test]
+async fn torrent_session_snapshots_distinguish_complete_local_files() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    let root = gateway.config().download_dir.join("Mock Torrent");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("one.bin"), vec![1u8; 1_000]).unwrap();
+
+    let snapshot = gateway.session().unwrap();
+    assert!(snapshot.files[0].complete);
+    assert!(!snapshot.files[1].complete);
+
+    std::fs::remove_file(root.join("one.bin")).unwrap();
+    assert!(!gateway.session().unwrap().files[0].complete);
 }
 
 #[tokio::test]

@@ -15,6 +15,7 @@ function file(index: number, name: string): FileSnapshot {
     watched: false,
     downloaded: false,
     downloading: false,
+    complete: false,
   }
 }
 

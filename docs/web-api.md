@@ -212,7 +212,10 @@ record without deleting files so those pieces are verified and reused.
 Completed downloads seed by default. `Config.seedAfterCompletion` toggles
 seeding globally, `Config.uploadLimitKib` sets librqbit's global upload rate
 limiter, and `POST /api/downloads/{id}/seeding` starts or stops seeding for one
-entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`. Entries
+entry. `DownloadSnapshot` exposes `seeding`, `uploaded`, and `ratio`, plus
+`origin` (`torrent` or `local`) and `complete` so completed local files can be
+distinguished from torrent transfers. Torrent file snapshots also report
+`complete` when the full file is present locally with the expected size. Entries
 that were seeding when the daemon stopped are automatically re-added on startup
 when global seeding is enabled; restored completed entries can also be seeded on
 demand (the torrent is re-added and existing files are verified).

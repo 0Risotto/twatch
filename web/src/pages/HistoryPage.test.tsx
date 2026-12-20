@@ -242,6 +242,7 @@ describe('HistoryPage', () => {
           watched: false,
           downloaded: false,
           downloading: false,
+          complete: false,
         },
       ],
       selectedCount: 0,

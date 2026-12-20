@@ -13,6 +13,7 @@ function file(index: number, name: string, selected = false): FileSnapshot {
     watched: false,
     downloaded: false,
     downloading: false,
+    complete: false,
   }
 }
 

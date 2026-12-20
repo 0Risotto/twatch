@@ -26,6 +26,7 @@ function file(index: number, name: string, size = 10) {
     watched: false,
     downloaded: false,
     downloading: false,
+    complete: false,
   }
 }
 

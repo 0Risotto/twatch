@@ -38,6 +38,8 @@ const base: Omit<DownloadSnapshot, 'media'> = {
   etaSeconds: 1,
   isStreaming: true,
   state: 'streaming',
+  origin: 'torrent',
+  complete: false,
   streamPath: '/api/stream/7/0',
   subtitles: [],
   error: null,
