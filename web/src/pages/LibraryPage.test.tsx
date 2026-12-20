@@ -31,7 +31,6 @@ vi.mock('@/lib/api', () => ({
     resetProgress: vi.fn(),
     deleteHistory: vi.fn(),
     deleteHistoryEntries: vi.fn(),
-    renameHistory: vi.fn(),
     clearHistory: vi.fn(),
   },
 }))
@@ -464,10 +463,10 @@ describe('LibraryPage', () => {
     )
   })
 
-  it('renames and clears watch history from the Library', async () => {
+  it('clears watch history from the Library', async () => {
     const historyEntry: LibraryEntry = {
       ...entries[0],
-      id: 'history-rename',
+      id: 'history-clear',
       name: 'Old.Movie.mkv',
       relativePath: 'Old.Movie.mkv',
       size: 0,
@@ -480,35 +479,21 @@ describe('LibraryPage', () => {
         source: 'history',
         status: 'history',
         progress: 0,
-        historyUrl: 'magnet:?xt=urn:btih:rename',
+        historyUrl: 'magnet:?xt=urn:btih:clear',
         watched: true,
         displayTitle: 'Old Movie',
       },
     )
-    const response: LibraryGroupsResponse = {
+    vi.mocked(api.libraryGroups).mockResolvedValue({
       groups: [historyGroup],
       filesCount: 1,
       totalSize: 0,
       thumbnailVersion: 1,
-    }
-    vi.mocked(api.libraryGroups).mockResolvedValue(response)
-    vi.mocked(api.renameHistory).mockResolvedValue({ ok: true })
+    })
     vi.mocked(api.clearHistory).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
     expect(await screen.findByRole('heading', { name: 'Old Movie' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Old Movie' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename history entry' }))
-    const input = screen.getByLabelText('History display name')
-    fireEvent.change(input, { target: { value: 'Renamed History' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
-    await waitFor(() =>
-      expect(api.renameHistory).toHaveBeenCalledWith(
-        'magnet:?xt=urn:btih:rename',
-        'Renamed History',
-      ),
-    )
-
     fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }))
     expect(await screen.findByRole('heading', { name: 'Clear watch history?' })).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear history' }).at(-1)!)

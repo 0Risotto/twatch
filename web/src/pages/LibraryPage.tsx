@@ -12,7 +12,6 @@ import {
   Link2,
   ListVideo,
   Loader2,
-  Pencil,
   Play,
   RefreshCw,
   RotateCcw,
@@ -392,9 +391,6 @@ export function LibraryPage() {
   const [deleting, setDeleting] = useState(false)
   const [historyBusy, setHistoryBusy] = useState<string | null>(null)
   const [openGroup, setOpenGroup] = useState<LibraryGroupView | null>(null)
-  const [renameTarget, setRenameTarget] = useState<LibraryFileView | null>(null)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameBusy, setRenameBusy] = useState(false)
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
   const [clearingHistory, setClearingHistory] = useState(false)
   const downloadSignatureRef = useRef('')
@@ -621,22 +617,6 @@ export function LibraryPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not reset progress')
     } finally {
       setHistoryBusy(null)
-    }
-  }
-
-  const saveHistoryRename = async () => {
-    if (!renameTarget?.historyUrl || !renameValue.trim() || renameBusy) return
-    setRenameBusy(true)
-    try {
-      await api.renameHistory(renameTarget.historyUrl, renameValue.trim())
-      setRenameTarget(null)
-      setOpenGroup(null)
-      refreshHistoryQueries()
-      addToast('success', 'History entry renamed')
-    } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not rename history entry')
-    } finally {
-      setRenameBusy(false)
     }
   }
 
@@ -1123,16 +1103,6 @@ export function LibraryPage() {
                           >
                             <Check className="size-3.5" />
                           </IconButton>
-                          <IconButton
-                            label="Rename history entry"
-                            size="sm"
-                            onClick={() => {
-                              setRenameTarget(file)
-                              setRenameValue(file.displayTitle)
-                            }}
-                          >
-                            <Pencil className="size-3.5" />
-                          </IconButton>
                         </>
                       ) : null}
                       {file.historyUrl ||
@@ -1177,42 +1147,6 @@ export function LibraryPage() {
             })}
           </div>
         ) : null}
-      </Modal>
-
-      <Modal
-        open={renameTarget !== null}
-        onOpenChange={open => {
-          if (!open && !renameBusy) setRenameTarget(null)
-        }}
-        title="Rename history entry"
-        description="Only the display name changes. The torrent URL and files stay untouched."
-        footer={
-          <>
-            <Button variant="ghost" disabled={renameBusy} onClick={() => setRenameTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              loading={renameBusy}
-              disabled={!renameValue.trim()}
-              onClick={() => void saveHistoryRename()}
-            >
-              Save name
-            </Button>
-          </>
-        }
-      >
-        <input
-          value={renameValue}
-          onChange={event => setRenameValue(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') void saveHistoryRename()
-          }}
-          maxLength={120}
-          aria-label="History display name"
-          className="input w-full"
-          autoFocus
-        />
       </Modal>
 
       <Modal
