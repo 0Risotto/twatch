@@ -125,6 +125,7 @@ impl Gateway {
                     let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
                     if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                         entry.state = DownloadState::Starting;
+                        entry.paused_at = None;
                         entry.error = None;
                         if kind.is_streaming() {
                             entry.touch_stream();
@@ -146,6 +147,7 @@ impl Gateway {
                     } else {
                         DownloadState::Downloading
                     };
+                    entry.paused_at = None;
                     if kind.is_streaming() {
                         entry.stream_lease = Some(Instant::now());
                     }
@@ -182,6 +184,7 @@ impl Gateway {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                 entry.state = DownloadState::Starting;
+                entry.paused_at = None;
                 entry.error = None;
                 entry.pending_add = true;
             }
@@ -217,7 +220,9 @@ impl Gateway {
         } else {
             let torrent = self.torrent.clone();
             let tx = self.internal_tx.clone();
+            let op_lock = self.torrent_op_lock(&url);
             self.spawner.spawn(Box::pin(async move {
+                let _guard = op_lock.lock_owned().await;
                 match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
                     Ok(torrent_id) => {
                         let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
@@ -250,6 +255,7 @@ impl Gateway {
                     }
                     entry.seeding = false;
                     entry.state = DownloadState::Completed;
+                    entry.paused_at = None;
                     entry.upload_speed = 0;
                     changed = true;
                     if let Some(torrent_id) = entry.torrent_id {
@@ -304,7 +310,9 @@ impl Gateway {
     ) {
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
+        let op_lock = self.torrent_op_lock(&url);
         self.spawner.spawn(Box::pin(async move {
+            let _guard = op_lock.lock_owned().await;
             match torrent.download_with_extra(&url, file_index, &extra_indices).await {
                 Ok(torrent_id) => {
                     let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
@@ -335,7 +343,9 @@ impl Gateway {
         };
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
+        let op_lock = self.torrent_op_lock(&url);
         self.spawner.spawn(Box::pin(async move {
+            let _guard = op_lock.lock_owned().await;
             match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
                 Ok(torrent_id) => {
                     let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
@@ -373,6 +383,7 @@ impl Gateway {
                 {
                     entry.seeding = false;
                     entry.state = DownloadState::Completed;
+                    entry.paused_at = None;
                     entry.upload_speed = 0;
                     entry.pending_add = false;
                     cancel_pending = true;
@@ -450,6 +461,7 @@ impl Gateway {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                 entry.state = DownloadState::Starting;
+                entry.paused_at = None;
                 entry.seeding = true;
                 entry.pending_add = true;
                 entry.error = None;

@@ -20,7 +20,7 @@ impl Gateway {
         let path = config.config_dir.join(DOWNLOADS_FILENAME);
         let data: Vec<PersistedDownload> = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
-            downloads.iter().map(DownloadEntry::persisted).collect()
+            downloads.iter().filter(|entry| !entry.prewarm).map(DownloadEntry::persisted).collect()
         };
         if let Err(error) = write_private_json(&path, &data) {
             tracing::error!("Failed to persist downloads: {error:#}");
@@ -116,8 +116,10 @@ impl Gateway {
                 origin: entry.origin,
                 seeding: restore_seeding,
                 pending_add: restore_seeding,
+                prewarm: false,
                 uploaded: entry.uploaded,
                 stream_lease: None,
+                paused_at: None,
                 stream_position: 0,
                 stream_path: None,
                 subtitles: entry.subtitles,

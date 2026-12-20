@@ -36,6 +36,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/session/close", post(routes::close_session))
         .route("/api/session/files/select", post(routes::select_files))
         .route("/api/session/files/watch", post(routes::watch_file))
+        .route("/api/session/files/prewarm", post(routes::prewarm_file))
         .route("/api/session/files/download", post(routes::download_files))
         .route("/api/session/files/rename", patch(routes::rename_file))
         .route("/api/session/files", delete(routes::delete_files))

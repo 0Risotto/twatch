@@ -5,6 +5,17 @@ impl Gateway {
 
     /// Start downloading one file for streaming.
     pub fn watch_file(&self, index: usize) -> GatewayResult<DownloadSnapshot> {
+        self.open_stream(index, false)
+    }
+
+    /// Start warming the next episode without showing it in the downloads list
+    /// yet.  The entry becomes visible if watch_file selects it before the
+    /// prewarm lease expires.
+    pub fn prewarm_file(&self, index: usize) -> GatewayResult<DownloadSnapshot> {
+        self.open_stream(index, true)
+    }
+
+    fn open_stream(&self, index: usize, prewarm: bool) -> GatewayResult<DownloadSnapshot> {
         let (url, torrent_name, file, subtitles, queue) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
@@ -28,18 +39,28 @@ impl Gateway {
                     && (entry.state != DownloadState::Completed || entry.stream_path.is_some())
             }) {
                 let was_paused = downloads[index].state == DownloadState::Paused;
+                let was_prewarm = downloads[index].prewarm;
                 let needs_torrent =
                     downloads[index].torrent_id.is_none() && !downloads[index].pending_add;
+                let visible_changed = was_prewarm && !prewarm;
+                if visible_changed {
+                    downloads[index].prewarm = false;
+                }
                 downloads[index].touch_stream();
                 downloads[index].error = None;
                 if needs_torrent {
                     downloads[index].state = DownloadState::Starting;
+                    downloads[index].paused_at = None;
                     downloads[index].pending_add = true;
                     downloads[index].subtitles = subtitles.clone();
                     downloads[index].queue = queue.clone();
                     downloads[index].lookahead_file_index = next_index;
                 } else if was_paused {
                     downloads[index].state = DownloadState::Streaming;
+                    downloads[index].paused_at = None;
+                    if visible_changed {
+                        downloads[index].lookahead_file_index = next_index;
+                    }
                 }
                 Some((
                     downloads[index].snapshot(),
@@ -47,12 +68,23 @@ impl Gateway {
                     was_paused,
                     needs_torrent,
                     downloads[index].id,
+                    visible_changed,
+                    was_prewarm,
                 ))
             } else {
                 None
             }
         };
-        if let Some((snapshot, torrent_id, was_paused, needs_torrent, id)) = reused {
+        if let Some((
+            snapshot,
+            torrent_id,
+            was_paused,
+            needs_torrent,
+            id,
+            visible_changed,
+            was_prewarm,
+        )) = reused
+        {
             if needs_torrent {
                 let mut extra_indices: Vec<usize> =
                     subtitles.iter().map(|track| track.index).collect();
@@ -61,8 +93,13 @@ impl Gateway {
                     extra_indices.sort_unstable();
                     extra_indices.dedup();
                 }
-                self.emit(GatewayEvent::DownloadsChanged);
-                self.persist_downloads();
+                if !prewarm && !was_prewarm {
+                    self.emit(GatewayEvent::DownloadsChanged);
+                    self.persist_downloads();
+                } else if visible_changed {
+                    self.emit(GatewayEvent::DownloadsChanged);
+                    self.persist_downloads();
+                }
                 self.spawn_stream_add(id, url, file.index, extra_indices);
                 return Ok(snapshot);
             }
@@ -80,7 +117,30 @@ impl Gateway {
                     }));
                 }
             }
-            if was_paused {
+            if visible_changed {
+                if snapshot.state == DownloadState::Streaming {
+                    let name = file.name.clone();
+                    self.history.mark_watched(&url, &name);
+                    let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                    let mut session_dirty = false;
+                    if let Some(session) = guard.as_mut()
+                        && same_torrent(&session.url, &url)
+                    {
+                        session.mark_watched(&name);
+                        session_dirty = true;
+                    }
+                    drop(guard);
+                    if session_dirty {
+                        self.emit(GatewayEvent::SessionChanged);
+                    }
+                    self.emit(GatewayEvent::Toast {
+                        level: ToastLevel::Info,
+                        message: format!("Streaming: {name}"),
+                    });
+                }
+                self.emit(GatewayEvent::DownloadsChanged);
+                self.persist_downloads();
+            } else if was_paused {
                 self.emit(GatewayEvent::DownloadsChanged);
                 self.persist_downloads();
             }
@@ -149,7 +209,7 @@ impl Gateway {
                         }
                     };
                     if let Some(snapshot) = snapshot {
-                        if let Some(name) = snapshot.file_names.first() {
+                        if !prewarm && let Some(name) = snapshot.file_names.first() {
                             self.history.mark_watched(&url, name);
                             let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
                             if let Some(session) = guard.as_mut()
@@ -177,7 +237,7 @@ impl Gateway {
             .map(|progress| progress.position);
 
         let subtitle_indices: Vec<usize> = subtitles.iter().map(|track| track.index).collect();
-        let lookahead_file_index = next_index;
+        let lookahead_file_index = if prewarm { None } else { next_index };
         let mut extra_indices = subtitle_indices.clone();
         if let Some(lookahead) = lookahead_file_index {
             extra_indices.push(lookahead);
@@ -204,8 +264,10 @@ impl Gateway {
             origin: DownloadOrigin::Torrent,
             seeding: false,
             pending_add: true,
+            prewarm,
             uploaded: 0,
             stream_lease: Some(Instant::now()),
+            paused_at: None,
             stream_position: 0,
             stream_path: None,
             subtitles,
@@ -219,8 +281,10 @@ impl Gateway {
         };
         let snapshot = entry.snapshot();
         self.downloads.write().unwrap_or_else(|error| error.into_inner()).push(entry);
-        self.emit(GatewayEvent::DownloadsChanged);
-        self.persist_downloads();
+        if !prewarm {
+            self.emit(GatewayEvent::DownloadsChanged);
+            self.persist_downloads();
+        }
 
         self.spawn_stream_add(id, url, file.index, extra_indices);
 
@@ -305,6 +369,7 @@ impl Gateway {
                     let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
                     if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                         entry.state = DownloadState::Starting;
+                        entry.paused_at = None;
                         entry.pending_add = true;
                         entry.error = None;
                         Some(entry.snapshot())
@@ -322,7 +387,9 @@ impl Gateway {
                         let indices = vec![file.index];
                         let url = url.clone();
                         let output_dir = output_dir.clone();
+                        let op_lock = self.torrent_op_lock(&url);
                         self.spawner.spawn(Box::pin(async move {
+                            let _guard = op_lock.lock_owned().await;
                             match torrent.download_to_folder(&url, &indices, &output_dir).await {
                                 Ok(torrent_id) => {
                                     let _ = tx.send(InternalEvent::Ready {
@@ -391,8 +458,10 @@ impl Gateway {
                     origin: DownloadOrigin::Local,
                     seeding: false,
                     pending_add: false,
+                    prewarm: false,
                     uploaded: 0,
                     stream_lease: None,
+                    paused_at: None,
                     stream_position: 0,
                     stream_path: library_entry.as_ref().map(|entry| entry.stream_path.clone()),
                     // Sidecar subtitles require a live torrent handle.
@@ -433,8 +502,10 @@ impl Gateway {
                 origin: DownloadOrigin::Torrent,
                 seeding: false,
                 pending_add: true,
+                prewarm: false,
                 uploaded: 0,
                 stream_lease: None,
+                paused_at: None,
                 stream_position: 0,
                 stream_path: None,
                 subtitles: subtitles.clone(),
@@ -470,7 +541,9 @@ impl Gateway {
             let recheck = !shares_with_other;
             let url = url.clone();
             let output_dir = output_dir.clone();
+            let op_lock = self.torrent_op_lock(&url);
             self.spawner.spawn(Box::pin(async move {
+                let _guard = op_lock.lock_owned().await;
                 match torrent
                     .download_to_folder_rechecked(&url, &indices, &output_dir, recheck)
                     .await

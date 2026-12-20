@@ -86,6 +86,8 @@ impl TransferKind {
 /// player renews this every few seconds while the stream is open, so a closed
 /// or crashed tab falls back to the cache instead of downloading forever.
 const STREAM_LEASE_TTL: Duration = Duration::from_secs(90);
+/// Remove an idle paused torrent handle after this long with no active users.
+const IDLE_ENGINE_TTL: Duration = Duration::from_secs(120);
 
 /// Events the WebSocket layer forwards to connected clients.
 #[derive(Debug, Clone)]
@@ -234,11 +236,15 @@ struct DownloadEntry {
     seeding: bool,
     /// Whether a background add/resume task is currently in flight for this entry.
     pending_add: bool,
+    /// Hidden prewarmed stream that is not shown in the downloads list.
+    prewarm: bool,
     uploaded: u64,
     /// Last player heartbeat for this stream.  Multiple streams from the same
     /// torrent can hold live leases at once; stale leases let their files leave
     /// the shared selection without affecting other players.
     stream_lease: Option<Instant>,
+    /// When the entry was last paused, used to clean up idle engine handles.
+    paused_at: Option<Instant>,
     /// Furthest byte offset consumed by an active HTTP stream for this file.
     stream_position: u64,
     stream_path: Option<String>,
@@ -341,6 +347,7 @@ impl DownloadEntry {
         self.torrent_id = Some(torrent_id);
         self.stream_path = stream_path;
         self.pending_add = false;
+        self.paused_at = None;
         self.state = if self.kind.is_streaming() {
             DownloadState::Streaming
         } else {
@@ -367,6 +374,7 @@ impl DownloadEntry {
 
     fn mark_paused(&mut self) {
         self.state = DownloadState::Paused;
+        self.paused_at = Some(Instant::now());
         self.seeding = false;
         self.speed = 0;
         self.upload_speed = 0;
@@ -376,6 +384,7 @@ impl DownloadEntry {
 
     fn mark_completed(&mut self, seeding: bool) {
         self.state = DownloadState::Completed;
+        self.paused_at = None;
         self.seeding = seeding && !self.kind.is_streaming();
         self.speed = 0;
         self.upload_speed = 0;
@@ -385,6 +394,7 @@ impl DownloadEntry {
 
     fn mark_failed(&mut self, message: String) {
         self.state = DownloadState::Failed;
+        self.paused_at = None;
         self.error = Some(message);
         self.seeding = false;
         self.pending_add = false;
@@ -471,6 +481,7 @@ pub struct Gateway {
     paced_torrents: Mutex<HashSet<TorrentId>>,
     stream_reads: Mutex<HashMap<(usize, usize), HashMap<u64, u64>>>,
     next_stream_read_id: AtomicU64,
+    torrent_ops: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     torrent: Arc<dyn TorrentPort>,
     history: Arc<dyn HistoryPort>,
     spawner: Arc<dyn TaskSpawner>,
@@ -510,6 +521,7 @@ impl Gateway {
             paced_torrents: Mutex::new(HashSet::new()),
             stream_reads: Mutex::new(HashMap::new()),
             next_stream_read_id: AtomicU64::new(1),
+            torrent_ops: Mutex::new(HashMap::new()),
             torrent,
             history,
             spawner,
@@ -539,6 +551,7 @@ impl Gateway {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|entry| !entry.prewarm)
             .map(DownloadEntry::snapshot)
             .collect()
     }
@@ -585,6 +598,12 @@ impl Gateway {
     fn emit(&self, event: GatewayEvent) {
         let revision = self.revision.fetch_add(1, Ordering::SeqCst) + 1;
         let _ = self.events.send(GatewayEventEnvelope { revision, event });
+    }
+
+    pub(super) fn torrent_op_lock(&self, url: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let key = torrent_identity(url);
+        let mut ops = self.torrent_ops.lock().unwrap_or_else(|e| e.into_inner());
+        ops.entry(key).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
     }
 }
 fn apply_stats(entry: &mut DownloadEntry, stats: &TorrentStats) {
@@ -757,8 +776,10 @@ mod lease_tests {
             origin: DownloadOrigin::Torrent,
             seeding: false,
             pending_add: false,
+            prewarm: false,
             uploaded: 0,
             stream_lease,
+            paused_at: None,
             stream_position: 0,
             stream_path: None,
             subtitles: Vec::new(),

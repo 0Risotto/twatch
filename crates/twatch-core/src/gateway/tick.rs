@@ -96,6 +96,7 @@ impl Gateway {
         }
 
         self.update_stream_pacing();
+        self.cleanup_idle_engines();
 
         if !unseeded_completed.is_empty() {
             let mut actions = Vec::new();
@@ -220,16 +221,18 @@ impl Gateway {
             selection_torrents.push(torrent_id);
             if was_paused {
                 entry.state = DownloadState::Paused;
+                entry.paused_at = Some(Instant::now());
                 entry.stream_lease = None;
                 paused_ready.push((id, torrent_id, entry.url.clone()));
             }
             let is_streaming = entry.kind.is_streaming() && !was_paused;
+            let prewarm = entry.prewarm;
             let file_names = entry.file_names.clone();
             let url = entry.url.clone();
             let label = entry.label.clone();
             drop(downloads);
 
-            if is_streaming {
+            if is_streaming && !prewarm {
                 if let Some(name) = file_names.first() {
                     self.history.mark_watched(&url, name);
                     let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
@@ -242,7 +245,9 @@ impl Gateway {
                 }
                 toasts.push((ToastLevel::Info, format!("Streaming: {label}")));
             }
-            dirty = true;
+            if !prewarm {
+                dirty = true;
+            }
         }
 
         if !paused_ready.is_empty() {
@@ -284,7 +289,13 @@ impl Gateway {
             let mut marked = false;
             if !was_cancelled {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
-                if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
+                let prewarm_failed = downloads
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .is_some_and(|entry| entry.prewarm);
+                if prewarm_failed {
+                    downloads.retain(|entry| entry.id != id);
+                } else if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                     entry.mark_failed(message.clone());
                     dirty = true;
                     marked = true;
@@ -341,9 +352,11 @@ impl Gateway {
     fn expire_stream_leases(&self) {
         let now = Instant::now();
         let mut changed = false;
+        let mut cancel_ids = Vec::new();
         let torrents: Vec<(TorrentId, String)> = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let mut expired = Vec::new();
+            let mut remove_ids = Vec::new();
             for entry in downloads.iter_mut() {
                 if entry.kind.is_streaming()
                     && entry.state != DownloadState::Paused
@@ -351,15 +364,35 @@ impl Gateway {
                         now.saturating_duration_since(lease) >= STREAM_LEASE_TTL
                     })
                 {
-                    entry.mark_paused();
-                    changed = true;
-                    if let Some(torrent_id) = entry.torrent_id {
-                        expired.push((torrent_id, entry.url.clone()));
+                    if entry.prewarm {
+                        remove_ids.push(entry.id);
+                        if entry.pending_add {
+                            cancel_ids.push(entry.id);
+                        }
+                        changed = true;
+                        if let Some(torrent_id) = entry.torrent_id {
+                            expired.push((torrent_id, entry.url.clone()));
+                        }
+                    } else {
+                        entry.mark_paused();
+                        changed = true;
+                        if let Some(torrent_id) = entry.torrent_id {
+                            expired.push((torrent_id, entry.url.clone()));
+                        }
                     }
                 }
             }
+            if !remove_ids.is_empty() {
+                downloads.retain(|entry| !remove_ids.contains(&entry.id));
+            }
             expired
         };
+        if !cancel_ids.is_empty() {
+            let mut cancelled = self.cancelled.lock().unwrap_or_else(|e| e.into_inner());
+            for id in cancel_ids {
+                cancelled.insert(id);
+            }
+        }
         if changed {
             self.emit(GatewayEvent::DownloadsChanged);
             self.persist_downloads();
@@ -538,6 +571,66 @@ impl Gateway {
                     tracing::warn!(
                         torrent = torrent_id.raw(),
                         "Could not adjust stream buffer pacing: {error:#}"
+                    );
+                }
+            }));
+        }
+    }
+
+    /// Remove engine handles for transfers that have been paused long enough
+    /// with no active users. Entries stay in the UI and re-add on demand.
+    fn cleanup_idle_engines(&self) {
+        let now = Instant::now();
+        let mut removals: Vec<(TorrentId, String)> = Vec::new();
+        let mut changed = false;
+        {
+            let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+            let mut idle_torrents: HashMap<TorrentId, String> = HashMap::new();
+            for entry in downloads.iter_mut() {
+                if entry.torrent_id.is_none()
+                    || entry.state != DownloadState::Paused
+                    || entry.seeding
+                {
+                    continue;
+                }
+                let paused_at = *entry.paused_at.get_or_insert(now);
+                if now.saturating_duration_since(paused_at) >= IDLE_ENGINE_TTL
+                    && let Some(torrent_id) = entry.torrent_id
+                {
+                    idle_torrents.entry(torrent_id).or_insert_with(|| entry.url.clone());
+                }
+            }
+            for (torrent_id, url) in idle_torrents {
+                let still_needed = downloads.iter().any(|entry| {
+                    entry.torrent_id == Some(torrent_id) && entry_needs_torrent(entry, now)
+                });
+                if still_needed {
+                    continue;
+                }
+                for entry in downloads.iter_mut() {
+                    if entry.torrent_id == Some(torrent_id) {
+                        entry.torrent_id = None;
+                        entry.stream_path = None;
+                        changed = true;
+                    }
+                }
+                removals.push((torrent_id, url));
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.emit(GatewayEvent::DownloadsChanged);
+        self.persist_downloads();
+        for (torrent_id, url) in removals {
+            let op_lock = self.torrent_op_lock(&url);
+            let torrent = self.torrent.clone();
+            self.spawner.spawn(Box::pin(async move {
+                let _guard = op_lock.lock_owned().await;
+                if let Err(error) = torrent.remove(&torrent_id, false).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not remove idle torrent handle: {error:#}"
                     );
                 }
             }));

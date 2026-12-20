@@ -421,6 +421,33 @@ async fn watch_starts_and_reports_stream_path() {
 }
 
 #[tokio::test]
+async fn prewarm_stream_stays_hidden_until_watch_file_reuses_it() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+
+    let prewarmed = gateway.prewarm_file(0).unwrap();
+    assert_eq!(prewarmed.id, 1);
+    assert!(gateway.downloads().is_empty());
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    assert!(gateway.downloads().is_empty());
+    assert!(!gateway.history()[0].watched_files.contains(&"one.bin".to_string()));
+
+    let watched = gateway.watch_file(0).unwrap();
+    assert_eq!(watched.id, prewarmed.id);
+    let downloads = gateway.downloads();
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].state, DownloadState::Streaming);
+    assert_eq!(downloads[0].stream_path.as_deref(), Some("/api/stream/7/0"));
+    assert!(gateway.history()[0].watched_files.contains(&"one.bin".to_string()));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(*torrent.stream_adds.lock().unwrap(), vec![0]);
+}
+
+#[tokio::test]
 async fn watch_file_reuses_an_active_stream() {
     let dir = temp_dir();
     let gateway = gateway(&dir);

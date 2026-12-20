@@ -16,6 +16,7 @@ import type { RefObject } from 'react'
 
 import type { QueueFile } from '@/types/api'
 
+import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
@@ -361,6 +362,7 @@ export function PlayerStage({
   const lastTouchAt = useRef(0)
   const prefetchedMeta = useRef(new Set<string>())
   const prefetchedPlaylist = useRef(new Set<string>())
+  const prefetchedQueue = useRef(new Set<string>())
   const detailByIndex = useMemo(
     () => new Map(queueDetails.map(detail => [detail.index, detail])),
     [queueDetails],
@@ -490,6 +492,33 @@ export function PlayerStage({
     check(player.clock.getSnapshot().currentTime)
     return player.clock.subscribe(() => check(player.clock.getSnapshot().currentTime))
   }, [nextLibraryEntry, player.clock, player.state.duration])
+
+  // Warm up the next torrent episode shortly before this one ends. Prewarm
+  // keeps the entry hidden until watchFile activates it, but selects its
+  // pieces and starts the HLS transcode so switching is near-instant.
+  useEffect(() => {
+    if (track.source !== 'download' || !nextQueueFile) return
+    const token = `${track.download?.url ?? track.key}:${nextQueueFile.index}`
+    const startPrewarm = async () => {
+      if (prefetchedQueue.current.has(token)) return
+      prefetchedQueue.current.add(token)
+      try {
+        const snapshot = await api.prewarmFile(nextQueueFile.index)
+        if (snapshot.media.playback === 'hls' && snapshot.id != null) {
+          void fetch(`/api/transcode/download/${snapshot.id}/meta`).catch(() => {})
+          void fetch(`/api/transcode/download/${snapshot.id}/index.m3u8`).catch(() => {})
+        }
+      } catch {
+        prefetchedQueue.current.delete(token)
+      }
+    }
+    const check = (time: number) => {
+      const duration = player.state.duration
+      if (duration > 0 && time >= Math.max(0, duration - 60)) void startPrewarm()
+    }
+    check(player.clock.getSnapshot().currentTime)
+    return player.clock.subscribe(() => check(player.clock.getSnapshot().currentTime))
+  }, [nextQueueFile, player.clock, player.state.duration, track.download?.url, track.key, track.source])
 
   const errorDetails = useMemo(
     () =>

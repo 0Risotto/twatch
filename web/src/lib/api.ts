@@ -86,6 +86,8 @@ export const api = {
   selectFiles: (indices: number[], selected: boolean) =>
     post<SessionSnapshot>('/api/session/files/select', { indices, selected }),
   watchFile: (index: number) => post<DownloadSnapshot>('/api/session/files/watch', { index }),
+  prewarmFile: (index: number) =>
+    post<DownloadSnapshot>('/api/session/files/prewarm', { index }),
   downloadFiles: (indices: number[]) =>
     post<DownloadSnapshot[]>('/api/session/files/download', { indices }),
   renameFile: (index: number, name: string) =>
