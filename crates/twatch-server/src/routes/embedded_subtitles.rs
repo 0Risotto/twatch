@@ -193,6 +193,10 @@ pub async fn embedded_subtitles(
     command.args([
         "-v",
         "error",
+        "-probesize",
+        "2097152",
+        "-analyzeduration",
+        "2000000",
         "-select_streams",
         "s",
         "-show_entries",

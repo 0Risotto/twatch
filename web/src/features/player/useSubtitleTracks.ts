@@ -129,6 +129,12 @@ export function useSubtitleTracks(
   const torrentId = track?.torrentId ?? null
   const fileName = track?.media.filename ?? ''
   const streamPath = track?.streamPath ?? null
+  const streamingDownload = Boolean(
+    track?.source === 'download' &&
+    track.download &&
+    !(track.download.complete || track.download.state === 'completed') &&
+    track.download.progress < 0.999,
+  )
   const baseTracks = useMemo(() => {
     // Sidecar subtitles are served through the torrent handle. A completed
     // local copy without a torrent id can still expose embedded subtitles,
@@ -156,7 +162,11 @@ export function useSubtitleTracks(
 
     let cancelled = false
     let retryTimer = 0
+    let readyTimer = 0
+    let started = false
+    let detachReady = () => undefined as void
     setEmbeddedLoading(true)
+
     const load = (attempt: number) => {
       api
         .embeddedSubtitles(embeddedSource, embeddedId)
@@ -175,12 +185,50 @@ export function useSubtitleTracks(
           retryTimer = window.setTimeout(() => load(attempt + 1), 750 * 2 ** attempt)
         })
     }
-    load(0)
+
+    const start = () => {
+      if (started || cancelled) return
+      started = true
+      detachReady()
+      load(0)
+    }
+
+    if (streamingDownload) {
+      // Launching ffprobe while the very first torrent pieces are still
+      // arriving can hold the probe until the gateway timeout. Wait until the
+      // player has buffered data before probing subtitles.
+      const checkReady = () => {
+        const media = mediaRef.current
+        return Boolean(media && media.readyState >= 2)
+      }
+      if (checkReady()) {
+        start()
+      } else {
+        const media = mediaRef.current
+        const onReady = () => {
+          if (checkReady()) start()
+        }
+        media?.addEventListener('loadeddata', onReady)
+        media?.addEventListener('canplay', onReady)
+        media?.addEventListener('playing', onReady)
+        readyTimer = window.setInterval(onReady, 250)
+        detachReady = () => {
+          window.clearInterval(readyTimer)
+          media?.removeEventListener('loadeddata', onReady)
+          media?.removeEventListener('canplay', onReady)
+          media?.removeEventListener('playing', onReady)
+        }
+      }
+    } else {
+      start()
+    }
+
     return () => {
       cancelled = true
       window.clearTimeout(retryTimer)
+      detachReady()
     }
-  }, [embeddedId, embeddedSource, streamPath])
+  }, [embeddedId, embeddedSource, mediaRef, streamPath, streamingDownload])
 
   const tracks = useMemo<SubtitleSource[]>(() => {
     const merged: SubtitleSource[] = [...baseTracks, ...embeddedTracks]
