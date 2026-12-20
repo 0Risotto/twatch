@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(test)]
 fn stream_pace_decision(ahead: &[u64], paced: bool, high: u64, low: u64) -> Option<bool> {
     if ahead.is_empty() {
         return None;
@@ -606,7 +607,7 @@ impl Gateway {
     /// data buffered, and resume it again as the player consumes the buffer.
     fn update_stream_pacing(&self) {
         let now = Instant::now();
-        let (high_water, low_water) = self.stream_buffer_limits();
+        let _stream_buffer_limits = self.stream_buffer_limits();
         let actions: Vec<(TorrentId, bool)> = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let mut paced = self.paced_torrents.lock().unwrap_or_else(|e| e.into_inner());
@@ -631,25 +632,12 @@ impl Gateway {
                     paced.remove(&torrent_id);
                     continue;
                 }
-                let ahead: Vec<u64> = downloads
-                    .iter()
-                    .filter(|entry| {
-                        entry.torrent_id == Some(torrent_id)
-                            && entry.kind.is_streaming()
-                            && entry.stream_lease_live(now)
-                    })
-                    .map(|entry| entry.downloaded.saturating_sub(entry.stream_position))
-                    .collect();
-                let is_paced = paced.contains(&torrent_id);
-                if let Some(should_pause) =
-                    stream_pace_decision(&ahead, is_paced, high_water, low_water)
-                {
-                    if should_pause {
-                        paced.insert(torrent_id);
-                    } else {
-                        paced.remove(&torrent_id);
-                    }
-                    actions.push((torrent_id, should_pause));
+                // Pausing the torrent engine while a live HTTP stream is active
+                // can strand the reader at the read-ahead frontier. Keep active
+                // streams running; only resume torrents that an older daemon
+                // version had paused for pacing.
+                if paced.remove(&torrent_id) {
+                    actions.push((torrent_id, false));
                 }
             }
             actions
