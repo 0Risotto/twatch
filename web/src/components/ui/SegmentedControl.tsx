@@ -46,7 +46,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              'relative z-10 inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-4 text-[13px] font-semibold transition-colors',
+              'relative z-10 inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-[8px] px-2.5 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-4 sm:text-[13px]',
               active ? 'text-[var(--fg)]' : 'text-[var(--muted)] hover:text-[var(--fg)]',
             )}
           >

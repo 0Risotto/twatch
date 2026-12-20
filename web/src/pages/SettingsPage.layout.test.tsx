@@ -69,6 +69,41 @@ describe('Settings layout', () => {
     expect(screen.queryByText(/built-in palettes/)).not.toBeInTheDocument()
   })
 
+  it('splits watch-party sharing into its own tab', async () => {
+    useAppStore.setState({
+      config: {
+        theme: 'mono-dark',
+        configDir: '/config/twatch',
+        sessionDir: '/cache/twatch/session',
+        downloadDir: '/downloads/twatch',
+        pluginsDir: '/config/twatch/plugins',
+        seedAfterCompletion: true,
+        uploadLimitKib: 0,
+        streamBufferMib: 64,
+        seedRatioLimit: 0,
+        watchPartyEnabled: true,
+        publicPartyLinksEnabled: false,
+        publicBaseUrl: '',
+      },
+    })
+    renderPage('/settings#system')
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Appearance',
+      'Plugins',
+      'System',
+      'Watch parties',
+    ])
+    expect(await screen.findByText('Engine')).toBeInTheDocument()
+    expect(screen.queryByText('Public tunnels')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Watch parties' }))
+    expect(await screen.findByText('Watch parties', { selector: 'h2' })).toBeInTheDocument()
+    const titles = screen
+      .getAllByRole('heading', { level: 2 })
+      .map(heading => heading.textContent)
+      .filter(Boolean)
+    expect(titles).toEqual(['Watch parties', 'Public tunnels', 'Public invite links'])
+  })
+
   it('orders system sections alphabetically by title', async () => {
     useAppStore.setState({
       config: {
@@ -92,17 +127,10 @@ describe('Settings layout', () => {
       .getAllByRole('heading', { level: 2 })
       .map(heading => heading.textContent)
       .filter(Boolean)
-    expect(titles).toEqual([
-      'Engine',
-      'Local data',
-      'Streaming buffer',
-      'Torrent uploads',
-      'Watch parties',
-      'Public tunnels',
-      'Public invite links',
-    ])
+    expect(titles).toEqual(['Engine', 'Local data', 'Streaming buffer', 'Torrent uploads'])
+    expect(screen.getByText('Local')).toBeInTheDocument()
     expect(screen.getByText('Playback')).toBeInTheDocument()
-    expect(screen.getByText('Watch parties', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByText('Public tunnels')).not.toBeInTheDocument()
     expect(screen.queryByText(/Local Rust daemon/)).not.toBeInTheDocument()
     expect(screen.queryByText(/loopback-first/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /^Open$/ })[0])
