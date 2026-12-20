@@ -378,13 +378,18 @@ export function DownloadsPage() {
       downloads.filter(
         download =>
           !download.seeding &&
+          !download.complete &&
+          download.state !== 'completed' &&
           ['starting', 'downloading', 'streaming', 'paused'].includes(download.state),
       ),
     [downloads],
   )
   const seeding = useMemo(() => downloads.filter(download => download.seeding), [downloads])
   const completed = useMemo(
-    () => downloads.filter(download => download.state === 'completed' && !download.seeding),
+    () =>
+      downloads.filter(
+        download => (download.complete || download.state === 'completed') && !download.seeding,
+      ),
     [downloads],
   )
   const failed = useMemo(

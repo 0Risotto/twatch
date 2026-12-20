@@ -1128,6 +1128,11 @@ export function PlayerStage({
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
                 allowPip={kind === 'video'}
+                downloadId={track.download?.id ?? null}
+                fullyDownloaded={
+                  track.source === 'library' ||
+                  Boolean(track.download?.complete || track.download?.state === 'completed')
+                }
                 onMenuOpenChange={setMenuOpen}
                 getThumbnail={getThumbnail}
                 getCachedThumbnail={getCachedThumbnail}

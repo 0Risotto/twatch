@@ -20,6 +20,7 @@ use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentS
 use twatch_core::gateway::{DownloadId, DownloadOrigin, DownloadState, Gateway, GatewayEvent};
 
 struct MockTorrent {
+    file_names: (String, String),
     stats: Mutex<TorrentStats>,
     completed: Mutex<bool>,
     stream_adds: Mutex<Vec<usize>>,
@@ -33,6 +34,7 @@ struct MockTorrent {
 impl MockTorrent {
     fn new() -> Self {
         Self {
+            file_names: ("one.bin".into(), "two.bin".into()),
             stats: Mutex::new(TorrentStats {
                 progress: 0.5,
                 download_speed: 1024 * 1024,
@@ -51,6 +53,12 @@ impl MockTorrent {
             resumes: Mutex::new(0),
         }
     }
+
+    fn with_media_names() -> Self {
+        let mut torrent = Self::new();
+        torrent.file_names = ("one.mkv".into(), "two.mp4".into());
+        torrent
+    }
 }
 
 #[async_trait]
@@ -59,8 +67,8 @@ impl TorrentPort for MockTorrent {
         Ok(TorrentInfo {
             name: "Mock Torrent".into(),
             files: vec![
-                TorrentFile { index: 0, name: "one.bin".into(), size: 1_000 },
-                TorrentFile { index: 1, name: "two.bin".into(), size: 1_000 },
+                TorrentFile { index: 0, name: self.file_names.0.clone(), size: 1_000 },
+                TorrentFile { index: 1, name: self.file_names.1.clone(), size: 1_000 },
             ],
         })
     }
@@ -445,6 +453,61 @@ async fn prewarm_stream_stays_hidden_until_watch_file_reuses_it() {
     assert!(gateway.history()[0].watched_files.contains(&"one.bin".to_string()));
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(*torrent.stream_adds.lock().unwrap(), vec![0]);
+}
+
+#[tokio::test]
+async fn completed_watch_stream_is_recognized_and_added_to_library() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::with_media_names());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    let file_path = gateway.config().download_dir.join("Mock Torrent").join("one.mkv");
+    std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();
+    std::fs::write(&file_path, vec![1u8; 1_000]).unwrap();
+
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    let streaming = gateway.downloads();
+    assert_eq!(streaming[0].state, DownloadState::Streaming);
+    assert!(!streaming[0].complete);
+    assert!(gateway.library().is_empty());
+
+    *torrent.completed.lock().unwrap() = true;
+    gateway.tick();
+    let completed = gateway.downloads();
+    assert_eq!(completed[0].state, DownloadState::Completed);
+    assert!(completed[0].complete);
+    assert_eq!(completed[0].progress, 1.0);
+    assert!(gateway.history()[0].downloaded_files.contains(&"one.mkv".to_string()));
+    assert_eq!(gateway.library().len(), 1);
+    assert_eq!(gateway.library()[0].name, "one.mkv");
+    assert!(file_path.exists());
+}
+
+#[tokio::test]
+async fn releasing_a_finished_player_stream_finalizes_without_deleting() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    let file_path = gateway.config().download_dir.join("Mock Torrent").join("one.bin");
+    std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();
+    std::fs::write(&file_path, vec![1u8; 1_000]).unwrap();
+
+    let started = gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    *torrent.completed.lock().unwrap() = true;
+    gateway.release_download_stream(DownloadId::new(started.id)).await.unwrap();
+
+    let entry = gateway.downloads().into_iter().find(|entry| entry.id == started.id).unwrap();
+    assert_eq!(entry.state, DownloadState::Completed);
+    assert!(entry.complete);
+    assert!(file_path.exists());
+
+    gateway.remove_download(DownloadId::new(started.id)).await.unwrap();
+    assert!(file_path.exists(), "removing a transfer without deleteFiles must keep the file");
 }
 
 #[tokio::test]

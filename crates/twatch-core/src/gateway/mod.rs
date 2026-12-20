@@ -382,6 +382,10 @@ impl DownloadEntry {
         self.stream_lease = None;
     }
 
+    fn is_download_finished(&self) -> bool {
+        self.total_size > 0 && (self.downloaded >= self.total_size || self.progress >= 1.0)
+    }
+
     fn mark_completed(&mut self, seeding: bool) {
         self.state = DownloadState::Completed;
         self.paused_at = None;

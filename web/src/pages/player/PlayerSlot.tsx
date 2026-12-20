@@ -195,8 +195,11 @@ export function PlayerSlot({
         <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] px-4 py-3">
           {download ? (
             <>
-              <Badge tone={download.state === 'completed' ? 'success' : 'stream'} dot>
-                {download.state === 'completed' ? 'ready' : 'streaming'}
+              <Badge
+                tone={download.complete || download.state === 'completed' ? 'success' : 'stream'}
+                dot
+              >
+                {download.complete || download.state === 'completed' ? 'ready' : 'streaming'}
               </Badge>
               <span className="font-mono text-[11px] tabular text-[var(--muted)]">
                 {Math.round(download.progress * 100)}% · {formatSpeed(download.speed)}

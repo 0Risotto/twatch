@@ -6,6 +6,8 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { cn } from '@/lib/cn'
 import { formatTime } from '@/lib/format'
 
+import { useAppStore } from '@/store/app'
+
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import type { MediaChapter } from './useMediaChapters'
@@ -14,6 +16,8 @@ interface SeekbarProps {
   clock: PlayerClock
   duration: number
   chapters?: MediaChapter[]
+  downloadId?: number | null
+  fullyDownloaded?: boolean
   onSeek: (time: number) => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
@@ -24,12 +28,23 @@ export function Seekbar({
   clock,
   duration,
   chapters,
+  downloadId = null,
+  fullyDownloaded = true,
   onSeek,
   getThumbnail,
   getCachedThumbnail,
   prefetchThumbnail,
 }: SeekbarProps) {
   const { currentTime, buffered } = usePlayerClock(clock)
+  const liveDownloadProgress = useAppStore(state => {
+    if (fullyDownloaded || downloadId == null) return 1
+    const item = state.downloads.find(entry => entry.id === downloadId)
+    if (!item) return 0
+    return item.complete || item.state === 'completed' ? 1 : Math.max(0, Math.min(1, item.progress))
+  })
+  const downloadedFraction = fullyDownloaded ? 1 : liveDownloadProgress
+  const seekLimited = downloadedFraction < 0.999
+  const maxSeekPercent = seekLimited ? Math.max(0, downloadedFraction * 100) : 100
   const barRef = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   const hoverFrame = useRef(0)
@@ -118,9 +133,11 @@ export function Seekbar({
     })
   }
 
+  const clampPercent = (percent: number) => Math.max(0, Math.min(maxSeekPercent, percent))
+
   const seekToPercent = (percent: number) => {
     if (duration <= 0) return
-    onSeek((percent / 100) * duration)
+    onSeek((clampPercent(percent) / 100) * duration)
   }
 
   const prefetchAround = (percent: number) => {
@@ -132,15 +149,15 @@ export function Seekbar({
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault()
-    barRef.current?.setPointerCapture(event.pointerId)
+    barRef.current?.setPointerCapture?.(event.pointerId)
     barRef.current?.focus({ preventScroll: true })
-    const percent = percentAt(event.clientX)
+    const percent = clampPercent(percentAt(event.clientX))
     setSeeking(true)
     commitHover(percent)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    scheduleHover(percentAt(event.clientX))
+    scheduleHover(clampPercent(percentAt(event.clientX)))
   }
 
   const stopSeeking = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -151,7 +168,7 @@ export function Seekbar({
       // Pointer capture may already be released by the browser.
     }
     setSeeking(false)
-    const percent = percentAt(event.clientX)
+    const percent = clampPercent(percentAt(event.clientX))
     seekToPercent(percent)
     prefetchAround(percent)
   }
@@ -170,16 +187,19 @@ export function Seekbar({
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 30 : 5
+    const maxTime = duration * (maxSeekPercent / 100)
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
       event.stopPropagation()
-      onSeek(currentTime + (event.key === 'ArrowLeft' ? -step : step))
+      onSeek(
+        Math.max(0, Math.min(maxTime, currentTime + (event.key === 'ArrowLeft' ? -step : step))),
+      )
     } else if (event.key === 'Home') {
       event.preventDefault()
       onSeek(0)
     } else if (event.key === 'End') {
       event.preventDefault()
-      onSeek(duration)
+      onSeek(maxTime)
     }
   }
 
@@ -192,7 +212,12 @@ export function Seekbar({
       aria-valuemin={0}
       aria-valuemax={Math.max(0, Math.round(duration))}
       aria-valuenow={Math.round(currentTime)}
-      aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+      aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}${seekLimited ? ` · ${Math.round(downloadedFraction * 100)}% downloaded` : ''}`}
+      title={
+        seekLimited
+          ? `Seeking is available within the downloaded ${Math.round(downloadedFraction * 100)}%`
+          : undefined
+      }
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={stopSeeking}
@@ -204,6 +229,12 @@ export function Seekbar({
       className="group/seek relative flex h-6 w-full cursor-pointer touch-none items-center outline-none"
     >
       <div className="relative h-[3px] w-full overflow-hidden rounded-[2px] bg-white/20 transition-[height] duration-150 group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5">
+        {seekLimited && downloadedFraction > 0 && (
+          <div
+            className="absolute inset-y-0 left-0 bg-[var(--accent)]/25"
+            style={{ width: `${maxSeekPercent}%` }}
+          />
+        )}
         {segments.map((segment, index) => (
           <div
             key={`${segment.left}-${index}`}

@@ -1664,3 +1664,127 @@ async fn library_groups_use_sqlite_metadata_and_nested_episodes() {
     let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(groups["thumbnailVersion"], 2);
 }
+
+#[tokio::test]
+async fn library_groups_include_active_watch_streams() {
+    let dir = temp_dir();
+    let app = twatch_server::router(test_state_at(&dir));
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/session/preview",
+            serde_json::json!({ "url": "magnet:test" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/session/files/watch",
+            serde_json::json!({ "index": 0 }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let watched: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let download_id = watched["id"].as_u64().unwrap();
+
+    let response =
+        app.clone().oneshot(request("/api/library/groups", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(groups["groups"].as_array().unwrap().len(), 1);
+    let group = &groups["groups"][0];
+    let file = &group["files"][0];
+    assert_eq!(file["source"], "stream");
+    assert_eq!(file["status"], "starting");
+    assert_eq!(file["downloadId"], download_id);
+    assert_eq!(file["name"], "test.mkv");
+}
+
+#[tokio::test]
+async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
+    use std::collections::BTreeMap;
+    use twatch_core::domain::history::PlaybackProgress;
+
+    let dir = temp_dir();
+    std::fs::create_dir_all(dir.join("downloads")).unwrap();
+    std::fs::write(dir.join("downloads").join("Local.Movie.2024.1080p.mkv"), b"local movie")
+        .unwrap();
+    let config = Config {
+        config_dir: dir.join("config"),
+        session_path: dir.join("cache"),
+        download_dir: dir.join("downloads"),
+        ..Config::default()
+    };
+    let history = Arc::new(MockHistory::default());
+    let mut local_progress = BTreeMap::new();
+    local_progress.insert(
+        "Local.Movie.2024.1080p.mkv".to_string(),
+        PlaybackProgress { position: 42.0, duration: 120.0, updated_at: 1_700_000_100 },
+    );
+    history.0.lock().unwrap().push(HistoryEntry {
+        url: "magnet:?xt=urn:btih:local-history".into(),
+        custom_name: None,
+        torrent_name: "Local.Movie.2024.1080p".into(),
+        added_at: 1_700_000_000,
+        watched: true,
+        watched_files: vec!["Local.Movie.2024.1080p.mkv".into()],
+        downloaded: false,
+        downloaded_files: Vec::new(),
+        progress: local_progress,
+    });
+    let mut remote_progress = BTreeMap::new();
+    remote_progress.insert(
+        "Old.Movie.2023.1080p.mkv".to_string(),
+        PlaybackProgress { position: 30.0, duration: 100.0, updated_at: 1_700_000_200 },
+    );
+    history.0.lock().unwrap().push(HistoryEntry {
+        url: "magnet:?xt=urn:btih:history-only".into(),
+        custom_name: None,
+        torrent_name: "Old.Movie.2023.1080p".into(),
+        added_at: 1_700_000_000,
+        watched: false,
+        watched_files: vec!["Old.Movie.2023.1080p.mkv".into()],
+        downloaded: false,
+        downloaded_files: Vec::new(),
+        progress: remote_progress,
+    });
+    let gateway = Gateway::new(config, Arc::new(MockTorrent), history, Arc::new(MockSpawner));
+    let server = ServerConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        web_dir: Some(dir.to_path_buf()),
+        token: "test-token".into(),
+        allow_remote: false,
+    };
+    let state = AppState::new(gateway, None, &server);
+    let app = twatch_server::router(state);
+
+    let response = app.oneshot(request("/api/library/groups", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let list = groups["groups"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    let local = list.iter().find(|group| group["title"] == "Local Movie").unwrap();
+    assert_eq!(local["watched"], true);
+    assert_eq!(local["hasHistory"], true);
+    assert_eq!(local["files"][0]["source"], "local");
+    assert_eq!(local["files"][0]["watched"], true);
+    assert_eq!(local["files"][0]["historyUrl"], "magnet:?xt=urn:btih:local-history");
+    assert!((local["files"][0]["historyProgress"].as_f64().unwrap() - 0.35).abs() < 0.001);
+
+    let remote = list.iter().find(|group| group["title"] == "Old Movie").unwrap();
+    assert_eq!(remote["hasHistory"], true);
+    let file = &remote["files"][0];
+    assert_eq!(file["source"], "history");
+    assert_eq!(file["status"], "history");
+    assert_eq!(file["historyUrl"], "magnet:?xt=urn:btih:history-only");
+    assert!((file["historyProgress"].as_f64().unwrap() - 0.3).abs() < 0.001);
+    assert_eq!(groups["filesCount"], 2);
+}

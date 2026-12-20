@@ -5,6 +5,15 @@ export interface LibraryFileView extends LibraryEntry {
   parsedYear: number | null
   season: number | null
   episode: number | null
+  source: 'local' | 'stream' | 'history'
+  status: string
+  progress: number
+  downloadId: number | null
+  historyUrl: string | null
+  watched: boolean
+  lastActivityMs: number | null
+  historyProgress: number | null
+  duration: number | null
 }
 
 export interface LibraryGroupView {
@@ -20,6 +29,9 @@ export interface LibraryGroupView {
   totalSize: number
   updatedMs: number | null
   thumbnailVersion: number
+  watched: boolean
+  hasHistory: boolean
+  lastActivityMs: number | null
   files: LibraryFileView[]
 }
 

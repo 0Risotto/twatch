@@ -69,26 +69,41 @@ impl Gateway {
                     changed = true;
                 }
 
-                if !entry.kind.is_streaming()
-                    && !is_seeding
-                    && entry.progress >= 1.0
+                if !is_seeding
                     && entry.state != DownloadState::Completed
+                    && entry.is_download_finished()
                 {
                     let was_seeding = entry.seeding;
-                    let seed = was_seeding || self.config().seed_after_completion;
-                    entry.mark_completed(seed);
-                    changed = true;
-                    if !entry.seeding {
-                        unseeded_completed.push((torrent_id, entry.url.clone()));
-                    }
-                    if was_seeding {
-                        resurfaced = true;
-                    } else {
+                    if entry.kind.is_streaming() {
+                        // Keep an active player lease alive so playback is not
+                        // interrupted when the last byte arrives.  A later lease
+                        // expiry/cleanup removes the engine handle without
+                        // deleting the completed file.
+                        let lease = entry.stream_lease;
+                        entry.mark_completed(false);
+                        entry.stream_lease = lease;
+                        changed = true;
                         completed.push((
                             entry.url.clone(),
                             entry.file_names.clone(),
                             entry.label.clone(),
                         ));
+                    } else {
+                        let seed = was_seeding || self.config().seed_after_completion;
+                        entry.mark_completed(seed);
+                        changed = true;
+                        if !entry.seeding {
+                            unseeded_completed.push((torrent_id, entry.url.clone()));
+                        }
+                        if was_seeding {
+                            resurfaced = true;
+                        } else {
+                            completed.push((
+                                entry.url.clone(),
+                                entry.file_names.clone(),
+                                entry.label.clone(),
+                            ));
+                        }
                     }
                 } else if is_seeding
                     && ratio_limit > 0.0
@@ -373,32 +388,64 @@ impl Gateway {
         let now = Instant::now();
         let mut changed = false;
         let mut cancel_ids = Vec::new();
+        let mut completed_streams: Vec<(String, Vec<String>, String)> = Vec::new();
+        let torrent_handle = self.torrent.clone();
         let torrents: Vec<(TorrentId, String)> = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let mut expired = Vec::new();
             let mut remove_ids = Vec::new();
             for entry in downloads.iter_mut() {
-                if entry.kind.is_streaming()
+                if !(entry.kind.is_streaming()
                     && entry.state != DownloadState::Paused
                     && entry.stream_lease.is_some_and(|lease| {
                         now.saturating_duration_since(lease) >= STREAM_LEASE_TTL
-                    })
+                    }))
                 {
-                    if entry.prewarm {
-                        remove_ids.push(entry.id);
-                        if entry.pending_add {
-                            cancel_ids.push(entry.id);
-                        }
-                        changed = true;
-                        if let Some(torrent_id) = entry.torrent_id {
-                            expired.push((torrent_id, entry.url.clone()));
-                        }
-                    } else {
-                        entry.mark_paused();
-                        changed = true;
-                        if let Some(torrent_id) = entry.torrent_id {
-                            expired.push((torrent_id, entry.url.clone()));
-                        }
+                    continue;
+                }
+                if entry.state == DownloadState::Completed {
+                    entry.stream_lease = None;
+                    entry.paused_at = Some(now);
+                    changed = true;
+                    if let Some(torrent_id) = entry.torrent_id {
+                        expired.push((torrent_id, entry.url.clone()));
+                    }
+                    continue;
+                }
+                if entry.prewarm {
+                    remove_ids.push(entry.id);
+                    if entry.pending_add {
+                        cancel_ids.push(entry.id);
+                    }
+                    changed = true;
+                    if let Some(torrent_id) = entry.torrent_id {
+                        expired.push((torrent_id, entry.url.clone()));
+                    }
+                    continue;
+                }
+                if let Some(torrent_id) = entry.torrent_id
+                    && let Ok(stats) = torrent_handle
+                        .get_stats_for(&torrent_id, std::slice::from_ref(&entry.file_index))
+                {
+                    apply_stats(entry, &stats);
+                }
+                if entry.is_download_finished() {
+                    entry.mark_completed(false);
+                    entry.paused_at = Some(now);
+                    changed = true;
+                    completed_streams.push((
+                        entry.url.clone(),
+                        entry.file_names.clone(),
+                        entry.label.clone(),
+                    ));
+                    if let Some(torrent_id) = entry.torrent_id {
+                        expired.push((torrent_id, entry.url.clone()));
+                    }
+                } else {
+                    entry.mark_paused();
+                    changed = true;
+                    if let Some(torrent_id) = entry.torrent_id {
+                        expired.push((torrent_id, entry.url.clone()));
                     }
                 }
             }
@@ -412,6 +459,31 @@ impl Gateway {
             for id in cancel_ids {
                 cancelled.insert(id);
             }
+        }
+        if !completed_streams.is_empty() {
+            let mut session_dirty = false;
+            for (url, file_names, label) in completed_streams {
+                for name in &file_names {
+                    self.history.mark_downloaded(&url, name);
+                }
+                {
+                    let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                    if let Some(session) = guard.as_mut()
+                        && same_torrent(&session.url, &url)
+                    {
+                        session.mark_downloaded(&file_names);
+                        session_dirty = true;
+                    }
+                }
+                self.emit(GatewayEvent::Toast {
+                    level: ToastLevel::Success,
+                    message: format!("Download complete: {label}"),
+                });
+            }
+            if session_dirty {
+                self.emit(GatewayEvent::SessionChanged);
+            }
+            *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
         }
         if changed {
             self.emit(GatewayEvent::DownloadsChanged);

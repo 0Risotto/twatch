@@ -153,14 +153,24 @@ impl Gateway {
             downloads
                 .iter()
                 .find(|entry| {
-                    entry.kind == TransferKind::Download
+                    let matches_file = match entry.kind {
+                        TransferKind::Download => entry.file_indices.contains(&file.index),
+                        TransferKind::Stream => entry.file_index == file.index,
+                    };
+                    matches_file
                         && same_torrent(&entry.url, &url)
-                        && entry.file_indices.contains(&file.index)
                         && entry.state == DownloadState::Completed
                 })
-                .map(|entry| (entry.id, entry.stream_path.clone(), entry.output_subfolder.clone()))
+                .map(|entry| {
+                    (
+                        entry.id,
+                        entry.stream_path.clone(),
+                        entry.output_subfolder.clone(),
+                        entry.kind,
+                    )
+                })
         };
-        if let Some((id, existing_path, output_subfolder)) = local_candidate {
+        if let Some((id, existing_path, output_subfolder, kind)) = local_candidate {
             if existing_path.is_some()
                 && let Some(snapshot) =
                     self.downloads().into_iter().find(|candidate| candidate.id == id.raw())
@@ -178,7 +188,7 @@ impl Gateway {
             };
             let local_exists =
                 output_root.join(&file.name).is_file() || cache_root.join(&file.name).is_file();
-            if local_exists {
+            if local_exists || kind.is_streaming() {
                 let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
                 let library_entries = self.rescan_library();
                 let library_entry = library_entries

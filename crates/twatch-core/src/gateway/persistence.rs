@@ -68,7 +68,9 @@ impl Gateway {
                 .find(|history| same_torrent(&history.url, &entry.url))
                 .and_then(|history| history.progress.get(&entry.label))
                 .map(|progress| progress.position);
-            let completed = entry.state == DownloadState::Completed;
+            let completed = entry.state == DownloadState::Completed
+                || (entry.total_size > 0
+                    && (entry.downloaded >= entry.total_size || entry.progress >= 1.0));
             let id = DownloadId::new(entry.id);
             let lookahead_file_index = entry
                 .is_streaming

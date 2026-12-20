@@ -51,6 +51,8 @@ interface PlayerControlsProps {
   externalSubtitleName: string | null
   autoFullscreen: boolean
   allowPip?: boolean
+  downloadId?: number | null
+  fullyDownloaded?: boolean
   onMenuOpenChange?: (open: boolean) => void
   getThumbnail?: (time: number) => Promise<string | null>
   getCachedThumbnail?: (time: number) => string | null
@@ -123,6 +125,8 @@ export function PlayerControls({
   externalSubtitleName,
   autoFullscreen,
   allowPip = true,
+  downloadId = null,
+  fullyDownloaded = true,
   onMenuOpenChange,
   getThumbnail,
   getCachedThumbnail,
@@ -179,6 +183,8 @@ export function PlayerControls({
         clock={clock}
         duration={state.duration}
         chapters={chapters}
+        downloadId={downloadId}
+        fullyDownloaded={fullyDownloaded}
         onSeek={onSeek}
         getThumbnail={getThumbnail}
         getCachedThumbnail={getCachedThumbnail}

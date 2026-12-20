@@ -328,8 +328,16 @@ the UI can refetch them.
 `$XDG_CONFIG_HOME/twatch/library.db`. Files inside the same torrent folder (or
 linked to the same catalog item) are nested under one clean title, with display
 titles such as `S01E01`, genres/description/poster from linked catalog metadata,
-and file counts/sizes. The legacy cache root is no longer scanned; only the
-downloads root is indexed.
+and file counts/sizes. It also merges active/paused Watch streams (`source:
+"stream"`, `downloadId`, progress/status) and watch history (`source:
+"history"` for removed files, plus `historyUrl`/`watched`/resume fractions on
+matched local cards) so the Library doubles as history. The legacy cache root is
+no longer scanned; only the downloads root is indexed.
+
+Completed torrent streams and library files use direct range-capable local
+streaming, so fully downloaded media can seek anywhere without piece waits.
+While a Watch stream is still downloading, the player highlights the downloaded
+portion and limits seeking to that available range.
 
 Library entries include a parsed title/year and `resumePosition`; files whose
 catalog origin was recorded also include `catalogLink` with the source item and

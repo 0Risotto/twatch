@@ -116,7 +116,7 @@ export function ActivityPanel() {
                         tone={
                           download.isStreaming
                             ? 'stream'
-                            : download.state === 'completed'
+                            : download.complete || download.state === 'completed'
                               ? 'success'
                               : 'accent'
                         }

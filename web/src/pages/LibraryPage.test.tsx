@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LibraryEntry } from '@/types/api'
-import type { LibraryGroupsResponse } from '@/types/library'
+import type { LibraryFileView, LibraryGroupsResponse, LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
 
@@ -25,6 +25,12 @@ vi.mock('@/lib/api', () => ({
     deleteLibraryFile: vi.fn(),
     deleteLibraryFiles: vi.fn(),
     refreshLibraryThumbnails: vi.fn(),
+    openHistory: vi.fn(),
+    watchFile: vi.fn(),
+    setHistoryWatched: vi.fn(),
+    resetProgress: vi.fn(),
+    deleteHistory: vi.fn(),
+    deleteHistoryEntries: vi.fn(),
   },
 }))
 
@@ -67,15 +73,38 @@ const entries: LibraryEntry[] = [
   },
 ]
 
-function responseFor(
-  items: Array<{ entry: LibraryEntry; title?: string; linked?: boolean; kind?: string }>,
-): LibraryGroupsResponse {
-  const groups = items.map(({ entry, title, linked, kind }) => ({
+function localFile(entry: LibraryEntry, overrides: Partial<LibraryFileView> = {}): LibraryFileView {
+  return {
+    ...entry,
+    displayTitle: entry.name.replace(/\.[^.]+$/, '').replace(/[._-]+/g, ' '),
+    parsedYear: null,
+    season: null,
+    episode: null,
+    source: 'local',
+    status: 'ready',
+    progress: 1,
+    downloadId: null,
+    historyUrl: null,
+    watched: false,
+    lastActivityMs: null,
+    historyProgress: null,
+    duration: null,
+    ...overrides,
+  }
+}
+
+function groupFor(
+  entry: LibraryEntry,
+  overrides: Partial<LibraryGroupView> = {},
+  fileOverrides: Partial<LibraryFileView> = {},
+): LibraryGroupView {
+  const title = overrides.title ?? entry.name.replace(/\.[^.]+$/, '').replace(/[._-]+/g, ' ')
+  return {
     id: entry.id,
-    title: title ?? entry.name.replace(/\.[^.]+$/, '').replace(/[._-]+/g, ' '),
+    title,
     year: null,
-    kind: kind ?? (entry.media.kind === 'book' ? 'book' : 'movie'),
-    linked: linked ?? Boolean(entry.catalogLink),
+    kind: entry.media.kind === 'book' ? 'book' : 'movie',
+    linked: Boolean(entry.catalogLink),
     genres: [],
     description: null,
     poster: null,
@@ -83,16 +112,18 @@ function responseFor(
     totalSize: entry.size,
     updatedMs: entry.modifiedMs,
     thumbnailVersion: 1,
-    files: [
-      {
-        ...entry,
-        displayTitle: title ?? entry.name.replace(/\.[^.]+$/, '').replace(/[._-]+/g, ' '),
-        parsedYear: null,
-        season: null,
-        episode: null,
-      },
-    ],
-  }))
+    watched: false,
+    hasHistory: false,
+    lastActivityMs: null,
+    files: [localFile(entry, { displayTitle: title, ...fileOverrides })],
+    ...overrides,
+  }
+}
+
+function responseFor(
+  items: Array<{ entry: LibraryEntry; title?: string; linked?: boolean; kind?: string }>,
+): LibraryGroupsResponse {
+  const groups = items.map(item => groupFor(item.entry, item))
   return {
     groups,
     filesCount: items.length,
@@ -166,8 +197,8 @@ describe('LibraryPage', () => {
           kind: 'series',
           totalSize: episodeOne.size + episodeTwo.size,
           files: [
-            { ...episodeOne, displayTitle: 'S01E01', parsedYear: null, season: 1, episode: 1 },
-            { ...episodeTwo, displayTitle: 'S01E02', parsedYear: null, season: 1, episode: 2 },
+            localFile(episodeOne, { displayTitle: 'S01E01', season: 1, episode: 1 }),
+            localFile(episodeTwo, { displayTitle: 'S01E02', season: 1, episode: 2 }),
           ],
         },
       ],
@@ -276,7 +307,7 @@ describe('LibraryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
     expect(screen.getByText('2 selected')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Delete 2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Remove 2/ }))
     expect(await screen.findByRole('heading', { name: 'Delete 2 files?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete files' }))
 
@@ -337,7 +368,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.rescanLibrary).mockResolvedValue([entries[0]])
     renderPage()
 
-    expect(await screen.findByText('No local media')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing in your library yet')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /rescan/i }))
     expect(await screen.findByRole('heading', { name: 'Movie' })).toBeInTheDocument()
     expect(api.rescanLibrary).toHaveBeenCalled()
@@ -351,5 +382,83 @@ describe('LibraryPage', () => {
     await screen.findByRole('heading', { name: 'Movie' })
     fireEvent.click(screen.getByRole('button', { name: /Refresh thumbnails/i }))
     await waitFor(() => expect(api.refreshLibraryThumbnails).toHaveBeenCalled())
+  })
+
+  it('shows in-progress watch streams and opens the player', async () => {
+    const streamEntry: LibraryEntry = {
+      ...entries[0],
+      id: 'watch-9',
+      name: 'Stream.Movie.mkv',
+      relativePath: 'Stream.Movie.mkv',
+      streamPath: '/api/stream/7/0',
+    }
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [
+        groupFor(
+          streamEntry,
+          { id: 'origin:demo:stream', title: 'Stream Movie', totalSize: 1000 },
+          {
+            source: 'stream',
+            status: 'streaming',
+            progress: 0.42,
+            downloadId: 9,
+            displayTitle: 'Stream Movie',
+          },
+        ),
+      ],
+      filesCount: 1,
+      totalSize: 1000,
+      thumbnailVersion: 1,
+    })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: 'Stream Movie' })).toBeInTheDocument()
+    expect(screen.getByText('Streaming 42%')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(await screen.findByText(/Player route/)).toBeInTheDocument()
+    expect(screen.getByText(/download=9/)).toBeInTheDocument()
+  })
+
+  it('shows history-only entries and removes them without deleting files', async () => {
+    const historyEntry: LibraryEntry = {
+      ...entries[0],
+      id: 'history-abc',
+      name: 'Old.Movie.mkv',
+      relativePath: 'Old.Movie.mkv',
+      size: 0,
+      streamPath: '',
+    }
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [
+        groupFor(
+          historyEntry,
+          { title: 'Old Movie', totalSize: 0, hasHistory: true, watched: true },
+          {
+            source: 'history',
+            status: 'history',
+            progress: 0,
+            historyUrl: 'magnet:?xt=urn:btih:old',
+            watched: true,
+            displayTitle: 'Old Movie',
+          },
+        ),
+      ],
+      filesCount: 1,
+      totalSize: 0,
+      thumbnailVersion: 1,
+    })
+    vi.mocked(api.deleteHistory).mockResolvedValue({ ok: true })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: 'Old Movie' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Old.Movie.mkv from history' }))
+    expect(await screen.findByRole('heading', { name: 'Remove from history?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove entry' }))
+
+    await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledWith('magnet:?xt=urn:btih:old'))
+    expect(api.deleteLibraryFile).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Old Movie' })).not.toBeInTheDocument(),
+    )
   })
 })

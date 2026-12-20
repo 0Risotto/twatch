@@ -4,6 +4,7 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use std::path::{Path as FsPath, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -187,7 +188,14 @@ pub async fn library_stream(
     let Some(path) = state.gateway.library_file_path(&id) else {
         return (StatusCode::NOT_FOUND, "Library file not found").into_response();
     };
-    let mut file = match tokio::fs::File::open(&path).await {
+    serve_local_path(&path, method, &headers).await
+}
+
+/// Serve an already-downloaded local path with `Accept-Ranges`, `HEAD`, and
+/// `206` support.  Completed torrent streams use this fast path so seeking is
+/// an instant local-file seek instead of a piece wait.
+async fn serve_local_path(path: &FsPath, method: Method, headers: &HeaderMap) -> Response {
+    let mut file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(error) => {
             tracing::warn!("Library stream open failed: {error:#}");
@@ -230,7 +238,7 @@ pub async fn library_stream(
     response_headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("inline"));
     response_headers.insert(
         header::CONTENT_TYPE,
-        header_value(mime_guess::from_path(&path).first_or_octet_stream()),
+        header_value(mime_guess::from_path(path).first_or_octet_stream()),
     );
     if status == StatusCode::PARTIAL_CONTENT {
         response_headers
@@ -310,6 +318,31 @@ fn header_value(value: impl ToString) -> HeaderValue {
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"))
 }
 
+fn completed_local_stream_path(
+    state: &AppState,
+    stream_service: &StreamService,
+    torrent: TorrentId,
+    file_idx: usize,
+) -> Option<PathBuf> {
+    let status = stream_service.status(torrent, file_idx)?;
+    let file_size = status.file_size?;
+    let complete = status.file_downloaded.is_some_and(|downloaded| downloaded >= file_size)
+        || (status.file_size.is_none()
+            && status.total_bytes > 0
+            && status.progress_bytes >= status.total_bytes);
+    if !complete {
+        return None;
+    }
+    let name = stream_service.file_name(torrent, file_idx)?;
+    let base = name.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    let entry = state
+        .gateway
+        .library()
+        .into_iter()
+        .find(|entry| entry.size == file_size && entry.name.to_ascii_lowercase() == base)?;
+    state.gateway.library_file_path(&entry.id)
+}
+
 /// Serve a torrent file with `Accept-Ranges`, `HEAD`, and `206` support.
 pub async fn stream_file(
     State(state): State<AppState>,
@@ -321,6 +354,9 @@ pub async fn stream_file(
         return (StatusCode::SERVICE_UNAVAILABLE, "Stream engine unavailable").into_response();
     };
     let torrent = TorrentId::new(torrent_id);
+    if let Some(path) = completed_local_stream_path(&state, stream_service, torrent, file_idx) {
+        return serve_local_path(&path, method, &headers).await;
+    }
     let mut stream = match open_stream(stream_service, torrent, file_idx).await {
         Ok(stream) => stream,
         Err((status, message)) => return (status, message).into_response(),

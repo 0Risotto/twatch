@@ -5,24 +5,24 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
   Check,
+  Clock3,
   FolderOpen,
   Image as ImageIcon,
   LibraryBig,
   Link2,
   ListVideo,
   Loader2,
-  Music,
   Play,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
-  Tv,
   X,
 } from 'lucide-react'
 import { m } from 'motion/react'
 
-import type { LibraryEntry } from '@/types/api'
-import type { LibraryGroupView } from '@/types/library'
+import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
+import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -35,16 +35,20 @@ import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
+import { ProgressBar } from '@/components/ui/Progress'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
+import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
 
 import { usePlayback } from '@/features/player/playbackContext'
 
 type LinkFilter = 'all' | 'linked' | 'unmatched'
+type SourceFilter = 'all' | 'local' | 'watching' | 'history' | 'watched'
+type LibrarySort = 'recent' | 'largest' | 'name'
 
 function groupKindLabel(kind: string): string {
   switch (kind) {
@@ -65,78 +69,166 @@ function groupKindLabel(kind: string): string {
   }
 }
 
-function FilmIcon({ entry }: { entry: LibraryEntry }) {
-  return entry.media.playback === 'direct' ? <Play className="size-4" /> : <Tv className="size-4" />
+function streamStatusLabel(status: string, progress: number): string {
+  const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100)
+  switch (status) {
+    case 'starting':
+      return 'Preparing'
+    case 'streaming':
+      return pct > 0 ? `Streaming ${pct}%` : 'Streaming'
+    case 'paused':
+      return pct > 0 ? `Paused ${pct}%` : 'Paused'
+    case 'downloading':
+      return pct > 0 ? `Downloading ${pct}%` : 'Downloading'
+    case 'failed':
+      return 'Failed'
+    case 'ready':
+      return 'Downloaded'
+    default:
+      return status
+  }
 }
 
-function LibraryPoster({ group }: { group: LibraryGroupView }) {
+function withLiveDownload(
+  file: LibraryFileView,
+  downloadsById: Map<number, DownloadSnapshot>,
+): LibraryFileView {
+  const live = file.downloadId != null ? downloadsById.get(file.downloadId) : undefined
+  if (!live) return file
+  const complete = live.complete || live.state === 'completed'
+  return {
+    ...file,
+    status: complete ? 'ready' : live.state,
+    progress: complete ? 1 : live.progress,
+    resumePosition: live.resumePosition ?? file.resumePosition,
+  }
+}
+
+function historyResumeFraction(file: LibraryFileView): number | null {
+  if (file.historyProgress != null && file.historyProgress > 0.01 && file.historyProgress < 0.95) {
+    return Math.min(1, Math.max(0, file.historyProgress))
+  }
+  return null
+}
+
+function LibraryPoster({ group, files }: { group: LibraryGroupView; files: LibraryFileView[] }) {
   const representative =
-    group.files.find(file => file.media.kind === 'video') ?? group.files[0] ?? null
+    files.find(file => file.source === 'local' && file.media.kind === 'video') ??
+    files.find(file => file.source === 'local') ??
+    files.find(file => file.media.kind === 'video') ??
+    files[0] ??
+    null
+  const canLocalThumbnail = Boolean(
+    representative && representative.source === 'local' && representative.size > 0,
+  )
   const [stage, setStage] = useState<'catalog' | 'local' | 'failed'>(() =>
-    group.poster ? 'catalog' : 'local',
+    group.poster ? 'catalog' : canLocalThumbnail ? 'local' : 'failed',
   )
   useEffect(() => {
-    setStage(group.poster ? 'catalog' : 'local')
-  }, [group.id, group.poster, group.thumbnailVersion])
-  if (!representative || stage === 'failed') {
-    return (
-      <span className="grid h-full w-full place-items-center bg-[var(--surface-2)] text-[var(--accent)]">
-        {representative?.media.kind === 'audio' ? (
-          <Music className="size-8" />
-        ) : representative?.media.kind === 'book' ? (
-          <BookOpen className="size-8" />
-        ) : representative ? (
-          <FilmIcon entry={representative} />
-        ) : (
-          <FolderOpen className="size-8" />
-        )}
-      </span>
-    )
+    setStage(group.poster ? 'catalog' : canLocalThumbnail ? 'local' : 'failed')
+  }, [group.id, group.poster, group.thumbnailVersion, canLocalThumbnail])
+
+  if (stage !== 'failed' && representative) {
+    const version = `${representative.modifiedMs ?? representative.size}-${group.thumbnailVersion}`
+    const localSource = `/api/library/${encodeURIComponent(representative.id)}/thumbnail?v=${version}`
+    if (stage === 'catalog' && group.poster) {
+      return (
+        <img
+          src={group.poster}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setStage(canLocalThumbnail ? 'local' : 'failed')}
+          className="h-full w-full object-cover"
+        />
+      )
+    }
+    if (stage === 'local' && canLocalThumbnail) {
+      return (
+        <img
+          src={localSource}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setStage('failed')}
+          className="h-full w-full object-cover"
+        />
+      )
+    }
   }
-  const version = `${representative.modifiedMs ?? representative.size}-${group.thumbnailVersion}`
-  const localSource = `/api/library/${encodeURIComponent(representative.id)}/thumbnail?v=${version}`
-  const source = stage === 'catalog' && group.poster ? group.poster : localSource
-  return (
-    <img
-      src={source}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      onError={() => setStage(current => (current === 'catalog' ? 'local' : 'failed'))}
-      className="h-full w-full object-cover"
-    />
-  )
+
+  return <CoverArt title={group.title} className="h-full w-full" />
 }
 
-const PLAY_ICON = (entry: LibraryEntry) =>
-  entry.media.kind === 'book' ? <BookOpen className="size-3.5" /> : <Play className="size-3.5" />
+function primaryLabel(file: LibraryFileView): string {
+  if (file.source === 'stream' && file.status !== 'ready') {
+    return file.status === 'paused' ? 'Resume' : 'Watch'
+  }
+  if (file.source === 'history') {
+    return historyResumeFraction(file) != null ? 'Resume' : file.watched ? 'Replay' : 'Open'
+  }
+  return file.media.kind === 'book' ? 'Open' : 'Play'
+}
+
+function primaryIcon(file: LibraryFileView) {
+  if (file.media.kind === 'book') return <BookOpen className="size-3.5" />
+  if (file.status === 'paused' && file.source === 'stream')
+    return <RotateCcw className="size-3.5" />
+  return <Play className="size-3.5" />
+}
 
 function LibraryGroupCard({
   group,
+  files,
   selectedIds,
   selectMode,
   onToggleGroup,
-  onPlay,
+  onPrimary,
   onDelete,
   onOpenGroup,
 }: {
   group: LibraryGroupView
+  files: LibraryFileView[]
   selectedIds: Set<string>
   selectMode: boolean
   onToggleGroup: (group: LibraryGroupView) => void
-  onPlay: (entry: LibraryEntry) => void
-  onDelete: (entry: LibraryEntry) => void
+  onPrimary: (file: LibraryFileView) => void
+  onDelete: (file: LibraryFileView) => void
   onOpenGroup: (group: LibraryGroupView) => void
 }) {
-  const singleFile = group.files.length === 1 ? group.files[0] : null
-  const allSelected = group.files.length > 0 && group.files.every(file => selectedIds.has(file.id))
+  const singleFile = files.length === 1 ? files[0] : null
+  const allSelected = files.length > 0 && files.every(file => selectedIds.has(file.id))
+  const activeStream = files.find(file => file.source === 'stream' && file.status !== 'ready')
+  const progressFile = files.find(file => historyResumeFraction(file) != null)
+  const historyOnly = files.length > 0 && files.every(file => file.source === 'history')
+  const watched = group.watched || files.some(file => file.watched)
+  const progressValue = activeStream ? activeStream.progress : (progressFile?.historyProgress ?? 0)
+  const lastActivity = group.lastActivityMs ?? group.updatedMs ?? null
+  const statusBadge = activeStream
+    ? streamStatusLabel(activeStream.status, activeStream.progress)
+    : progressFile
+      ? `Resume ${Math.round((progressFile.historyProgress ?? 0) * 100)}%`
+      : watched
+        ? 'Watched'
+        : historyOnly || group.hasHistory
+          ? 'History'
+          : null
+  const statusTone = activeStream
+    ? 'text-[var(--accent)]'
+    : progressFile
+      ? 'text-[var(--badge-stream)]'
+      : watched
+        ? 'text-[var(--success)]'
+        : 'text-[var(--muted)]'
+
   const openPrimary = () => {
     if (selectMode) {
       onToggleGroup(group)
       return
     }
     if (singleFile) {
-      onPlay(singleFile)
+      onPrimary(singleFile)
       return
     }
     onOpenGroup(group)
@@ -158,8 +250,16 @@ function LibraryGroupCard({
           aria-label={singleFile ? `Play ${group.title}` : `Open ${group.title}`}
           className="block h-full w-full text-left"
         >
-          <LibraryPoster group={group} />
+          <LibraryPoster group={group} files={files} />
         </button>
+        {progressValue > 0.005 && progressValue < 0.999 && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
+            <div
+              className="h-full bg-[var(--accent)]"
+              style={{ width: `${Math.max(2, Math.round(progressValue * 100))}%` }}
+            />
+          </div>
+        )}
         {selectMode && (
           <div className="absolute left-2 top-2 rounded-[6px] bg-[var(--surface)]/90 p-1 shadow">
             <SelectionCheckbox
@@ -173,15 +273,27 @@ function LibraryGroupCard({
           <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)] shadow-sm">
             {groupKindLabel(group.kind)}
           </span>
+          {statusBadge ? (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] shadow-sm',
+                statusTone,
+              )}
+            >
+              {watched && statusBadge === 'Watched' ? <Check className="size-3" /> : null}
+              {!watched && statusBadge === 'History' ? <Clock3 className="size-3" /> : null}
+              {statusBadge}
+            </span>
+          ) : null}
           {group.linked ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success)] shadow-sm">
               <Link2 className="size-3" />
               Linked
             </span>
           ) : null}
-          {group.files.length > 1 ? (
+          {files.length > 1 ? (
             <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)] shadow-sm">
-              {group.files.length} files
+              {files.length} files
             </span>
           ) : null}
         </div>
@@ -193,8 +305,8 @@ function LibraryGroupCard({
           </h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[var(--muted)]">
             {group.year ? <span>{group.year}</span> : null}
-            <span>{formatBytes(group.totalSize)}</span>
-            {group.updatedMs ? <span>{formatRelative(group.updatedMs / 1000)}</span> : null}
+            {group.totalSize > 0 ? <span>{formatBytes(group.totalSize)}</span> : null}
+            {lastActivity ? <span>{formatRelative(lastActivity / 1000)}</span> : null}
           </div>
         </div>
         {group.genres.length > 0 ? (
@@ -208,8 +320,16 @@ function LibraryGroupCard({
           </p>
         ) : singleFile && singleFile.displayTitle !== group.title ? (
           <p className="truncate text-xs text-[var(--muted)]">{singleFile.displayTitle}</p>
+        ) : singleFile?.historyProgress != null && singleFile.historyProgress > 0.01 ? (
+          <p className="truncate text-xs text-[var(--muted)]">
+            {formatTime(singleFile.resumePosition ?? 0)}
+            {singleFile.duration ? ` / ${formatTime(singleFile.duration)}` : ''}
+          </p>
         ) : null}
-        {singleFile && singleFile.resumePosition != null && singleFile.resumePosition > 5 ? (
+        {singleFile &&
+        singleFile.resumePosition != null &&
+        singleFile.resumePosition > 5 &&
+        singleFile.historyProgress == null ? (
           <p className="font-mono text-[10px] tabular text-[var(--faint)]">
             Resume · {formatTime(singleFile.resumePosition)}
           </p>
@@ -220,10 +340,10 @@ function LibraryGroupCard({
               variant="secondary"
               size="sm"
               className="min-w-0 flex-1"
-              onClick={() => (selectMode ? onToggleGroup(group) : onPlay(singleFile))}
+              onClick={() => (selectMode ? onToggleGroup(group) : onPrimary(singleFile))}
             >
-              {PLAY_ICON(singleFile)}
-              {singleFile.media.kind === 'book' ? 'Open' : 'Play'}
+              {primaryIcon(singleFile)}
+              {primaryLabel(singleFile)}
             </Button>
           ) : (
             <Button
@@ -233,12 +353,16 @@ function LibraryGroupCard({
               onClick={() => (selectMode ? onToggleGroup(group) : onOpenGroup(group))}
             >
               <ListVideo className="size-3.5" />
-              {group.files.length} files
+              {files.length} files
             </Button>
           )}
-          {singleFile && !selectMode ? (
+          {singleFile && !selectMode && singleFile.source !== 'stream' ? (
             <IconButton
-              label={`Delete ${singleFile.name}`}
+              label={
+                singleFile.source === 'history'
+                  ? `Remove ${singleFile.name} from history`
+                  : `Delete ${singleFile.name}`
+              }
               variant="danger"
               size="sm"
               onClick={() => onDelete(singleFile)}
@@ -255,61 +379,109 @@ function LibraryGroupCard({
 export function LibraryPage() {
   const navigate = useNavigate()
   const addToast = useAppStore(state => state.addToast)
+  const setSession = useAppStore(state => state.setSession)
   const downloads = useAppStore(state => state.downloads)
   const { track, deactivate } = usePlayback()
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [linkFilter, setLinkFilter] = useState<LinkFilter>('all')
-  const [sort, setSort] = useState<'largest' | 'recent' | 'name'>('largest')
+  const [sort, setSort] = useState<LibrarySort>('recent')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scanning, setScanning] = useState(false)
   const [refreshingThumbnails, setRefreshingThumbnails] = useState(false)
-  const [deleteTargets, setDeleteTargets] = useState<LibraryEntry[]>([])
+  const [deleteTargets, setDeleteTargets] = useState<LibraryFileView[]>([])
   const [deleting, setDeleting] = useState(false)
+  const [historyBusy, setHistoryBusy] = useState<string | null>(null)
   const [openGroup, setOpenGroup] = useState<LibraryGroupView | null>(null)
-  const completedCountRef = useRef(0)
+  const downloadSignatureRef = useRef('')
   const library = useQuery({
     queryKey: ['library-groups'],
     queryFn: api.libraryGroups,
-    staleTime: 30_000,
+    staleTime: 0,
   })
 
+  const downloadsById = useMemo(
+    () => new Map(downloads.map(download => [download.id, download])),
+    [downloads],
+  )
+  const downloadSignature = useMemo(
+    () =>
+      downloads
+        .map(download => `${download.id}:${download.state}:${download.complete ? 1 : 0}`)
+        .join('|'),
+    [downloads],
+  )
+
+  useEffect(() => {
+    if (!downloadSignatureRef.current) {
+      downloadSignatureRef.current = downloadSignature
+      return
+    }
+    if (downloadSignatureRef.current === downloadSignature) return
+    downloadSignatureRef.current = downloadSignature
+    void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+    void queryClient.invalidateQueries({ queryKey: ['history'] })
+    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+  }, [downloadSignature, queryClient])
+
   const groups = useMemo(() => library.data?.groups ?? [], [library.data])
+  const filesForGroup = (group: LibraryGroupView) =>
+    group.files.map(file => withLiveDownload(file, downloadsById))
+
   const filteredGroups = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const list = groups.filter(group => {
+      const files = group.files.map(file => withLiveDownload(file, downloadsById))
       if (linkFilter === 'linked' && !group.linked) return false
       if (linkFilter === 'unmatched' && group.linked) return false
+      if (sourceFilter === 'local' && !files.some(file => file.source === 'local')) return false
+      if (
+        sourceFilter === 'watching' &&
+        !files.some(file => file.source === 'stream' && file.status !== 'ready')
+      ) {
+        return false
+      }
+      if (sourceFilter === 'history' && !group.hasHistory) return false
+      if (sourceFilter === 'watched' && !group.watched && !files.some(file => file.watched)) {
+        return false
+      }
       if (!needle) return true
       if (group.title.toLowerCase().includes(needle)) return true
       if (group.description?.toLowerCase().includes(needle)) return true
       if (group.genres.some(genre => genre.toLowerCase().includes(needle))) return true
-      return group.files.some(
+      return files.some(
         file =>
           file.displayTitle.toLowerCase().includes(needle) ||
           file.name.toLowerCase().includes(needle) ||
           file.relativePath.toLowerCase().includes(needle),
       )
     })
+    const activity = (group: LibraryGroupView) => group.lastActivityMs ?? group.updatedMs ?? 0
     return list.sort((left, right) => {
       if (sort === 'largest') {
         return right.totalSize - left.totalSize || left.title.localeCompare(right.title)
       }
       if (sort === 'recent') {
-        return (
-          (right.updatedMs ?? 0) - (left.updatedMs ?? 0) || left.title.localeCompare(right.title)
-        )
+        return activity(right) - activity(left) || left.title.localeCompare(right.title)
       }
       return left.title.localeCompare(right.title)
     })
-  }, [groups, linkFilter, query, sort])
+  }, [downloadsById, groups, linkFilter, query, sort, sourceFilter])
 
   const filteredFiles = useMemo(
-    () => filteredGroups.flatMap(group => group.files.map(file => file)),
-    [filteredGroups],
+    () =>
+      filteredGroups.flatMap(group =>
+        group.files.map(file => withLiveDownload(file, downloadsById)),
+      ),
+    [downloadsById, filteredGroups],
   )
-  const allFiles = useMemo(() => groups.flatMap(group => group.files.map(file => file)), [groups])
+  const allFiles = useMemo(
+    () => groups.flatMap(group => group.files.map(file => withLiveDownload(file, downloadsById))),
+    [downloadsById, groups],
+  )
   const selectedEntries = useMemo(
     () => allFiles.filter(entry => selectedIds.has(entry.id)),
     [allFiles, selectedIds],
@@ -318,16 +490,7 @@ export function LibraryPage() {
     filteredFiles.length > 0 && filteredFiles.every(entry => selectedIds.has(entry.id))
   const filesCount = library.data?.filesCount ?? 0
   const totalSize = library.data?.totalSize ?? 0
-
-  useEffect(() => {
-    const completed = downloads.filter(download => download.state === 'completed').length
-    const previous = completedCountRef.current
-    completedCountRef.current = completed
-    if (completed > previous) {
-      void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
-    }
-  }, [downloads, queryClient])
+  const historyGroups = groups.filter(group => group.hasHistory).length
 
   const toggleGroupSelection = (group: LibraryGroupView) => {
     setSelectedIds(current => {
@@ -369,6 +532,96 @@ export function LibraryPage() {
     )
   }
 
+  const playStream = (file: LibraryFileView) => {
+    if (file.downloadId == null) return
+    navigate(`/player?download=${file.downloadId}`, { state: { from: '/library' } })
+  }
+
+  const playHistory = async (file: LibraryFileView) => {
+    if (!file.historyUrl) return
+    const key = `play:${file.id}`
+    if (historyBusy) return
+    setHistoryBusy(key)
+    try {
+      const session = await api.openHistory(file.historyUrl)
+      setSession(session)
+      const base = file.name.toLowerCase()
+      const b = file.name.split(/[\\/]/).pop()?.toLowerCase() ?? base
+      const target =
+        session.files.find(item => item.name.toLowerCase() === file.relativePath.toLowerCase()) ??
+        session.files.find(item => item.name.toLowerCase() === base) ??
+        session.files.find(item => (item.name.split(/[\\/]/).pop() ?? '').toLowerCase() === b) ??
+        session.files[0]
+      if (!target) {
+        addToast('warning', 'That file is no longer in the torrent')
+        navigate('/torrent')
+        return
+      }
+      const download = await api.watchFile(target.index)
+      const current = useAppStore.getState().downloads
+      if (!current.some(item => item.id === download.id)) {
+        useAppStore.getState().setDownloads([download, ...current])
+      }
+      navigate(`/player?download=${download.id}`, { state: { from: '/library' } })
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not resume playback')
+    } finally {
+      setHistoryBusy(null)
+    }
+  }
+
+  const primaryAction = (file: LibraryFileView) => {
+    if (file.source === 'local') {
+      playEntry(file)
+      return
+    }
+    if (file.source === 'stream') {
+      playStream(file)
+      return
+    }
+    void playHistory(file)
+  }
+
+  const refreshHistoryQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+    void queryClient.invalidateQueries({ queryKey: ['history'] })
+    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+  }
+
+  const toggleWatched = async (file: LibraryFileView) => {
+    if (!file.historyUrl || historyBusy) return
+    const next = !file.watched
+    setHistoryBusy(`watch:${file.id}`)
+    try {
+      await api.setHistoryWatched(file.historyUrl, next)
+      refreshHistoryQueries()
+      addToast('success', next ? 'Marked as watched' : 'Marked as unwatched')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not update watched state')
+    } finally {
+      setHistoryBusy(null)
+    }
+  }
+
+  const resetProgress = async (file: LibraryFileView) => {
+    if (historyBusy) return
+    setHistoryBusy(`reset:${file.id}`)
+    try {
+      if (file.source === 'local') {
+        await api.resetProgress({ source: 'library', libraryId: file.id })
+      } else if (file.historyUrl) {
+        await api.resetProgress({ source: 'history', url: file.historyUrl })
+      }
+      refreshHistoryQueries()
+      addToast('success', 'Progress reset')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not reset progress')
+    } finally {
+      setHistoryBusy(null)
+    }
+  }
+
   const rescan = async () => {
     if (scanning) return
     setScanning(true)
@@ -401,59 +654,112 @@ export function LibraryPage() {
     if (deleteTargets.length === 0) return
     setDeleting(true)
     try {
-      const targetIds = deleteTargets.map(entry => entry.id)
-      const report =
-        targetIds.length === 1
-          ? await api.deleteLibraryFile(targetIds[0])
-          : await api.deleteLibraryFiles(targetIds)
-      const failed = new Set(report.failed)
-      const deletedIds = targetIds.filter(id => !failed.has(id))
-      queryClient.setQueryData(['library-groups'], (current: typeof library.data) => {
-        if (!current) return current
-        let removedSize = 0
-        let removedFiles = 0
-        const groups = current.groups
-          .map(group => {
-            const files = group.files.filter(file => {
-              if (!deletedIds.includes(file.id)) return true
-              removedSize += file.size
-              removedFiles += 1
-              return false
+      const localTargets = deleteTargets.filter(entry => entry.source === 'local')
+      const historyTargets = deleteTargets.filter(
+        entry => entry.source === 'history' && entry.historyUrl,
+      )
+      const streamTargets = deleteTargets.filter(entry => entry.source === 'stream')
+      const deletedIds: string[] = []
+      const failedIds: string[] = []
+      const removedHistoryUrls: string[] = []
+      const failedHistoryUrls: string[] = []
+
+      if (localTargets.length > 0) {
+        const localIds = localTargets.map(entry => entry.id)
+        const report =
+          localIds.length === 1
+            ? await api.deleteLibraryFile(localIds[0])
+            : await api.deleteLibraryFiles(localIds)
+        const failed = new Set(report.failed)
+        deletedIds.push(...localIds.filter(id => !failed.has(id)))
+        failedIds.push(...failed)
+      }
+      if (historyTargets.length > 0) {
+        const urls = historyTargets.map(entry => entry.historyUrl!).filter(Boolean)
+        const report =
+          urls.length === 1
+            ? await api.deleteHistory(urls[0]).then(() => ({ deleted: 1, failed: [] as string[] }))
+            : await api.deleteHistoryEntries(urls)
+        const failed = new Set(report.failed)
+        removedHistoryUrls.push(...urls.filter(url => !failed.has(url)))
+        failedHistoryUrls.push(...failed)
+        deletedIds.push(
+          ...historyTargets
+            .filter(entry => entry.historyUrl && removedHistoryUrls.includes(entry.historyUrl))
+            .map(entry => entry.id),
+        )
+      }
+
+      if (streamTargets.length > 0) {
+        addToast('info', 'Active transfers are managed from the Downloads tab')
+      }
+
+      if (deletedIds.length > 0) {
+        queryClient.setQueryData(['library-groups'], (current: typeof library.data) => {
+          if (!current) return current
+          let removedSize = 0
+          let removedFiles = 0
+          const groups = current.groups
+            .map(group => {
+              const files = group.files.filter(file => {
+                if (!deletedIds.includes(file.id)) return true
+                removedSize += file.size
+                removedFiles += 1
+                return false
+              })
+              return {
+                ...group,
+                files,
+                totalSize: files.reduce((sum, file) => sum + file.size, 0),
+                watched: files.some(file => file.watched),
+                hasHistory: files.some(file => file.historyUrl || file.source === 'history'),
+              }
             })
-            return {
-              ...group,
-              files,
-              totalSize: files.reduce((sum, file) => sum + file.size, 0),
-            }
-          })
-          .filter(group => group.files.length > 0)
-        return {
-          ...current,
-          groups,
-          filesCount: Math.max(0, current.filesCount - removedFiles),
-          totalSize: Math.max(0, current.totalSize - removedSize),
-        }
-      })
+            .filter(group => group.files.length > 0)
+          return {
+            ...current,
+            groups,
+            filesCount: Math.max(0, current.filesCount - removedFiles),
+            totalSize: Math.max(0, current.totalSize - removedSize),
+          }
+        })
+      }
       void queryClient.invalidateQueries({ queryKey: ['library'] })
+      void queryClient.invalidateQueries({ queryKey: ['history'] })
+      void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
       if (track?.source === 'library' && track.library && deletedIds.includes(track.library.id)) {
         deactivate()
       }
       setSelectedIds(current => new Set([...current].filter(id => !deletedIds.includes(id))))
       setDeleteTargets([])
-      if (report.failed.length > 0) {
-        addToast('warning', `Deleted ${report.deleted}; ${report.failed.length} failed`)
-      } else {
+      if (failedIds.length > 0 || failedHistoryUrls.length > 0) {
+        addToast(
+          'warning',
+          `Removed ${deletedIds.length}; ${failedIds.length + failedHistoryUrls.length} failed`,
+        )
+      } else if (deletedIds.length > 0) {
+        const historyOnly = localTargets.length === 0 && historyTargets.length === deletedIds.length
         addToast(
           'success',
-          targetIds.length === 1 ? 'File deleted' : `Deleted ${deletedIds.length} files`,
+          historyOnly
+            ? deletedIds.length === 1
+              ? 'Removed from history'
+              : `Removed ${deletedIds.length} history entries`
+            : deletedIds.length === 1
+              ? 'File deleted'
+              : `Deleted ${deletedIds.length} files`,
         )
       }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not delete that file')
+      addToast('error', error instanceof Error ? error.message : 'Could not remove items')
     } finally {
       setDeleting(false)
     }
   }
+
+  const allDeleteTargetsHistoryOnly =
+    deleteTargets.length > 0 && deleteTargets.every(entry => entry.source === 'history')
+  const hasLocalDeleteTargets = deleteTargets.some(entry => entry.source === 'local')
 
   return (
     <div className="space-y-8">
@@ -478,7 +784,7 @@ export function LibraryPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Titles
@@ -493,6 +799,12 @@ export function LibraryPage() {
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            History
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">{historyGroups}</p>
+        </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Total size
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">
@@ -503,34 +815,46 @@ export function LibraryPage() {
 
       <div className="panel flex flex-wrap items-center gap-4 p-4">
         <SearchInput
-          className="min-w-[240px] flex-1"
+          className="min-w-[220px] flex-1"
           value={query}
           onChange={setQuery}
-          placeholder="Filter by title or folder…"
+          placeholder="Filter by title, episode, or history…"
           ariaLabel="Filter local library"
+        />
+        <ToolbarSelect
+          value={sourceFilter}
+          onChange={value => setSourceFilter(value as SourceFilter)}
+          ariaLabel="Library source filter"
+          options={[
+            { value: 'all', label: 'All titles' },
+            { value: 'local', label: 'Local files' },
+            { value: 'watching', label: 'Watching' },
+            { value: 'history', label: 'History' },
+            { value: 'watched', label: 'Watched' },
+          ]}
         />
         <ToolbarSelect
           value={linkFilter}
           onChange={value => setLinkFilter(value as LinkFilter)}
           ariaLabel="Catalog link filter"
           options={[
-            { value: 'all', label: 'All files' },
+            { value: 'all', label: 'All links' },
             { value: 'linked', label: 'Linked to catalog' },
             { value: 'unmatched', label: 'Unmatched' },
           ]}
         />
         <ToolbarSelect
           value={sort}
-          onChange={value => setSort(value as typeof sort)}
+          onChange={value => setSort(value as LibrarySort)}
           ariaLabel="Sort library"
           options={[
+            { value: 'recent', label: 'Recent activity' },
             { value: 'largest', label: 'Largest first' },
-            { value: 'recent', label: 'Recently modified' },
             { value: 'name', label: 'Name A–Z' },
           ]}
         />
         <span className="text-xs text-[var(--muted)]">
-          {filteredGroups.length} groups · {filteredFiles.length} files
+          {filteredGroups.length} titles · {filteredFiles.length} files
         </span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
@@ -559,7 +883,7 @@ export function LibraryPage() {
             onClick={() => setDeleteTargets(selectedEntries)}
           >
             <Trash2 className="size-3.5" />
-            Delete {selectedEntries.length > 0 ? selectedEntries.length : ''}
+            Remove {selectedEntries.length > 0 ? selectedEntries.length : ''}
           </Button>
         </div>
       )}
@@ -582,8 +906,8 @@ export function LibraryPage() {
       {!library.isLoading && !library.isError && groups.length === 0 && (
         <EmptyState
           icon={<FolderOpen className="size-6" />}
-          title="No local media"
-          description="Completed downloads appear here."
+          title="Nothing in your library yet"
+          description="Watched and downloaded media appears here."
         />
       )}
 
@@ -604,10 +928,11 @@ export function LibraryPage() {
             <LibraryGroupCard
               key={group.id}
               group={group}
+              files={filesForGroup(group)}
               selectedIds={selectedIds}
               selectMode={selectMode}
               onToggleGroup={toggleGroupSelection}
-              onPlay={playEntry}
+              onPrimary={primaryAction}
               onDelete={entry => setDeleteTargets([entry])}
               onOpenGroup={setOpenGroup}
             />
@@ -630,16 +955,16 @@ export function LibraryPage() {
         title={openGroup?.title ?? ''}
         description={
           openGroup
-            ? `${openGroup.year ? `${openGroup.year} · ` : ''}${openGroup.files.length} files · ${formatBytes(openGroup.totalSize)}`
+            ? `${openGroup.year ? `${openGroup.year} · ` : ''}${openGroup.files.length} files${openGroup.totalSize > 0 ? ` · ${formatBytes(openGroup.totalSize)}` : ''}`
             : undefined
         }
-        maxWidth={620}
+        maxWidth={640}
       >
         {openGroup ? (
           <div className="space-y-2">
             <div className="flex items-center gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-3">
               <span className="relative grid h-24 w-16 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-3)] text-[var(--accent)]">
-                <LibraryPoster group={openGroup} />
+                <LibraryPoster group={openGroup} files={filesForGroup(openGroup)} />
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[var(--fg)]">{openGroup.title}</p>
@@ -659,53 +984,137 @@ export function LibraryPage() {
                 ) : null}
               </div>
             </div>
-            {openGroup.files.map(file => (
-              <div
-                key={file.id}
-                className="flex flex-wrap items-center gap-3 rounded-[10px] border border-[var(--border-soft)] px-3 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-xs font-medium text-[var(--fg)]">
-                      {file.displayTitle}
-                    </p>
-                    {file.resumePosition != null && file.resumePosition > 5 ? (
-                      <span className="font-mono text-[10px] tabular text-[var(--faint)]">
-                        Resume · {formatTime(file.resumePosition)}
-                      </span>
-                    ) : null}
+            {filesForGroup(openGroup).map(file => {
+              const progress = historyResumeFraction(file)
+              const streamProgress =
+                file.source === 'stream' && file.status !== 'ready' ? file.progress : null
+              return (
+                <div
+                  key={file.id}
+                  className="rounded-[10px] border border-[var(--border-soft)] px-3 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-xs font-medium text-[var(--fg)]">
+                          {file.displayTitle}
+                        </p>
+                        {file.source === 'stream' && file.status !== 'ready' ? (
+                          <Badge
+                            tone={file.status === 'paused' ? 'warning' : 'stream'}
+                            className="shrink-0"
+                          >
+                            {streamStatusLabel(file.status, file.progress)}
+                          </Badge>
+                        ) : null}
+                        {file.source === 'history' && file.watched ? (
+                          <Badge tone="success" className="shrink-0">
+                            Watched
+                          </Badge>
+                        ) : null}
+                        {file.source === 'local' && file.watched ? (
+                          <Badge tone="success" className="shrink-0">
+                            Watched
+                          </Badge>
+                        ) : null}
+                        {progress != null ? (
+                          <Badge tone="stream" className="shrink-0">
+                            Resume {Math.round(progress * 100)}%
+                          </Badge>
+                        ) : null}
+                        {file.source === 'history' && !file.watched && progress == null ? (
+                          <Badge tone="neutral" className="shrink-0">
+                            History
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">
+                        {file.size > 0 ? `${formatBytes(file.size)} · ` : ''}
+                        {file.lastActivityMs
+                          ? formatRelative(file.lastActivityMs / 1000)
+                          : file.modifiedMs
+                            ? formatRelative(file.modifiedMs / 1000)
+                            : file.source === 'history'
+                              ? 'History entry'
+                              : ''}
+                      </p>
+                      {(streamProgress != null || (progress != null && file.duration)) && (
+                        <div className="mt-2 flex max-w-sm items-center gap-2">
+                          <ProgressBar
+                            progress={streamProgress ?? progress ?? 0}
+                            tone={streamProgress != null ? 'stream' : 'accent'}
+                            height={4}
+                          />
+                          {file.duration && progress != null ? (
+                            <span className="shrink-0 font-mono text-[10px] tabular text-[var(--muted)]">
+                              {formatTime(file.resumePosition ?? 0)} / {formatTime(file.duration)}
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={historyBusy === `play:${file.id}`}
+                        onClick={() => {
+                          if (file.source === 'history' || openGroup) setOpenGroup(null)
+                          primaryAction(file)
+                        }}
+                      >
+                        {primaryIcon(file)}
+                        {primaryLabel(file)}
+                      </Button>
+                      {file.historyUrl ? (
+                        <IconButton
+                          label={file.watched ? 'Mark unwatched' : 'Mark watched'}
+                          size="sm"
+                          onClick={() => void toggleWatched(file)}
+                        >
+                          <Check className="size-3.5" />
+                        </IconButton>
+                      ) : null}
+                      {file.historyUrl ||
+                      (file.source === 'local' && (file.resumePosition ?? 0) > 5) ? (
+                        <IconButton
+                          label="Reset progress"
+                          size="sm"
+                          onClick={() => void resetProgress(file)}
+                        >
+                          <RotateCcw className="size-3.5" />
+                        </IconButton>
+                      ) : null}
+                      {file.source === 'local' ? (
+                        <IconButton
+                          label={`Delete ${file.name}`}
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setOpenGroup(null)
+                            setDeleteTargets([file])
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </IconButton>
+                      ) : file.source === 'history' ? (
+                        <IconButton
+                          label={`Remove ${file.name} from history`}
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setOpenGroup(null)
+                            setDeleteTargets([file])
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </IconButton>
+                      ) : null}
+                    </div>
                   </div>
-                  <p className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">
-                    {formatBytes(file.size)}
-                    {file.modifiedMs ? ` · ${formatRelative(file.modifiedMs / 1000)}` : ''}
-                  </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setOpenGroup(null)
-                      playEntry(file)
-                    }}
-                  >
-                    {PLAY_ICON(file)}
-                    {file.media.kind === 'book' ? 'Open' : 'Play'}
-                  </Button>
-                  <IconButton
-                    label={`Delete ${file.name}`}
-                    variant="danger"
-                    size="sm"
-                    onClick={() => {
-                      setOpenGroup(null)
-                      setDeleteTargets([file])
-                    }}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </IconButton>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         ) : null}
       </Modal>
@@ -716,9 +1125,21 @@ export function LibraryPage() {
           if (!open) setDeleteTargets([])
         }}
         title={
-          deleteTargets.length === 1 ? 'Delete this file?' : `Delete ${deleteTargets.length} files?`
+          allDeleteTargetsHistoryOnly
+            ? deleteTargets.length === 1
+              ? 'Remove from history?'
+              : `Remove ${deleteTargets.length} history entries?`
+            : deleteTargets.length === 1
+              ? 'Delete this file?'
+              : `Delete ${deleteTargets.length} files?`
         }
-        description="This removes the selected files from disk. It cannot be undone."
+        description={
+          allDeleteTargetsHistoryOnly
+            ? 'This removes the watch history record. Files on disk are untouched.'
+            : hasLocalDeleteTargets
+              ? 'This removes the selected files from disk. It cannot be undone.'
+              : 'This removes the selected items.'
+        }
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTargets([])}>
@@ -726,7 +1147,13 @@ export function LibraryPage() {
             </Button>
             <Button variant="danger" loading={deleting} onClick={() => void remove()}>
               <Trash2 className="size-4" />
-              {deleteTargets.length === 1 ? 'Delete file' : 'Delete files'}
+              {allDeleteTargetsHistoryOnly
+                ? deleteTargets.length === 1
+                  ? 'Remove entry'
+                  : 'Remove entries'
+                : deleteTargets.length === 1
+                  ? 'Delete file'
+                  : 'Delete files'}
             </Button>
           </>
         }

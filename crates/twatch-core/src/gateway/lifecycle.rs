@@ -42,6 +42,8 @@ impl Gateway {
     }
 
     async fn pause_entry(&self, id: DownloadId, require_stream: bool) -> GatewayResult<()> {
+        let torrent_handle = self.torrent.clone();
+        let mut completed_stream: Option<(String, Vec<String>, String)> = None;
         let (torrent_id, files, pause_engine) = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let entry = downloads
@@ -51,7 +53,27 @@ impl Gateway {
             if require_stream && !entry.kind.is_streaming() {
                 return Ok(());
             }
-            entry.mark_paused();
+            let is_stream = entry.kind.is_streaming();
+            if is_stream && entry.state == DownloadState::Completed {
+                entry.stream_lease = None;
+                entry.paused_at = Some(Instant::now());
+            } else {
+                if is_stream
+                    && let Some(active_torrent) = entry.torrent_id
+                    && let Ok(stats) = torrent_handle
+                        .get_stats_for(&active_torrent, std::slice::from_ref(&entry.file_index))
+                {
+                    apply_stats(entry, &stats);
+                }
+                if is_stream && entry.is_download_finished() {
+                    entry.mark_completed(false);
+                    entry.paused_at = Some(Instant::now());
+                    completed_stream =
+                        Some((entry.url.clone(), entry.file_names.clone(), entry.label.clone()));
+                } else {
+                    entry.mark_paused();
+                }
+            }
             let url = entry.url.clone();
             match entry.torrent_id {
                 Some(torrent_id) => {
@@ -70,6 +92,26 @@ impl Gateway {
                 None => (None, Vec::new(), false),
             }
         };
+
+        if let Some((url, file_names, label)) = completed_stream {
+            for name in &file_names {
+                self.history.mark_downloaded(&url, name);
+            }
+            {
+                let mut guard = self.session.write().unwrap_or_else(|e| e.into_inner());
+                if let Some(session) = guard.as_mut()
+                    && same_torrent(&session.url, &url)
+                {
+                    session.mark_downloaded(&file_names);
+                }
+            }
+            self.emit(GatewayEvent::SessionChanged);
+            self.emit(GatewayEvent::Toast {
+                level: ToastLevel::Success,
+                message: format!("Download complete: {label}"),
+            });
+            *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+        }
 
         if let Some(torrent_id) = torrent_id {
             if pause_engine {

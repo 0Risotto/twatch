@@ -652,8 +652,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const current = media?.currentTime ?? activePlayer.clock.getSnapshot().currentTime
       const mediaDuration = media && Number.isFinite(media.duration) ? media.duration : 0
       const duration = Math.max(mediaDuration, activePlayer.state.duration)
+      const liveDownload =
+        activeId == null
+          ? null
+          : (useAppStore.getState().downloads.find(item => item.id === activeId) ?? null)
+      const downloadedFraction =
+        activeLibrary || !liveDownload?.isStreaming
+          ? 1
+          : liveDownload.complete || liveDownload.state === 'completed'
+            ? 1
+            : Math.max(0, Math.min(1, liveDownload.progress))
+      const seekCeiling =
+        duration > 0
+          ? downloadedFraction < 0.999
+            ? duration * downloadedFraction
+            : duration
+          : Number.POSITIVE_INFINITY
       const target = Number.isFinite(rawTarget)
-        ? Math.max(0, duration > 0 ? Math.min(rawTarget, duration) : rawTarget)
+        ? Math.max(0, Math.min(rawTarget, seekCeiling))
         : current
       if (partyRef.current?.hasMedia) {
         partyRef.current.requestSeek(target)
@@ -706,7 +722,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [addToast, clientId, mediaRef, track],
+    [activeId, activeLibrary, addToast, clientId, mediaRef, track],
   )
   requestSeekRef.current = requestSeek
 
