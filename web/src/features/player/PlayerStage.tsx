@@ -354,6 +354,7 @@ export function PlayerStage({
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
   const [bufferAhead, setBufferAhead] = useState(0)
+  const [showBuffering, setShowBuffering] = useState(false)
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
@@ -567,7 +568,17 @@ export function PlayerStage({
       .catch(() => undefined)
   }
 
-  const toggleFullscreen = () => player.toggleFullscreen(containerRef.current)
+  useEffect(() => {
+    if (!state.waiting || state.paused || state.error) {
+      setShowBuffering(false)
+      return
+    }
+    const timer = window.setTimeout(() => setShowBuffering(true), 450)
+    return () => window.clearTimeout(timer)
+  }, [state.error, state.paused, state.waiting])
+
+  const toggleFullscreen = () =>
+    player.toggleFullscreen(compact ? containerRef.current : document.documentElement)
   const showOverlay = compact || controlsVisible || state.paused || playlistOpen || menuOpen
   const chapters = useMediaChapters(track)
   const touchGestures = usePlayerTouchGestures({
@@ -849,40 +860,19 @@ export function PlayerStage({
         </a>
       )}
 
-      {!compact &&
-        streamUrl &&
-        !state.error &&
-        kind !== 'image' &&
-        !state.paused &&
-        (state.waiting || (bufferAhead > 0 && bufferAhead < 5)) && (
-          <div
-            role="status"
-            aria-label="Buffer health"
-            title="Playback buffer ahead"
-            className={cn(
-              'pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border px-2.5 py-1 font-mono text-[10px] shadow-lg backdrop-blur sm:right-7',
-              state.waiting || bufferAhead < 1
-                ? 'border-[var(--warning)]/40 bg-black/70 text-[var(--warning)]'
-                : 'border-white/15 bg-black/55 text-white/75',
-            )}
-          >
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                state.waiting || bufferAhead < 1 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]',
-              )}
-            />
-            <span>
-              {state.waiting
-                ? 'Buffering…'
-                : bufferAhead < 1
-                  ? 'Low buffer'
-                  : `${Math.round(bufferAhead)}s buffered`}
-            </span>
-          </div>
-        )}
+      {showBuffering && (
+        <div
+          role="status"
+          aria-label="Buffer health"
+          title="Playback buffer ahead"
+          className="pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border border-[var(--warning)]/40 bg-black/70 px-2.5 py-1 font-mono text-[10px] text-[var(--warning)] shadow-lg backdrop-blur sm:right-7"
+        >
+          <span className="size-1.5 rounded-full bg-[var(--warning)]" />
+          <span>Buffering…</span>
+        </div>
+      )}
 
-      {state.waiting && !state.paused && !state.error && (
+      {showBuffering && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
             className={cn(
@@ -1135,6 +1125,7 @@ export function PlayerStage({
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
                 allowPip={kind === 'video'}
+                bufferingVisible={showBuffering}
                 downloadId={track.download?.id ?? null}
                 fullyDownloaded={
                   track.source === 'library' ||

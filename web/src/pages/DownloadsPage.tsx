@@ -311,7 +311,7 @@ function DownloadCard({
         {(download.state === 'completed' || download.state === 'failed' || !streamUrl) && (
           <Button variant="secondary" size="sm" loading={busy === 'library'} onClick={openLibrary}>
             <FolderOpen className="size-3.5" />
-            Open in library
+            Open local file
           </Button>
         )}
         {(download.state === 'downloading' ||

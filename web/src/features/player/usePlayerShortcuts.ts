@@ -21,7 +21,7 @@ function isInteractive(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return Boolean(
     target.closest(
-      'button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="slider"], [role="tab"]',
+      'button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="tab"]',
     ),
   )
 }

@@ -141,6 +141,7 @@ export function useMediaPlayer(
   const hasPlayed = useRef(false)
   const firstFrameRecorded = useRef(false)
   const seekStartedAt = useRef<number | null>(null)
+  const seekRecoveryTimer = useRef(0)
   const lastAudibleVolume = useRef(1)
   const onEndedRef = useRef(onEnded)
   const onSeekRef = useRef(onSeek)
@@ -249,6 +250,7 @@ export function useMediaPlayer(
       }
     }
     const onPlaying = () => {
+      window.clearTimeout(seekRecoveryTimer.current)
       setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
       hasPlayed.current = true
       if (!firstFrameRecorded.current) {
@@ -258,6 +260,7 @@ export function useMediaPlayer(
       }
     }
     const onSeeked = () => {
+      window.clearTimeout(seekRecoveryTimer.current)
       const started = seekStartedAt.current
       if (started == null) return
       seekStartedAt.current = null
@@ -368,6 +371,7 @@ export function useMediaPlayer(
     if (media.readyState >= 1) applyResume()
 
     return () => {
+      window.clearTimeout(seekRecoveryTimer.current)
       persistProgress(media, true)
       media.removeEventListener('play', onPlay)
       media.removeEventListener('pause', onPause)
@@ -610,6 +614,20 @@ export function useMediaPlayer(
         return
       }
       clock.setTime(media.currentTime + offset)
+      window.clearTimeout(seekRecoveryTimer.current)
+      seekRecoveryTimer.current = window.setTimeout(() => {
+        if (media.paused || media.readyState >= 3 || media.ended) return
+        try {
+          const nudge = Math.min(
+            Number.isFinite(media.duration) ? media.duration : media.currentTime + 1,
+            media.currentTime + 1,
+          )
+          media.currentTime = nudge
+          clock.setTime(nudge + offset)
+        } catch {
+          // Best-effort recovery for a stalled piece request.
+        }
+      }, 2_500)
     },
     [advertisedDuration, clock, mediaRef, offset],
   )

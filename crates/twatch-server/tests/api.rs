@@ -1756,6 +1756,14 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
         progress: remote_progress,
     });
     let gateway = Gateway::new(config, Arc::new(MockTorrent), history, Arc::new(MockSpawner));
+    let relative = "Local.Movie.2024.1080p.mkv";
+    let mut hex = String::new();
+    for byte in relative.as_bytes() {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    let library_id = format!("downloads-{hex}");
+    gateway.save_progress(&format!("library:{library_id}"), relative, 75.0, 150.0);
     let server = ServerConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         web_dir: Some(dir.to_path_buf()),
@@ -1777,7 +1785,8 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
     assert_eq!(local["files"][0]["source"], "local");
     assert_eq!(local["files"][0]["watched"], true);
     assert_eq!(local["files"][0]["historyUrl"], "magnet:?xt=urn:btih:local-history");
-    assert!((local["files"][0]["historyProgress"].as_f64().unwrap() - 0.35).abs() < 0.001);
+    assert!((local["files"][0]["historyProgress"].as_f64().unwrap() - 0.5).abs() < 0.001);
+    assert_eq!(local["files"][0]["duration"], 150.0);
 
     let remote = list.iter().find(|group| group["title"] == "Old Movie").unwrap();
     assert_eq!(remote["hasHistory"], true);

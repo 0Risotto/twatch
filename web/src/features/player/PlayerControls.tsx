@@ -51,6 +51,7 @@ interface PlayerControlsProps {
   externalSubtitleName: string | null
   autoFullscreen: boolean
   allowPip?: boolean
+  bufferingVisible?: boolean
   downloadId?: number | null
   fullyDownloaded?: boolean
   onMenuOpenChange?: (open: boolean) => void
@@ -125,6 +126,7 @@ export function PlayerControls({
   externalSubtitleName,
   autoFullscreen,
   allowPip = true,
+  bufferingVisible = false,
   downloadId = null,
   fullyDownloaded = true,
   onMenuOpenChange,
@@ -252,7 +254,7 @@ export function PlayerControls({
 
         <PlayerClockReadout clock={clock} duration={state.duration} />
 
-        {state.waiting && (
+        {bufferingVisible && (
           <span className="ml-2 hidden items-center gap-1.5 text-[11px] text-white/60 sm:flex">
             <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
             buffering

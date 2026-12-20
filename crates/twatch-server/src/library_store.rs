@@ -592,13 +592,15 @@ fn annotate_history(
     file.watched |= watched;
     file.last_activity_ms =
         Some(file.last_activity_ms.map_or(last_activity, |v| v.max(last_activity)));
-    if let Some(progress) = entry.progress.get(name).or_else(|| {
-        entry
-            .progress
-            .iter()
-            .find(|(key, _)| filename_key(key) == filename_key(name))
-            .map(|(_, p)| p)
-    }) {
+    if file.source != "local"
+        && let Some(progress) = entry.progress.get(name).or_else(|| {
+            entry
+                .progress
+                .iter()
+                .find(|(key, _)| filename_key(key) == filename_key(name))
+                .map(|(_, progress)| progress)
+        })
+    {
         file.entry.resume_position = Some(progress.position);
         file.history_progress = Some(progress.fraction());
         file.duration = Some(progress.duration);

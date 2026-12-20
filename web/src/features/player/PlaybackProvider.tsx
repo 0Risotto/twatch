@@ -716,10 +716,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           : liveDownload.complete || liveDownload.state === 'completed'
             ? 1
             : Math.max(0, Math.min(1, liveDownload.progress))
+      const seekMargin =
+        liveDownload?.isStreaming && !(liveDownload.complete || liveDownload.state === 'completed')
+          ? liveDownload.totalSize > 0
+            ? Math.min(0.03, Math.max(0.005, (6 * 1024 * 1024) / liveDownload.totalSize))
+            : 0.01
+          : 0
+      const seekableFraction = Math.max(0, downloadedFraction - seekMargin)
       const seekCeiling =
         duration > 0
           ? downloadedFraction < 0.999
-            ? duration * downloadedFraction
+            ? duration * seekableFraction
             : duration
           : Number.POSITIVE_INFINITY
       const target = Number.isFinite(rawTarget)
@@ -1017,7 +1024,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       return
     }
     if (!autoFullscreen || !dockActive || autoFullscreenTried.current) return
-    const element = containerRef.current
+    const element = document.documentElement
     if (!element?.requestFullscreen) return
     autoFullscreenTried.current = true
     if (document.fullscreenElement) return
