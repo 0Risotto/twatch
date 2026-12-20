@@ -519,6 +519,12 @@ participants are sorted with the least-progressed first and include
 their percentage. Pending actions expire automatically, can be cancelled by the
 requester/owner, or forced by the owner.
 
+Sync commands are scheduled with a short shared `executeAtMs` lead time and
+each timeline is anchored in host server time. Guest daemons calibrate the host
+clock with WebSocket `ping`/`pong` samples and translate snapshot timestamps to
+their local clock before the UI schedules the command; this removes device
+clock skew and tunnel latency from drift correction.
+
 ### Public host surface (tunnel)
 
 The public host is identified by matching the configured/live tunnel origin.

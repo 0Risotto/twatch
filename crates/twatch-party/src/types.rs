@@ -6,7 +6,8 @@ pub const MAX_MEMBERS: usize = 16;
 pub const MAX_QUEUE_ITEMS: usize = 512;
 pub const MEMBER_STALE_MS: u64 = 12_000;
 pub const MEMBER_OFFLINE_MS: u64 = 30_000;
-pub const ACTION_TTL_MS: u64 = 12_000;
+pub const ACTION_TTL_MS: u64 = 20_000;
+pub const ACTION_LEAD_MS: u64 = 300;
 pub const READY_TOLERANCE_SECS: f64 = 3.0;
 pub const RATE_DRIFT_TOLERANCE_SECS: f64 = 0.5;
 pub const MIN_RATE: f64 = 0.5;
@@ -163,15 +164,19 @@ pub struct PartyPlayback {
     pub paused: bool,
     pub position: f64,
     pub rate: f64,
+    /// Timeline anchor/effective time in server time.
     pub updated_at_ms: u64,
+    /// Scheduled server time when this playback state takes effect.
+    #[serde(default)]
+    pub execute_at_ms: u64,
 }
 
 impl PartyPlayback {
     pub fn position_at(&self, now_ms: u64) -> f64 {
-        if self.paused {
+        if now_ms < self.execute_at_ms || self.paused {
             self.position
         } else {
-            let elapsed = now_ms.saturating_sub(self.updated_at_ms) as f64 / 1000.0;
+            let elapsed = now_ms.saturating_sub(self.execute_at_ms) as f64 / 1000.0;
             self.position + elapsed * self.rate
         }
     }

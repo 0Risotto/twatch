@@ -28,6 +28,7 @@ export interface PartyPlayback {
   position: number
   rate: number
   updatedAtMs: number
+  executeAtMs: number
 }
 
 export interface PartyParticipant {

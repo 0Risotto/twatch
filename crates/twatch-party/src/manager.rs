@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 use crate::types::{
-    ACTION_TTL_MS, COMMAND_WINDOW_MS, MAX_COMMANDS_PER_WINDOW, MAX_MEMBERS, MAX_RATE, MAX_ROOMS,
-    MEMBER_OFFLINE_MS, MEMBER_STALE_MS, MIN_RATE, PartyAction, PartyError, PartyEvent,
-    PartyHeartbeat, PartyMedia, PartyMediaInput, PartyParticipant, PartyPendingAction,
+    ACTION_LEAD_MS, ACTION_TTL_MS, COMMAND_WINDOW_MS, MAX_COMMANDS_PER_WINDOW, MAX_MEMBERS,
+    MAX_RATE, MAX_ROOMS, MEMBER_OFFLINE_MS, MEMBER_STALE_MS, MIN_RATE, PartyAction, PartyError,
+    PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput, PartyParticipant, PartyPendingAction,
     PartyPlayback, PartyRoomSnapshot, PartyStatus, PartyWaiting, READY_TOLERANCE_SECS, ROOM_TTL_MS,
     normalize_code, now_ms, validate_action,
 };
@@ -155,6 +155,7 @@ impl PartyManager {
                 position: 0.0,
                 rate: 1.0,
                 updated_at_ms: now,
+                execute_at_ms: now,
             },
             members,
             pending: None,
@@ -203,6 +204,7 @@ impl PartyManager {
             position,
             rate,
             updated_at_ms: now,
+            execute_at_ms: now,
         };
         let revision = state.playback.revision;
         for member in state.members.values_mut() {
@@ -590,9 +592,12 @@ fn barrier_required(playback: &PartyPlayback, action: &PartyAction, now: u64) ->
 }
 
 fn apply_action(state: &mut RoomState, action: PartyAction, now: u64) -> Result<(), PartyError> {
-    let current_position = state.playback.position_at(now);
+    ensure_action_target(state, &action)?;
+    let execute_at = now.saturating_add(ACTION_LEAD_MS);
+    let current_position = state.playback.position_at(execute_at);
     state.playback.position = current_position;
-    state.playback.updated_at_ms = now;
+    state.playback.updated_at_ms = execute_at;
+    state.playback.execute_at_ms = execute_at;
     match action {
         PartyAction::Play => {
             state.playback.paused = false;
@@ -607,24 +612,16 @@ fn apply_action(state: &mut RoomState, action: PartyAction, now: u64) -> Result<
             state.playback.rate = rate;
         }
         PartyAction::Next => {
-            ensure_action_target(state, &PartyAction::Next)?;
             state.playback.queue_index += 1;
             state.playback.position = 0.0;
             state.playback.paused = false;
         }
         PartyAction::Prev => {
-            ensure_action_target(state, &PartyAction::Prev)?;
             state.playback.queue_index -= 1;
             state.playback.position = 0.0;
             state.playback.paused = false;
         }
         PartyAction::Select { queue_index } => {
-            let Some(media) = state.media.as_ref() else {
-                return Err(PartyError::NoMedia);
-            };
-            if queue_index >= media.queue.len() {
-                return Err(PartyError::InvalidCommand);
-            }
             state.playback.queue_index = queue_index;
             state.playback.position = 0.0;
             state.playback.paused = false;

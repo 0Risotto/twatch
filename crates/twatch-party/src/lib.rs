@@ -73,11 +73,24 @@ mod tests {
             position: 10.0,
             rate: 1.5,
             updated_at_ms: 1_000,
+            execute_at_ms: 1_000,
         };
         assert!((playback.position_at(1_000) - 10.0).abs() < f64::EPSILON);
         assert!((playback.position_at(3_000) - 13.0).abs() < f64::EPSILON);
         let paused = PartyPlayback { paused: true, ..playback };
         assert!((paused.position_at(10_000) - 10.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn commands_schedule_a_shared_execution_anchor() {
+        let manager = PartyManager::new();
+        let created = start(&manager, "client-1", "Alex", media(), 0.0, true, 1.0);
+        let now = now_ms();
+        let playing = manager.command(&created.code, "client-1", PartyAction::Play).unwrap();
+        assert!(playing.playback.execute_at_ms >= now);
+        assert!(!playing.playback.paused);
+        let later = playing.playback.execute_at_ms + 2_000;
+        assert!((playing.playback.position_at(later) - 2.0).abs() < 0.001);
     }
 
     #[test]

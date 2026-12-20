@@ -82,9 +82,9 @@ function measureBufferAhead(media: HTMLMediaElement | null): number {
 
 function targetPosition(playback: PartyPlayback, serverNowMs: number): number {
   if (playback.paused) return playback.position
-  return (
-    playback.position + (Math.max(0, serverNowMs - playback.updatedAtMs) / 1000) * playback.rate
-  )
+  const anchor = playback.executeAtMs > 0 ? playback.executeAtMs : playback.updatedAtMs
+  if (serverNowMs <= anchor) return playback.position
+  return playback.position + ((serverNowMs - anchor) / 1000) * playback.rate
 }
 
 function describeAction(action: PartyAction): string {
@@ -175,6 +175,10 @@ export function useWatchParty({
   const addToastRef = useRef(addToast)
   const wsRef = useRef<WebSocket | null>(null)
   const offsetRef = useRef(0)
+  const appliedRevisionRef = useRef(0)
+  const pendingApplyTimerRef = useRef<number | null>(null)
+  const pendingApplyRevisionRef = useRef<number | null>(null)
+  const lastHardSeekRef = useRef(0)
   const switchingQueueRef = useRef<string | null>(null)
   const switchingQueueAtRef = useRef(0)
   const attachingRef = useRef<string | null>(null)
@@ -185,6 +189,15 @@ export function useWatchParty({
   localStateRef.current = localState
 
   const updateRoom = useCallback((next: PartyRoomSnapshot | null) => {
+    if (next?.code !== roomRef.current?.code) {
+      appliedRevisionRef.current = 0
+      lastHardSeekRef.current = 0
+      pendingApplyRevisionRef.current = null
+      if (pendingApplyTimerRef.current !== null) {
+        window.clearTimeout(pendingApplyTimerRef.current)
+        pendingApplyTimerRef.current = null
+      }
+    }
     roomRef.current = next
     if (next) offsetRef.current = next.serverTimeMs - Date.now()
     setRoom(next)
@@ -221,7 +234,36 @@ export function useWatchParty({
       if (!roomMedia) return
       const media = mediaRef.current
       const currentTrack = trackRef.current
-      const targetQueueIndex = snapshot.playback.queueIndex
+      const playback = snapshot.playback
+      const now = Date.now() + offsetRef.current
+      const executeAt = playback.executeAtMs > 0 ? playback.executeAtMs : playback.updatedAtMs
+
+      // Commands are scheduled slightly ahead so both peers change state at the
+      // same point on the shared host timeline.
+      if (!force && executeAt > now + 8) {
+        if (pendingApplyRevisionRef.current !== playback.revision) {
+          if (pendingApplyTimerRef.current !== null) {
+            window.clearTimeout(pendingApplyTimerRef.current)
+          }
+          pendingApplyRevisionRef.current = playback.revision
+          pendingApplyTimerRef.current = window.setTimeout(
+            () => {
+              pendingApplyTimerRef.current = null
+              pendingApplyRevisionRef.current = null
+              applyNowRef.current?.()
+            },
+            Math.max(0, executeAt - now),
+          )
+        }
+        return
+      }
+      if (pendingApplyTimerRef.current !== null) {
+        window.clearTimeout(pendingApplyTimerRef.current)
+        pendingApplyTimerRef.current = null
+        pendingApplyRevisionRef.current = null
+      }
+
+      const targetQueueIndex = playback.queueIndex
       const targetItem = roomMedia.queue[targetQueueIndex]
       if (!targetItem) return
       const isGuest = localStateRef.current?.role === 'guest'
@@ -243,21 +285,44 @@ export function useWatchParty({
       }
       switchingQueueRef.current = null
       if (!media || media.readyState < 1) return
-      const playback = snapshot.playback
-      const target = targetPosition(playback, Date.now() + offsetRef.current)
+
+      const effectiveNow = Date.now() + offsetRef.current
+      const target = targetPosition(playback, effectiveNow)
       if (playback.paused) {
         if (!media.paused) media.pause()
         if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
           media.playbackRate = playback.rate
         }
-        if (force || Math.abs(media.currentTime - target) > 0.75) {
+        if (force || Math.abs(media.currentTime - target) > 0.25) {
           try {
             media.currentTime = Math.max(0, target)
           } catch {
             // Seekable range may still be loading.
           }
         }
+        appliedRevisionRef.current = playback.revision
         return
+      }
+
+      const drift = target - media.currentTime
+      const wallNow = Date.now()
+      if (force || Math.abs(drift) > 1.25) {
+        if (force || wallNow - lastHardSeekRef.current > 1_200) {
+          try {
+            media.currentTime = Math.max(0, target)
+            lastHardSeekRef.current = wallNow
+          } catch {
+            // Ignore transient seek failures.
+          }
+        }
+        media.playbackRate = playback.rate
+      } else if (media.readyState >= 3 && !media.paused && Math.abs(drift) > 0.2) {
+        const nudge = drift > 0 ? 1.03 : 0.97
+        media.playbackRate = Math.min(4, Math.max(0.25, playback.rate * nudge))
+      } else if (media.readyState < 3 || Math.abs(drift) <= 0.2) {
+        if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
+          media.playbackRate = playback.rate
+        }
       }
       if (media.paused) {
         void media.play().catch(() => {
@@ -265,20 +330,7 @@ export function useWatchParty({
           // resync button and the heartbeat reports paused until it starts.
         })
       }
-      const drift = target - media.currentTime
-      if (force || Math.abs(drift) > 2.0) {
-        try {
-          media.currentTime = Math.max(0, target)
-        } catch {
-          // Ignore transient seek failures.
-        }
-        media.playbackRate = playback.rate
-      } else if (Math.abs(drift) > 0.25) {
-        const nudge = drift > 0 ? 1.06 : 0.94
-        media.playbackRate = Math.min(4, Math.max(0.25, playback.rate * nudge))
-      } else if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
-        media.playbackRate = playback.rate
-      }
+      appliedRevisionRef.current = playback.revision
     },
     [mediaRef],
   )
@@ -381,7 +433,7 @@ export function useWatchParty({
       }
     }
     void poll()
-    const timer = window.setInterval(() => void poll(), 750)
+    const timer = window.setInterval(() => void poll(), 400)
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -432,7 +484,8 @@ export function useWatchParty({
           const ahead = measureBufferAhead(media)
           localReady =
             Boolean(currentTrack.streamPath) &&
-            (Boolean(dl?.complete) || ahead >= 1.0 || (!media.paused && media.readyState >= 3))
+            media.readyState >= 1 &&
+            (Boolean(dl?.complete) || media.readyState >= 2 || ahead >= 0.25)
         }
         if (media.paused) {
           status = 'paused'
@@ -446,19 +499,24 @@ export function useWatchParty({
       const position = Number.isFinite(rawPosition) ? Math.max(0, rawPosition ?? 0) : 0
       const rawBuffered = measureBufferAhead(media)
       const bufferedAhead = Number.isFinite(rawBuffered) ? Math.max(0, rawBuffered) : 0
+      const appliedRevision = appliedRevisionRef.current
+      const heartbeatRevision =
+        snapshot.media && appliedRevision > 0 && appliedRevision < snapshot.playback.revision
+          ? appliedRevision
+          : snapshot.playback.revision
       sendMessage({
         type: 'heartbeat',
         position,
         bufferedAhead,
         queueIndex: Math.max(0, localQueueIndex),
         status,
-        revision: snapshot.playback.revision,
+        revision: heartbeatRevision,
         localReady,
         downloadProgress,
       })
     }
     tick()
-    const timer = window.setInterval(tick, 1_000)
+    const timer = window.setInterval(tick, 300)
     return () => window.clearInterval(timer)
   }, [applyRoomPlayback, mediaRef, roomCode, sendMessage])
 
@@ -473,14 +531,16 @@ export function useWatchParty({
   }, [])
 
   const createRoom = useCallback(async () => {
-    if (!enabled) {
-      addToastRef.current('warning', 'Enable watch parties in Settings first')
-      return
-    }
     setBusy(true)
     try {
       const snapshot = await api.createParty({ clientId: partyClientId, name })
       updateRoom(snapshot)
+      try {
+        const nextConfig = await api.config()
+        useAppStore.getState().setConfig(nextConfig)
+      } catch {
+        // The room still works; the next bootstrap refresh will update config.
+      }
       addToastRef.current('success', `Watch party started · ${snapshot.code}`)
     } catch (error) {
       addToastRef.current(
@@ -490,7 +550,7 @@ export function useWatchParty({
     } finally {
       setBusy(false)
     }
-  }, [enabled, name, partyClientId, updateRoom])
+  }, [name, partyClientId, updateRoom])
 
   const attachCurrentMedia = useCallback(async () => {
     const snapshot = roomRef.current
@@ -547,10 +607,6 @@ export function useWatchParty({
 
   const joinRoom = useCallback(
     async (inviteLink: string) => {
-      if (!enabled) {
-        addToastRef.current('warning', 'Enable watch parties in Settings first')
-        return
-      }
       const link = inviteLink.trim()
       if (!link) {
         addToastRef.current('warning', 'Paste the full party invite link')
@@ -564,6 +620,12 @@ export function useWatchParty({
           name,
         })
         updateRoom(joined.room)
+        try {
+          const nextConfig = await api.config()
+          useAppStore.getState().setConfig(nextConfig)
+        } catch {
+          // The room still works; the next bootstrap refresh will update config.
+        }
         addToastRef.current('success', `Joined watch party · ${joined.code}`)
       } catch (error) {
         addToastRef.current(
@@ -574,7 +636,7 @@ export function useWatchParty({
         setBusy(false)
       }
     },
-    [enabled, name, partyClientId, updateRoom],
+    [name, partyClientId, updateRoom],
   )
 
   const leaveRoom = useCallback(async () => {

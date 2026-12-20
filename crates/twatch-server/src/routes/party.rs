@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::Json;
@@ -52,7 +53,9 @@ pub async fn create_party(
     State(state): State<AppState>,
     Json(request): Json<CreatePartyRequest>,
 ) -> Result<Json<PartyRoomSnapshot>, ApiError> {
-    ensure_enabled(&state)?;
+    if !state.gateway.config().watch_party_enabled {
+        state.gateway.update_watch_party_enabled(true)?;
+    }
     let snapshot = state.party.create(&request.client_id, &request.name)?;
     Ok(Json(snapshot))
 }
@@ -192,6 +195,16 @@ pub async fn invite_party(
     }
     let token = state.create_guest_grant(&code);
     let path = format!("/join/{code}?invite={token}");
+    if state.tunnel.live_url().is_none() {
+        let adapters = state.tunnel.scan().await;
+        if let Some(adapter) =
+            adapters.into_iter().find(|adapter| adapter.fields.iter().all(|field| !field.required))
+            && let Err(error) = state.tunnel.start(&adapter.id, HashMap::new()).await
+            && state.public_base_url().is_none()
+        {
+            return Err(ApiError::bad_request(error));
+        }
+    }
     let url = state.public_base_url().map(|base| format!("{base}{path}"));
     Ok(Json(PartyInviteResponse { token, path, url }))
 }
@@ -327,6 +340,8 @@ async fn guest_remote_ws_loop(
     let (mut sink, mut stream) = socket.split();
     let mut ping = interval(Duration::from_secs(20));
     ping.tick().await;
+    let mut clock_ping = interval(Duration::from_secs(3));
+    let mut clock_seq = 0_u64;
     loop {
         tokio::select! {
             incoming = stream.next() => {
@@ -339,6 +354,14 @@ async fn guest_remote_ws_loop(
                             Some("snapshot") => {
                                 if let Ok(PartyEvent::Snapshot { room }) = serde_json::from_str::<PartyEvent>(text.as_str()) {
                                     state.set_guest_snapshot(&code, *room);
+                                }
+                            }
+                            Some("pong") => {
+                                if let (Some(sent), Some(server)) = (
+                                    value.get("clientSentAtMs").and_then(|v| v.as_u64()),
+                                    value.get("serverTimeMs").and_then(|v| v.as_u64()),
+                                ) {
+                                    state.record_guest_clock_sample(&code, sent, server);
                                 }
                             }
                             Some("closed") => {
@@ -378,6 +401,18 @@ async fn guest_remote_ws_loop(
                     None => break,
                 }
             }
+            _ = clock_ping.tick() => {
+                clock_seq = clock_seq.wrapping_add(1);
+                let message = serde_json::json!({
+                    "type": "ping",
+                    "id": format!("clock-{clock_seq}"),
+                    "clientSentAtMs": now_ms(),
+                });
+                if sink.send(WsMessage::Text(message.to_string().into())).await.is_err() {
+                    state.set_guest_error(&code, "Disconnected from the party host".into());
+                    break;
+                }
+            }
             _ = ping.tick() => {
                 if sink.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
                     state.set_guest_error(&code, "Disconnected from the party host".into());
@@ -392,7 +427,6 @@ pub async fn join_party(
     State(state): State<AppState>,
     Json(request): Json<JoinPartyRequest>,
 ) -> Result<Json<JoinPartyResponse>, ApiError> {
-    ensure_enabled(&state)?;
     let (remote_base, code, invite) = parse_invite_link(&request.invite_url)?;
     if request.client_id.is_empty() || request.client_id.len() > 128 {
         return Err(ApiError::bad_request("Invalid party client id"));
@@ -414,6 +448,9 @@ pub async fn join_party(
         .await;
     }
     let snapshot = remote_join(&remote_base, &code, &invite, &request.client_id, name).await?;
+    if !state.gateway.config().watch_party_enabled {
+        state.gateway.update_watch_party_enabled(true)?;
+    }
     let (input_tx, input_rx) = mpsc::unbounded_channel();
     let (events, _) = broadcast::channel(128);
     let task = tokio::spawn(guest_remote_ws_loop(
@@ -435,6 +472,9 @@ pub async fn join_party(
             snapshot: Some(snapshot.clone()),
             local_media: None,
             resolved_key: None,
+            clock_offset_ms: 0,
+            clock_rtt_ms: 0,
+            clock_samples: Vec::new(),
             input_tx,
             events,
             task,
@@ -563,6 +603,14 @@ fn replace_guest_media(
     }
 }
 
+async fn verify_local_media(state: &AppState, entry: &LibraryEntry) -> bool {
+    let Some(path) = state.gateway.library_file_path(&entry.id) else {
+        return false;
+    };
+    let path_string = path.to_string_lossy().into_owned();
+    state.transcode.probe(&path_string, None).await.duration.is_some()
+}
+
 async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
     let Some((room, existing_key, existing_media)) = ({
         let guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
@@ -626,9 +674,13 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
     let _ = state.gateway.rescan_library();
     let resolved: GuestLocalMedia = match &media.source {
         PartyMediaSource::Torrent { url, .. } => {
-            if let Some(entry) =
-                state.gateway.find_library_match_by_name_size(&target.name, target.size)
-            {
+            let matched_entry =
+                state.gateway.find_library_match_by_name_size(&target.name, target.size);
+            let verified_entry = match matched_entry {
+                Some(entry) if verify_local_media(state, &entry).await => Some(entry),
+                _ => None,
+            };
+            if let Some(entry) = verified_entry {
                 library_response(entry, room.clone(), &room, key.clone())
             } else {
                 let existing =
@@ -654,6 +706,7 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
                             if let Some(entry) = state
                                 .gateway
                                 .find_library_match_by_name_size(&target.name, target.size)
+                                && verify_local_media(state, &entry).await
                             {
                                 let resolved =
                                     library_response(entry, room.clone(), &room, key.clone());
@@ -795,6 +848,10 @@ pub enum PartyWsInput {
     },
     Command {
         action: PartyAction,
+    },
+    Ping {
+        id: String,
+        client_sent_at_ms: u64,
     },
 }
 
@@ -970,6 +1027,17 @@ async fn handle_host_socket(socket: WebSocket, state: AppState, code: String, cl
                                 if let Err(error) = state.party.command(&code, &client_id, action) {
                                     if matches!(error, PartyError::NotMember) { break; }
                                     let _ = sender.send(error_frame(&error.to_string())).await;
+                                }
+                            }
+                            PartyWsInput::Ping { id, client_sent_at_ms } => {
+                                let pong = serde_json::json!({
+                                    "type": "pong",
+                                    "id": id,
+                                    "clientSentAtMs": client_sent_at_ms,
+                                    "serverTimeMs": now_ms(),
+                                });
+                                if sender.send(Message::Text(pong.to_string().into())).await.is_err() {
+                                    break;
                                 }
                             }
                         }
