@@ -44,7 +44,6 @@ export function useGlobalShortcuts(): void {
           d: '/downloads',
           l: '/library',
           p: '/player',
-          y: '/history',
           t: '/settings',
         }
         const destination = routes[key]

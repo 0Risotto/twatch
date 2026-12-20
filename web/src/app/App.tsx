@@ -22,9 +22,6 @@ const BookPage = lazy(() =>
 const DownloadsPage = lazy(() =>
   import('@/pages/DownloadsPage').then(module => ({ default: module.DownloadsPage })),
 )
-const HistoryPage = lazy(() =>
-  import('@/pages/HistoryPage').then(module => ({ default: module.HistoryPage })),
-)
 const LibraryPage = lazy(() =>
   import('@/pages/LibraryPage').then(module => ({ default: module.LibraryPage })),
 )
@@ -115,7 +112,7 @@ function AppShell() {
                 <Route path="torrent" element={lazyPage(<TorrentPage />)} />
                 <Route path="downloads" element={lazyPage(<DownloadsPage />)} />
                 <Route path="library" element={lazyPage(<LibraryPage />)} />
-                <Route path="history" element={lazyPage(<HistoryPage />)} />
+                <Route path="history" element={<Navigate to="/library" replace />} />
                 <Route path="settings" element={lazyPage(<SettingsPage />)} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>

@@ -48,13 +48,15 @@ test('navigates between the main pages', async ({ page }) => {
   await expect(page).toHaveURL(/\/library$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible()
 
-  await nav.getByRole('link', { name: 'History' }).click()
-  await expect(page).toHaveURL(/\/history$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible()
-
   await nav.getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+})
+
+test('redirects retired history URLs to the library', async ({ page }) => {
+  await page.goto('/history')
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible()
 })
 
 test('renders the mobile navigation', async ({ page, isMobile }) => {

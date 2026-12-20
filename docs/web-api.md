@@ -441,6 +441,10 @@ The UI decides what to do with a streamed file:
 `POST /api/session/files/watch` is the generic "open one file" endpoint; the
 frontend picks the presentation from the file extension.
 
+The standalone History page has been retired in favor of Library and Downloads.
+The `/api/history/*` endpoints remain available for the Home Continue Watching
+shelf, resume positions, watched state, and progress reset.
+
 ## Progress controls
 
 Continue Watching and History expose explicit progress controls through

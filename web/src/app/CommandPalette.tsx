@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
   ArrowDownToLine,
-  Clock3,
   Command,
   Home,
   Keyboard,
@@ -97,14 +96,6 @@ export function CommandPalette() {
         icon: Play,
         keywords: 'player watch stream video',
         run: go('/player'),
-      },
-      {
-        id: 'history',
-        label: 'Open history',
-        hint: 'Revisit a torrent',
-        icon: Clock3,
-        keywords: 'history recent watched',
-        run: go('/history'),
       },
       {
         id: 'settings',

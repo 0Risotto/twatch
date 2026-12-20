@@ -66,29 +66,22 @@ function ContinueWatchingShelf({
   onResume,
   onClear,
   onMarkWatched,
-  onHistory,
 }: {
   entries: ContinueWatchingItem[]
   busy: string | null
   onResume: (entry: ContinueWatchingItem) => Promise<void>
   onClear: (entry: ContinueWatchingItem) => Promise<void>
   onMarkWatched: (entry: ContinueWatchingItem) => Promise<void>
-  onHistory: () => void
 }) {
   return (
     <section>
-      <div className="mb-3 flex items-baseline justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
-            Continue watching
-          </h2>
-          <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
-            {entries.length} in progress
-          </span>
-        </div>
-        <Button variant="ghost" size="sm" onClick={onHistory}>
-          View history
-        </Button>
+      <div className="mb-3 flex items-baseline gap-3">
+        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">
+          Continue watching
+        </h2>
+        <span className="text-xs uppercase tracking-[0.06em] text-[var(--faint)]">
+          {entries.length} in progress
+        </span>
       </div>
       <div className="-mx-2 snap-x snap-mandatory overflow-x-auto pb-2">
         <div className="flex gap-4 px-2">
@@ -374,7 +367,6 @@ export function HomePage() {
             onResume={resume}
             onClear={clearProgress}
             onMarkWatched={markWatched}
-            onHistory={() => navigate('/history')}
           />
         )}
 

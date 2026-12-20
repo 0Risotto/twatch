@@ -1,15 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
-import {
-  ArrowDownToLine,
-  Clock3,
-  Command,
-  Home,
-  LibraryBig,
-  Radio,
-  Search,
-  Settings,
-} from 'lucide-react'
+import { ArrowDownToLine, Command, Home, LibraryBig, Radio, Search, Settings } from 'lucide-react'
 import { m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
@@ -40,12 +31,6 @@ export const NAV_ITEMS = [
     label: 'Library',
     icon: LibraryBig,
     match: (path: string) => path.startsWith('/library'),
-  },
-  {
-    to: '/history',
-    label: 'History',
-    icon: Clock3,
-    match: (path: string) => path.startsWith('/history'),
   },
   {
     to: '/settings',
