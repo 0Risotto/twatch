@@ -4,7 +4,7 @@ import type { LibraryRoot } from "./LibraryRoot";
 import type { MediaDescriptor } from "./MediaDescriptor";
 
 /**
- * A playable file discovered under the local cache or downloads folder.
+ * A playable file discovered under the local downloads folder.
  */
 export type LibraryEntry = { id: string, name: string, relativePath: string, root: LibraryRoot, size: number, modifiedMs: number | null, 
 /**
