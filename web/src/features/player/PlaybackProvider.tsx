@@ -534,6 +534,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         local.libraryEntry,
         local.libraryEntries.length > 0 ? local.libraryEntries : [local.libraryEntry],
       )
+      navigate(`/player?library=${encodeURIComponent(local.libraryEntry.id)}`, {
+        replace: location.pathname === '/player',
+      })
       return
     }
     if (local.download) {
@@ -547,6 +550,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setRestoredPause(false)
         rememberActiveDownload(local.download.id)
         setActiveId(local.download.id)
+        navigate(`/player?download=${local.download.id}`, {
+          replace: location.pathname === '/player',
+        })
       } else if (activeRef.current === local.download.id) {
         setFallback(current =>
           current && current.id === local.download?.id ? local.download : current,
@@ -568,7 +574,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setFallback(null)
       forgetActiveDownload()
     }
-  }, [activateLibrary, booted, guestLocalMedia, partyIsGuest, releaseCurrentStream])
+  }, [
+    activateLibrary,
+    booted,
+    guestLocalMedia,
+    location.pathname,
+    navigate,
+    partyIsGuest,
+    releaseCurrentStream,
+  ])
 
   const controlledSwitchTo = useCallback(
     (index: number) => {
