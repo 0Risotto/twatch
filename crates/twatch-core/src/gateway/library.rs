@@ -141,22 +141,46 @@ impl Gateway {
     }
 
     fn library_entries(&self, force: bool) -> Vec<LibraryEntry> {
-        if force {
+        let entries = if force {
             let files = scan_library(&self.config());
             let entries = files.iter().map(|file| file.entry.clone()).collect();
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = Some(files);
-            return self.decorate_entries(entries);
-        }
-
-        self.ensure_library();
-        let entries = self
-            .library
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|files| files.iter().map(|file| file.entry.clone()).collect())
-            .unwrap_or_default();
+            entries
+        } else {
+            self.ensure_library();
+            self.library
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map(|files| files.iter().map(|file| file.entry.clone()).collect())
+                .unwrap_or_default()
+        };
         self.decorate_entries(entries)
+            .into_iter()
+            .filter(|entry| !self.is_incomplete_download(entry))
+            .collect()
+    }
+
+    /// Exclude files owned by a paused/active incomplete transfer. Looking at
+    /// the expected size alone is unsafe because torrent engines may preallocate
+    /// sparse files at their full length before the bytes are actually present.
+    fn is_incomplete_download(&self, entry: &LibraryEntry) -> bool {
+        let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+        downloads.iter().any(|download| {
+            let incomplete = download.state != DownloadState::Completed && download.progress < 1.0;
+            if !incomplete {
+                return false;
+            }
+            let size_matches = download.total_size == 0 || download.total_size == entry.size;
+            if !size_matches {
+                return false;
+            }
+            download.file_names.iter().any(|name| {
+                name == &entry.name
+                    || entry.relative_path == *name
+                    || entry.relative_path.ends_with(&format!("/{name}"))
+            })
+        })
     }
 
     fn decorate_entries(&self, mut entries: Vec<LibraryEntry>) -> Vec<LibraryEntry> {

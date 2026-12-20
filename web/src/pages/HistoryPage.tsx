@@ -7,6 +7,7 @@ import {
   Check,
   Clock3,
   Download,
+  MoreHorizontal,
   Pencil,
   Play,
   RotateCcw,
@@ -100,6 +101,7 @@ function HistoryRow({
   onRename: () => void
   onDelete: () => void
 }) {
+  const [menuOpen, setMenuOpen] = useState(false)
   const openBusy = busy === `open:${entry.url}`
   const resumeBusy = busy === `resume:${entry.url}`
   const watchedBusy = busy === `watch:${entry.url}`
@@ -120,7 +122,7 @@ function HistoryRow({
     <m.article
       layout
       transition={springs.smooth}
-      className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
+      className={cn('panel relative', selected && 'ring-1 ring-[var(--accent)]')}
     >
       <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
         {selectMode && (
@@ -152,12 +154,11 @@ function HistoryRow({
             {watchedCount > 0 && <Badge tone="stream">{watchedCount} watched</Badge>}
             {savedCount > 0 && <Badge tone="success">{savedCount} saved</Badge>}
           </div>
-          <p
-            className="mt-1.5 truncate font-mono text-[11px] text-[var(--faint)]"
-            title={entry.url}
-          >
-            {entry.url}
-          </p>
+          {entry.customName && entry.torrentName && entry.customName !== entry.torrentName ? (
+            <p className="mt-1 truncate text-[11px] text-[var(--muted)]" title={entry.torrentName}>
+              {entry.torrentName}
+            </p>
+          ) : null}
           {point && (
             <div className="mt-3 max-w-lg">
               <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
@@ -185,7 +186,7 @@ function HistoryRow({
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {point && (
+          {point ? (
             <Button
               variant="primary"
               size="sm"
@@ -196,33 +197,9 @@ function HistoryRow({
               <Play className="size-3.5" />
               Resume
             </Button>
-          )}
-          {point && (
-            <IconButton
-              label="Reset progress"
-              size="sm"
-              onClick={onResetProgress}
-              disabled={rowBusy}
-            >
-              {resetBusy ? (
-                <span className="size-3.5 animate-pulse rounded-full border border-current" />
-              ) : (
-                <RotateCcw className="size-3.5" />
-              )}
-            </IconButton>
-          )}
-          <IconButton
-            label={
-              entry.watched || entry.watchedFiles.length > 0 ? 'Mark unwatched' : 'Mark watched'
-            }
-            size="sm"
-            onClick={onToggleWatched}
-            disabled={rowBusy}
-          >
-            <Check className="size-3.5" />
-          </IconButton>
+          ) : null}
           <Button
-            variant="secondary"
+            variant={point ? 'secondary' : 'primary'}
             size="sm"
             loading={openBusy}
             disabled={rowBusy}
@@ -231,18 +208,87 @@ function HistoryRow({
             Reopen
             <ArrowUpRight className="size-3.5" />
           </Button>
-          <IconButton label="Rename history entry" size="sm" onClick={onRename} disabled={rowBusy}>
-            <Pencil className="size-3.5" />
-          </IconButton>
-          <IconButton
-            label="Delete history entry"
-            variant="danger"
-            size="sm"
-            onClick={onDelete}
-            disabled={rowBusy}
-          >
-            <Trash2 className="size-3.5" />
-          </IconButton>
+          <div className="relative">
+            <IconButton
+              label="More history actions"
+              size="sm"
+              onClick={() => setMenuOpen(open => !open)}
+              disabled={rowBusy}
+            >
+              <MoreHorizontal className="size-3.5" />
+            </IconButton>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-10 z-30 w-44 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface-1)] p-1 shadow-2xl"
+              >
+                {point && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Reset progress"
+                    disabled={rowBusy}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onResetProgress()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs text-[var(--fg)] hover:bg-[var(--surface-2)]"
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset progress
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label={
+                    entry.watched || entry.watchedFiles.length > 0
+                      ? 'Mark unwatched'
+                      : 'Mark watched'
+                  }
+                  disabled={rowBusy}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onToggleWatched()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs text-[var(--fg)] hover:bg-[var(--surface-2)]"
+                >
+                  <Check className="size-3.5" />
+                  {entry.watched || entry.watchedFiles.length > 0
+                    ? 'Mark unwatched'
+                    : 'Mark watched'}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label="Rename history entry"
+                  disabled={rowBusy}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onRename()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs text-[var(--fg)] hover:bg-[var(--surface-2)]"
+                >
+                  <Pencil className="size-3.5" />
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label="Delete history entry"
+                  disabled={rowBusy}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onDelete()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-left text-xs text-[var(--danger)] hover:bg-[var(--danger)]/10"
+                >
+                  <Trash2 className="size-3.5" />
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </m.article>
@@ -602,7 +648,7 @@ export function HistoryPage() {
           className="min-w-[240px] flex-1"
           value={query}
           onChange={setQuery}
-          placeholder="Filter by title, file, or URL…"
+          placeholder="Filter by title or file…"
           ariaLabel="Filter history"
         />
         <ToolbarSelect

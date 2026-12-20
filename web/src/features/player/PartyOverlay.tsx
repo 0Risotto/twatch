@@ -7,6 +7,7 @@ import {
   Copy,
   GripHorizontal,
   Link2,
+  Loader2,
   LogOut,
   Radio,
   RotateCcw,
@@ -20,6 +21,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatTime } from '@/lib/format'
 
+import { useAppStore } from '@/store/app'
 import { useUiStore } from '@/store/ui'
 
 import { Button, IconButton } from '@/components/ui/Button'
@@ -192,11 +194,13 @@ function partyStatusLabel(status: PartyStatus): string {
 export function PartyOverlay({ party, duration }: { party: PartyController; duration: number }) {
   const dialogOpen = useUiStore(state => state.partyDialogOpen)
   const setDialogOpen = useUiStore(state => state.setPartyDialogOpen)
+  const addToast = useAppStore(state => state.addToast)
   const [expanded, setExpanded] = useState(false)
   const [idle, setIdle] = useState(false)
   const [inviteLink, setInviteLink] = useState('')
   const [copied, setCopied] = useState(false)
   const [inviteCopied, setInviteCopied] = useState(false)
+  const [inviteBusy, setInviteBusy] = useState(false)
   const [position, setPosition] = useState<WidgetPosition | null>(() => readPosition())
   const [mini, setMini] = useState<Box | null>(null)
   const [size, setSize] = useState<{ width: number; height: number }>({
@@ -408,7 +412,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
     wake()
   }
 
-  if (!party.enabled || !portalTarget) return null
+  if (!portalTarget) return null
 
   const copyCode = async () => {
     if (!room) return
@@ -422,14 +426,18 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   }
 
   const copyInvite = async () => {
-    if (!room || !self) return
+    if (!room || !self || inviteBusy) return
+    setInviteBusy(true)
     try {
       const invite = await api.createPartyInvite({ code: room.code, clientId: self.clientId })
       await navigator.clipboard.writeText(invite.url ?? `${window.location.origin}${invite.path}`)
       setInviteCopied(true)
+      addToast('success', 'Invite link copied')
       wake()
-    } catch {
-      // Clipboard or invite creation failed; the room code remains usable.
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not create the invite link')
+    } finally {
+      setInviteBusy(false)
     }
   }
 
@@ -581,6 +589,18 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
           )}
 
           <div className="space-y-2 p-2.5">
+            {party.isOwner && !hasMedia && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full"
+                loading={inviteBusy}
+                onClick={() => void copyInvite()}
+              >
+                {inviteCopied ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
+                {inviteCopied ? 'Invite link copied' : 'Copy invite link'}
+              </Button>
+            )}
             <ul className="max-h-[190px] space-y-1 overflow-y-auto pr-0.5">
               {room.participants.map(participant => (
                 <PartyParticipantRow
@@ -602,11 +622,14 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
                 {party.isOwner && (
                   <>
                     <IconButton
-                      label="Copy party invite link"
+                      label={inviteBusy ? 'Creating invite link…' : 'Copy party invite link'}
                       size="sm"
+                      disabled={inviteBusy}
                       onClick={() => void copyInvite()}
                     >
-                      {inviteCopied ? (
+                      {inviteBusy ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : inviteCopied ? (
                         <Check className="size-3.5" />
                       ) : (
                         <Link2 className="size-3.5" />
