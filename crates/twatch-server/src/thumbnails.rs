@@ -14,6 +14,7 @@ use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 
 const MAX_CONCURRENT_JOBS: usize = 2;
+const POSTER_CACHE_VERSION: &str = "poster-v2";
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct ThumbnailService {
@@ -35,9 +36,10 @@ impl ThumbnailService {
 
     fn cache_key(id: &str, size: u64, modified_ms: Option<u64>) -> String {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in id
+        for byte in POSTER_CACHE_VERSION
             .as_bytes()
             .iter()
+            .chain(id.as_bytes())
             .chain(&size.to_le_bytes())
             .chain(&modified_ms.unwrap_or(0).to_le_bytes())
         {
@@ -47,7 +49,22 @@ impl ThumbnailService {
         format!("{hash:016x}")
     }
 
-    /// Generate (or reuse) a JPEG thumbnail for a local media file.
+    /// Remove all cached thumbnail images; the next request regenerates them.
+    pub fn clear(&self) -> std::io::Result<()> {
+        if !self.root.exists() {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_file() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Generate (or reuse) a poster-shaped JPEG thumbnail for a local media file.
     pub async fn ensure(
         &self,
         id: &str,
@@ -95,7 +112,7 @@ impl ThumbnailService {
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=480:-2:force_original_aspect_ratio=decrease",
+                    "scale=360:540:force_original_aspect_ratio=increase,crop=360:540",
                     "-q:v",
                     "4",
                 ])

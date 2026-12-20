@@ -8,7 +8,7 @@ mod dto;
 mod embedded_subtitles;
 mod history;
 mod library;
-mod local_catalog;
+pub(crate) mod local_catalog;
 mod party;
 mod playback;
 mod plugins;

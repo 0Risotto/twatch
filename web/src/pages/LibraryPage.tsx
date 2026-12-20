@@ -6,8 +6,10 @@ import {
   BookOpen,
   Check,
   FolderOpen,
+  Image as ImageIcon,
   LibraryBig,
   Link2,
+  ListVideo,
   Loader2,
   Music,
   Pause,
@@ -23,6 +25,7 @@ import {
 import { m } from 'motion/react'
 
 import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
+import type { LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -55,135 +58,213 @@ import { usePlayback } from '@/features/player/playbackContext'
 
 type LinkFilter = 'all' | 'linked' | 'unmatched'
 
-function LibraryRow({
-  entry,
-  selected,
-  selectMode,
-  onToggleSelect,
-  onPlay,
-  onDelete,
-}: {
-  entry: LibraryEntry
-  selected: boolean
-  selectMode: boolean
-  onToggleSelect: () => void
-  onPlay: () => void
-  onDelete: () => void
-}) {
-  return (
-    <m.article
-      layout
-      transition={springs.smooth}
-      className={cn('panel overflow-hidden', selected && 'ring-1 ring-[var(--accent)]')}
-    >
-      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap">
-        {selectMode && (
-          <SelectionCheckbox
-            checked={selected}
-            label={`Select ${entry.name}`}
-            onChange={onToggleSelect}
-          />
-        )}
-        <button
-          type="button"
-          onClick={selectMode ? onToggleSelect : onPlay}
-          className="flex min-w-0 flex-1 items-center gap-4 text-left"
-        >
-          <LibraryThumbnail entry={entry} />
-          <span className="min-w-0">
-            <span className="block truncate text-[15px] font-semibold text-[var(--fg)]">
-              {entry.name}
-            </span>
-            <span className="mt-1 block truncate font-mono text-[11px] text-[var(--muted)]">
-              {entry.relativePath}
-            </span>
-            {(entry.catalogLink || (entry.resumePosition != null && entry.resumePosition > 5)) && (
-              <span className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-                {entry.catalogLink && (
-                  <span className="inline-flex min-w-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-0.5 text-[var(--accent)]">
-                    <Link2 className="size-3 shrink-0" />
-                    <span className="truncate">
-                      {entry.catalogLink.title}
-                      {entry.catalogLink.year ? ` (${entry.catalogLink.year})` : ''}
-                    </span>
-                  </span>
-                )}
-                {entry.resumePosition != null && entry.resumePosition > 5 && (
-                  <span className="font-mono tabular text-[var(--faint)]">
-                    Resume · {formatTime(entry.resumePosition)}
-                  </span>
-                )}
-              </span>
-            )}
-          </span>
-        </button>
+const ACTIVE_TRANSFER_STATES = ['starting', 'downloading', 'streaming', 'paused', 'failed'] as const
 
-        <div className="flex shrink-0 items-center gap-3 pl-[60px] sm:pl-0">
-          <span className="hidden font-mono text-xs tabular text-[var(--muted)] sm:inline">
-            {formatBytes(entry.size)}
-          </span>
-          <span className="hidden w-24 text-right text-xs text-[var(--faint)] md:inline">
-            {entry.modifiedMs ? formatRelative(entry.modifiedMs / 1000) : '—'}
-          </span>
-        </div>
-
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={onPlay}>
-            {entry.media.kind === 'book' ? (
-              <BookOpen className="size-3.5" />
-            ) : (
-              <Play className="size-3.5" />
-            )}
-            {entry.media.kind === 'book' ? 'Open' : 'Play'}
-          </Button>
-          <IconButton label={`Delete ${entry.name}`} variant="danger" size="sm" onClick={onDelete}>
-            <Trash2 className="size-3.5" />
-          </IconButton>
-        </div>
-      </div>
-    </m.article>
-  )
+function groupKindLabel(kind: string): string {
+  switch (kind) {
+    case 'movie':
+      return 'Movie'
+    case 'series':
+      return 'Series'
+    case 'anime':
+      return 'Anime'
+    case 'music':
+      return 'Music'
+    case 'book':
+      return 'Book'
+    case 'game':
+      return 'Game'
+    default:
+      return kind || 'Media'
+  }
 }
 
 function FilmIcon({ entry }: { entry: LibraryEntry }) {
   return entry.media.playback === 'direct' ? <Play className="size-4" /> : <Tv className="size-4" />
 }
 
-function LibraryThumbnail({ entry }: { entry: LibraryEntry }) {
-  const [failed, setFailed] = useState(false)
+function LibraryPoster({ group }: { group: LibraryGroupView }) {
+  const representative =
+    group.files.find(file => file.media.kind === 'video') ?? group.files[0] ?? null
+  const [stage, setStage] = useState<'catalog' | 'local' | 'failed'>(() =>
+    group.poster ? 'catalog' : 'local',
+  )
   useEffect(() => {
-    setFailed(false)
-  }, [entry.id, entry.modifiedMs, entry.size])
-  const canPreview =
-    entry.media.kind === 'video' || entry.media.kind === 'audio' || entry.media.kind === 'image'
-  const version = entry.modifiedMs ?? entry.size
-  const source =
-    entry.media.kind === 'image'
-      ? `${entry.streamPath}${entry.streamPath.includes('?') ? '&' : '?'}v=${version}`
-      : `/api/library/${encodeURIComponent(entry.id)}/thumbnail?v=${version}`
+    setStage(group.poster ? 'catalog' : 'local')
+  }, [group.id, group.poster, group.thumbnailVersion])
+  if (!representative || stage === 'failed') {
+    return (
+      <span className="grid h-full w-full place-items-center bg-[var(--surface-2)] text-[var(--accent)]">
+        {representative?.media.kind === 'audio' ? (
+          <Music className="size-8" />
+        ) : representative?.media.kind === 'book' ? (
+          <BookOpen className="size-8" />
+        ) : representative ? (
+          <FilmIcon entry={representative} />
+        ) : (
+          <FolderOpen className="size-8" />
+        )}
+      </span>
+    )
+  }
+  const version = `${representative.modifiedMs ?? representative.size}-${group.thumbnailVersion}`
+  const localSource = `/api/library/${encodeURIComponent(representative.id)}/thumbnail?v=${version}`
+  const source = stage === 'catalog' && group.poster ? group.poster : localSource
   return (
-    <span className="relative grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
-      {canPreview && !failed ? (
-        <img
-          src={source}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      ) : entry.media.kind === 'audio' ? (
-        <Music className="size-[18px]" />
-      ) : entry.media.kind === 'book' ? (
-        <BookOpen className="size-[18px]" />
-      ) : (
-        <FilmIcon entry={entry} />
-      )}
-    </span>
+    <img
+      src={source}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setStage(current => (current === 'catalog' ? 'local' : 'failed'))}
+      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+    />
   )
 }
 
-const ACTIVE_TRANSFER_STATES = ['starting', 'downloading', 'streaming', 'paused', 'failed'] as const
+const PLAY_ICON = (entry: LibraryEntry) =>
+  entry.media.kind === 'book' ? <BookOpen className="size-3.5" /> : <Play className="size-3.5" />
+
+function LibraryGroupCard({
+  group,
+  selectedIds,
+  selectMode,
+  onToggleGroup,
+  onPlay,
+  onDelete,
+  onOpenGroup,
+}: {
+  group: LibraryGroupView
+  selectedIds: Set<string>
+  selectMode: boolean
+  onToggleGroup: (group: LibraryGroupView) => void
+  onPlay: (entry: LibraryEntry) => void
+  onDelete: (entry: LibraryEntry) => void
+  onOpenGroup: (group: LibraryGroupView) => void
+}) {
+  const singleFile = group.files.length === 1 ? group.files[0] : null
+  const allSelected = group.files.length > 0 && group.files.every(file => selectedIds.has(file.id))
+  const openPrimary = () => {
+    if (selectMode) {
+      onToggleGroup(group)
+      return
+    }
+    if (singleFile) {
+      onPlay(singleFile)
+      return
+    }
+    onOpenGroup(group)
+  }
+
+  return (
+    <m.article
+      layout
+      transition={springs.smooth}
+      className={cn(
+        'group flex flex-col overflow-hidden rounded-[14px] border border-[var(--border-soft)] bg-[var(--surface)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)]',
+        allSelected && selectMode && 'ring-1 ring-[var(--accent)]',
+      )}
+    >
+      <div className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--surface-2)]">
+        <button
+          type="button"
+          onClick={openPrimary}
+          aria-label={singleFile ? `Play ${group.title}` : `Open ${group.title}`}
+          className="block h-full w-full text-left"
+        >
+          <LibraryPoster group={group} />
+        </button>
+        {selectMode && (
+          <div className="absolute left-2 top-2 rounded-[6px] bg-[var(--surface)]/90 p-1 shadow">
+            <SelectionCheckbox
+              checked={allSelected}
+              label={`Select ${singleFile ? singleFile.name : group.title}`}
+              onChange={() => onToggleGroup(group)}
+            />
+          </div>
+        )}
+        <div className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1">
+          <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)] shadow-sm">
+            {groupKindLabel(group.kind)}
+          </span>
+          {group.linked ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success)] shadow-sm">
+              <Link2 className="size-3" />
+              Linked
+            </span>
+          ) : null}
+          {group.files.length > 1 ? (
+            <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)] shadow-sm">
+              {group.files.length} files
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col gap-1 p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-semibold text-[var(--fg)]">{group.title}</h3>
+            <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+              {group.year ? `${group.year} · ` : ''}
+              {formatBytes(group.totalSize)}
+              {group.updatedMs ? ` · ${formatRelative(group.updatedMs / 1000)}` : ''}
+            </p>
+          </div>
+        </div>
+        {group.genres.length > 0 ? (
+          <p className="truncate text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--faint)]">
+            {group.genres.slice(0, 3).join(' · ')}
+          </p>
+        ) : null}
+        {group.description ? (
+          <p className="line-clamp-2 text-[11px] leading-relaxed text-[var(--muted)]">
+            {group.description}
+          </p>
+        ) : singleFile && singleFile.displayTitle !== group.title ? (
+          <p className="truncate text-[11px] text-[var(--muted)]">{singleFile.displayTitle}</p>
+        ) : null}
+        {singleFile && singleFile.resumePosition != null && singleFile.resumePosition > 5 ? (
+          <p className="font-mono text-[10px] tabular text-[var(--faint)]">
+            Resume · {formatTime(singleFile.resumePosition)}
+          </p>
+        ) : null}
+        <div className="mt-auto flex items-center gap-1.5 pt-2">
+          {singleFile ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-w-0 flex-1"
+              onClick={() => (selectMode ? onToggleGroup(group) : onPlay(singleFile))}
+            >
+              {PLAY_ICON(singleFile)}
+              {singleFile.media.kind === 'book' ? 'Open' : 'Play'}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-w-0 flex-1"
+              onClick={() => (selectMode ? onToggleGroup(group) : onOpenGroup(group))}
+            >
+              <ListVideo className="size-3.5" />
+              {group.files.length} files
+            </Button>
+          )}
+          {singleFile && !selectMode ? (
+            <IconButton
+              label={`Delete ${singleFile.name}`}
+              variant="danger"
+              size="sm"
+              onClick={() => onDelete(singleFile)}
+            >
+              <Trash2 className="size-3.5" />
+            </IconButton>
+          ) : null}
+        </div>
+      </div>
+    </m.article>
+  )
+}
 
 function transferTone(download: DownloadSnapshot): 'accent' | 'warning' | 'danger' | 'stream' {
   if (download.state === 'failed') return 'danger'
@@ -332,46 +413,64 @@ export function LibraryPage() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scanning, setScanning] = useState(false)
+  const [refreshingThumbnails, setRefreshingThumbnails] = useState(false)
   const [deleteTargets, setDeleteTargets] = useState<LibraryEntry[]>([])
   const [deleting, setDeleting] = useState(false)
   const [transferBusy, setTransferBusy] = useState<string | null>(null)
   const [removeTransferTarget, setRemoveTransferTarget] = useState<DownloadSnapshot | null>(null)
   const [removeTransferBusy, setRemoveTransferBusy] = useState(false)
+  const [openGroup, setOpenGroup] = useState<LibraryGroupView | null>(null)
   const completedCountRef = useRef(0)
-  const library = useQuery({ queryKey: ['library'], queryFn: api.library, staleTime: 30_000 })
+  const library = useQuery({
+    queryKey: ['library-groups'],
+    queryFn: api.libraryGroups,
+    staleTime: 30_000,
+  })
 
-  const entries = useMemo(() => library.data ?? [], [library.data])
-  const filtered = useMemo(() => {
+  const groups = useMemo(() => library.data?.groups ?? [], [library.data])
+  const filteredGroups = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    const list = entries.filter(entry => {
-      if (linkFilter === 'linked' && !entry.catalogLink) return false
-      if (linkFilter === 'unmatched' && entry.catalogLink) return false
+    const list = groups.filter(group => {
+      if (linkFilter === 'linked' && !group.linked) return false
+      if (linkFilter === 'unmatched' && group.linked) return false
       if (!needle) return true
-      const catalog = entry.catalogLink?.title?.toLowerCase() ?? ''
-      return (
-        entry.name.toLowerCase().includes(needle) ||
-        entry.relativePath.toLowerCase().includes(needle) ||
-        catalog.includes(needle)
+      if (group.title.toLowerCase().includes(needle)) return true
+      if (group.description?.toLowerCase().includes(needle)) return true
+      if (group.genres.some(genre => genre.toLowerCase().includes(needle))) return true
+      return group.files.some(
+        file =>
+          file.displayTitle.toLowerCase().includes(needle) ||
+          file.name.toLowerCase().includes(needle) ||
+          file.relativePath.toLowerCase().includes(needle),
       )
     })
     return list.sort((left, right) => {
-      if (sort === 'largest') return right.size - left.size || left.name.localeCompare(right.name)
+      if (sort === 'largest') {
+        return right.totalSize - left.totalSize || left.title.localeCompare(right.title)
+      }
       if (sort === 'recent') {
         return (
-          (right.modifiedMs ?? 0) - (left.modifiedMs ?? 0) || left.name.localeCompare(right.name)
+          (right.updatedMs ?? 0) - (left.updatedMs ?? 0) || left.title.localeCompare(right.title)
         )
       }
-      return left.name.localeCompare(right.name)
+      return left.title.localeCompare(right.title)
     })
-  }, [entries, linkFilter, query, sort])
+  }, [groups, linkFilter, query, sort])
 
+  const filteredFiles = useMemo(
+    () => filteredGroups.flatMap(group => group.files.map(file => file)),
+    [filteredGroups],
+  )
+  const allFiles = useMemo(() => groups.flatMap(group => group.files.map(file => file)), [groups])
   const selectedEntries = useMemo(
-    () => entries.filter(entry => selectedIds.has(entry.id)),
-    [entries, selectedIds],
+    () => allFiles.filter(entry => selectedIds.has(entry.id)),
+    [allFiles, selectedIds],
   )
   const allFilteredSelected =
-    filtered.length > 0 && filtered.every(entry => selectedIds.has(entry.id))
-  const totalSize = entries.reduce((sum, entry) => sum + entry.size, 0)
+    filteredFiles.length > 0 && filteredFiles.every(entry => selectedIds.has(entry.id))
+  const filesCount = library.data?.filesCount ?? 0
+  const totalSize = library.data?.totalSize ?? 0
+
   const activeTransfers = useMemo(
     () =>
       downloads.filter(download =>
@@ -390,15 +489,19 @@ export function LibraryPage() {
     const previous = completedCountRef.current
     completedCountRef.current = completed
     if (completed > previous) {
+      void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
       void queryClient.invalidateQueries({ queryKey: ['library'] })
     }
   }, [downloads, queryClient])
 
-  const toggleSelected = (id: string) => {
+  const toggleGroupSelection = (group: LibraryGroupView) => {
     setSelectedIds(current => {
       const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      const allSelected = group.files.every(file => next.has(file.id))
+      for (const file of group.files) {
+        if (allSelected) next.delete(file.id)
+        else next.add(file.id)
+      }
       return next
     })
   }
@@ -407,9 +510,9 @@ export function LibraryPage() {
     setSelectedIds(current => {
       const next = new Set(current)
       if (allFilteredSelected) {
-        for (const entry of filtered) next.delete(entry.id)
+        for (const entry of filteredFiles) next.delete(entry.id)
       } else {
-        for (const entry of filtered) next.add(entry.id)
+        for (const entry of filteredFiles) next.add(entry.id)
       }
       return next
     })
@@ -422,17 +525,40 @@ export function LibraryPage() {
     })
   }
 
+  const playEntry = (entry: LibraryEntry) => {
+    navigate(
+      entry.media.kind === 'book'
+        ? `/book?library=${encodeURIComponent(entry.id)}`
+        : `/player?library=${encodeURIComponent(entry.id)}`,
+      { state: { from: '/library' } },
+    )
+  }
+
   const rescan = async () => {
     if (scanning) return
     setScanning(true)
     try {
       const data = await api.rescanLibrary()
-      queryClient.setQueryData(['library'], data)
+      await queryClient.invalidateQueries({ queryKey: ['library-groups'] })
       addToast('success', `Library refreshed · ${data.length} files`)
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not scan the library')
     } finally {
       setScanning(false)
+    }
+  }
+
+  const refreshThumbnails = async () => {
+    if (refreshingThumbnails) return
+    setRefreshingThumbnails(true)
+    try {
+      await api.refreshLibraryThumbnails()
+      await queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+      addToast('success', 'Thumbnails refreshed')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not refresh thumbnails')
+    } finally {
+      setRefreshingThumbnails(false)
     }
   }
 
@@ -447,9 +573,33 @@ export function LibraryPage() {
           : await api.deleteLibraryFiles(targetIds)
       const failed = new Set(report.failed)
       const deletedIds = targetIds.filter(id => !failed.has(id))
-      queryClient.setQueryData<LibraryEntry[]>(['library'], current =>
-        (current ?? []).filter(entry => !deletedIds.includes(entry.id)),
-      )
+      queryClient.setQueryData(['library-groups'], (current: typeof library.data) => {
+        if (!current) return current
+        let removedSize = 0
+        let removedFiles = 0
+        const groups = current.groups
+          .map(group => {
+            const files = group.files.filter(file => {
+              if (!deletedIds.includes(file.id)) return true
+              removedSize += file.size
+              removedFiles += 1
+              return false
+            })
+            return {
+              ...group,
+              files,
+              totalSize: files.reduce((sum, file) => sum + file.size, 0),
+            }
+          })
+          .filter(group => group.files.length > 0)
+        return {
+          ...current,
+          groups,
+          filesCount: Math.max(0, current.filesCount - removedFiles),
+          totalSize: Math.max(0, current.totalSize - removedSize),
+        }
+      })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
       if (track?.source === 'library' && track.library && deletedIds.includes(track.library.id)) {
         deactivate()
       }
@@ -502,7 +652,10 @@ export function LibraryPage() {
           ? 'Removed transfer and deleted its files'
           : 'Removed transfer — files remain on disk',
       )
-      if (deleteFiles) void queryClient.invalidateQueries({ queryKey: ['library'] })
+      if (deleteFiles) {
+        void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+        void queryClient.invalidateQueries({ queryKey: ['library'] })
+      }
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not remove transfer')
     } finally {
@@ -515,10 +668,21 @@ export function LibraryPage() {
       <PageHeader
         title="Library"
         actions={
-          <Button variant="secondary" size="sm" loading={scanning} onClick={() => void rescan()}>
-            <RefreshCw className={cn('size-4', scanning && 'animate-spin')} />
-            Rescan
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={refreshingThumbnails}
+              onClick={() => void refreshThumbnails()}
+            >
+              <ImageIcon className="size-4" />
+              Refresh thumbnails
+            </Button>
+            <Button variant="secondary" size="sm" loading={scanning} onClick={() => void rescan()}>
+              <RefreshCw className={cn('size-4', scanning && 'animate-spin')} />
+              Rescan
+            </Button>
+          </div>
         }
       />
 
@@ -527,7 +691,7 @@ export function LibraryPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Files
           </p>
-          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{entries.length}</p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{filesCount}</p>
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
@@ -593,7 +757,9 @@ export function LibraryPage() {
             { value: 'name', label: 'Name A–Z' },
           ]}
         />
-        <span className="text-xs text-[var(--muted)]">{filtered.length} shown</span>
+        <span className="text-xs text-[var(--muted)]">
+          {filteredGroups.length} groups · {filteredFiles.length} files
+        </span>
         <Button variant={selectMode ? 'primary' : 'secondary'} size="sm" onClick={toggleSelectMode}>
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
@@ -641,7 +807,7 @@ export function LibraryPage() {
         />
       )}
 
-      {!library.isLoading && !library.isError && entries.length === 0 && (
+      {!library.isLoading && !library.isError && groups.length === 0 && (
         <EmptyState
           icon={<FolderOpen className="size-6" />}
           title="No local media"
@@ -649,32 +815,29 @@ export function LibraryPage() {
         />
       )}
 
-      {!library.isLoading && !library.isError && entries.length > 0 && filtered.length === 0 && (
-        <EmptyState
-          icon={<Search className="size-6" />}
-          title="No matches"
-          description="Try a different title or filter."
-        />
-      )}
+      {!library.isLoading &&
+        !library.isError &&
+        groups.length > 0 &&
+        filteredGroups.length === 0 && (
+          <EmptyState
+            icon={<Search className="size-6" />}
+            title="No matches"
+            description="Try a different title or filter."
+          />
+        )}
 
-      {!library.isLoading && !library.isError && filtered.length > 0 && (
-        <div className="space-y-3">
-          {filtered.map(entry => (
-            <LibraryRow
-              key={entry.id}
-              entry={entry}
-              selected={selectedIds.has(entry.id)}
+      {!library.isLoading && !library.isError && filteredGroups.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {filteredGroups.map(group => (
+            <LibraryGroupCard
+              key={group.id}
+              group={group}
+              selectedIds={selectedIds}
               selectMode={selectMode}
-              onToggleSelect={() => toggleSelected(entry.id)}
-              onPlay={() =>
-                navigate(
-                  entry.media.kind === 'book'
-                    ? `/book?library=${encodeURIComponent(entry.id)}`
-                    : `/player?library=${encodeURIComponent(entry.id)}`,
-                  { state: { from: '/library' } },
-                )
-              }
-              onDelete={() => setDeleteTargets([entry])}
+              onToggleGroup={toggleGroupSelection}
+              onPlay={playEntry}
+              onDelete={entry => setDeleteTargets([entry])}
+              onOpenGroup={setOpenGroup}
             />
           ))}
         </div>
@@ -686,6 +849,94 @@ export function LibraryPage() {
           Scanning the downloads folder…
         </p>
       )}
+
+      <Modal
+        open={openGroup !== null}
+        onOpenChange={open => {
+          if (!open) setOpenGroup(null)
+        }}
+        title={openGroup?.title ?? ''}
+        description={
+          openGroup
+            ? `${openGroup.year ? `${openGroup.year} · ` : ''}${openGroup.files.length} files · ${formatBytes(openGroup.totalSize)}`
+            : undefined
+        }
+        maxWidth={620}
+      >
+        {openGroup ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-3">
+              <span className="relative grid h-24 w-16 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-3)] text-[var(--accent)]">
+                <LibraryPoster group={openGroup} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[var(--fg)]">{openGroup.title}</p>
+                {openGroup.description ? (
+                  <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[var(--muted)]">
+                    {openGroup.description}
+                  </p>
+                ) : null}
+                {openGroup.genres.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {openGroup.genres.map(genre => (
+                      <Badge key={genre} tone="neutral">
+                        {genre}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            {openGroup.files.map(file => (
+              <div
+                key={file.id}
+                className="flex flex-wrap items-center gap-3 rounded-[10px] border border-[var(--border-soft)] px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-xs font-medium text-[var(--fg)]">
+                      {file.displayTitle}
+                    </p>
+                    {file.resumePosition != null && file.resumePosition > 5 ? (
+                      <span className="font-mono text-[10px] tabular text-[var(--faint)]">
+                        Resume · {formatTime(file.resumePosition)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">
+                    {formatBytes(file.size)}
+                    {file.modifiedMs ? ` · ${formatRelative(file.modifiedMs / 1000)}` : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setOpenGroup(null)
+                      playEntry(file)
+                    }}
+                  >
+                    {PLAY_ICON(file)}
+                    {file.media.kind === 'book' ? 'Open' : 'Play'}
+                  </Button>
+                  <IconButton
+                    label={`Delete ${file.name}`}
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setOpenGroup(null)
+                      setDeleteTargets([file])
+                    }}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={deleteTargets.length > 0}

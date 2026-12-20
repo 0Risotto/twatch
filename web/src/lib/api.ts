@@ -21,6 +21,7 @@ import type {
   SessionSnapshot,
   ThemeSpec,
 } from '@/types/api'
+import type { LibraryGroupsResponse } from '@/types/library'
 import type { PartyInvite, PartyLocalState, PartyRoomSnapshot } from '@/types/party'
 import type { TunnelStatus } from '@/types/tunnel'
 
@@ -128,7 +129,9 @@ export const api = {
     ),
 
   library: () => request<LibraryEntry[]>('/api/library'),
+  libraryGroups: () => request<LibraryGroupsResponse>('/api/library/groups'),
   rescanLibrary: () => post<LibraryEntry[]>('/api/library/rescan'),
+  refreshLibraryThumbnails: () => post<{ ok: boolean }>('/api/library/thumbnails/refresh'),
 
   importBook: (url: string) => post<LibraryEntry>('/api/books/import', { url }),
 

@@ -39,7 +39,9 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/downloads/{id}/release` | Release a stream lease immediately and pause its transfer |
 | POST | `/api/downloads/{id}/seeding` | `{enabled}` — start or stop seeding a completed download |
 | DELETE | `/api/downloads/{id}` | Remove torrent from the engine; `?deleteFiles=true` also deletes the entry's saved files |
-| GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
+| GET | `/api/library` | Indexed local media from the downloads root |
+| GET | `/api/library/groups` | SQLite-backed grouped library metadata (clean titles, nested torrent files, thumbnails) |
+| POST | `/api/library/thumbnails/refresh` | Clear cached thumbnails and bump thumbnail revision |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
 | GET | `/api/library/{id}/thumbnail` | Cached JPEG frame thumbnail for local video/audio |
@@ -300,12 +302,13 @@ complete are excluded from Continue Watching.
 
 ## Local library
 
-The library scans two roots:
+The library scans the downloads root:
 
 - `Config.download_dir` (default `$XDG_DOWNLOAD_DIR/twatch`) — all new streamed
   and batch-downloaded media
-- `Config.session_path` (default `$XDG_CACHE_HOME/twatch/session`) — librqbit
-  state plus legacy files from older twatch versions
+
+`Config.session_path` remains available for librqbit/DHT internal state, but
+legacy cache files are no longer indexed as library media.
 
 Only non-empty video and audio files are indexed. Hidden directories, symlinks,
 and temporary/partial files without a media extension are skipped. The scan is
@@ -317,7 +320,16 @@ browser player opens the local range stream directly.
 `GET /api/library/{id}/thumbnail` returns a small cached JPEG frame for local
 videos/audio (generated on demand with ffmpeg under `$XDG_CONFIG_HOME/twatch/thumbnails/`)
 and serves image files directly. The UI falls back to a file-type icon when a
-thumbnail cannot be generated.
+thumbnail cannot be generated. `POST /api/library/thumbnails/refresh` clears the
+cached thumbnails and bumps the revision returned by `/api/library/groups`, so
+the UI can refetch them.
+
+`GET /api/library/groups` stores the parsed display metadata in SQLite at
+`$XDG_CONFIG_HOME/twatch/library.db`. Files inside the same torrent folder (or
+linked to the same catalog item) are nested under one clean title, with display
+titles such as `S01E01`, genres/description/poster from linked catalog metadata,
+and file counts/sizes. The legacy cache root is no longer scanned; only the
+downloads root is indexed.
 
 Library entries include a parsed title/year and `resumePosition`; files whose
 catalog origin was recorded also include `catalogLink` with the source item and

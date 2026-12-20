@@ -1626,3 +1626,41 @@ async fn local_guest_join_clears_when_disabled_or_left() {
         .unwrap();
     assert_eq!(state_response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn library_groups_use_sqlite_metadata_and_nested_episodes() {
+    let dir = temp_dir();
+    let season = dir.join("downloads").join("Show.Name");
+    std::fs::create_dir_all(&season).unwrap();
+    std::fs::write(season.join("Show.Name.S01E01.mkv"), b"episode-one").unwrap();
+    std::fs::write(season.join("Show.Name.S01E02.mkv"), b"episode-two").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response =
+        app.clone().oneshot(request("/api/library/groups", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(groups["groups"].as_array().unwrap().len(), 1);
+    let group = &groups["groups"][0];
+    assert_eq!(group["title"], "Show Name");
+    assert_eq!(group["kind"], "series");
+    let files = group["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["displayTitle"], "S01E01");
+    assert_eq!(files[1]["displayTitle"], "S01E02");
+    assert_eq!(groups["filesCount"], 2);
+    assert_eq!(groups["thumbnailVersion"], 1);
+    assert!(dir.join("config").join("library.db").is_file());
+
+    let refreshed = app
+        .clone()
+        .oneshot(json_request("POST", "/api/library/thumbnails/refresh", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    let response = app.oneshot(request("/api/library/groups", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(groups["thumbnailVersion"], 2);
+}

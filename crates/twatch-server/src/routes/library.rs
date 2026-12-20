@@ -8,6 +8,7 @@ use twatch_core::gateway::{DeleteReport, LibraryEntry, MediaKind};
 
 use super::transcode;
 use crate::error::ApiError;
+use crate::library_store::{self, LibraryGroupsResponse};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -66,4 +67,17 @@ pub async fn library_thumbnail(State(state): State<AppState>, Path(id): Path<Str
         }
         _ => (StatusCode::NOT_FOUND, "No thumbnail for this file type").into_response(),
     }
+}
+
+pub async fn library_groups(
+    State(state): State<AppState>,
+) -> Result<Json<LibraryGroupsResponse>, ApiError> {
+    library_store::library_groups(&state).map(Json)
+}
+
+pub async fn refresh_library_thumbnails(
+    State(state): State<AppState>,
+) -> Result<Json<super::dto::OkResponse>, ApiError> {
+    library_store::refresh_thumbnails(&state)?;
+    Ok(Json(super::dto::OkResponse { ok: true }))
 }

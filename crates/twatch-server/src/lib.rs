@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod library_store;
 pub mod routes;
 pub mod state;
 pub mod static_files;
@@ -50,6 +51,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/downloads/{id}/seeding", post(routes::set_download_seeding))
         .route("/api/downloads/{id}", delete(routes::remove_download))
         .route("/api/library", get(routes::library))
+        .route("/api/library/groups", get(routes::library_groups))
+        .route("/api/library/thumbnails/refresh", post(routes::refresh_library_thumbnails))
         .route("/api/library/rescan", post(routes::rescan_library))
         .route("/api/library/delete", post(routes::delete_library_files))
         .route("/api/library/{id}/thumbnail", get(routes::library_thumbnail))

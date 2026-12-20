@@ -304,8 +304,11 @@ fn normalize_title(title: &str) -> String {
 }
 
 pub(crate) fn parse_local_name(entry: &LibraryEntry) -> ParsedLocalName {
-    let stem =
-        Path::new(&entry.name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(&entry.name);
+    parse_local_label(&entry.name, entry.media.kind)
+}
+
+pub(crate) fn parse_local_label(name: &str, media_kind: MediaKind) -> ParsedLocalName {
+    let stem = Path::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(name);
     let cleaned: String = stem
         .chars()
         .map(|ch| match ch {
@@ -347,12 +350,10 @@ pub(crate) fn parse_local_name(entry: &LibraryEntry) -> ParsedLocalName {
         title = stem.to_owned();
     }
 
-    let media_type = match entry.media.kind {
+    let media_type = match media_kind {
         MediaKind::Audio => MediaType::Music,
         MediaKind::Book => MediaType::Book,
-        MediaKind::Video
-            if season.is_some() || episode.is_some() || looks_like_episode(&entry.name) =>
-        {
+        MediaKind::Video if season.is_some() || episode.is_some() || looks_like_episode(name) => {
             if season.is_none() && episode.is_some() {
                 season = Some(1);
             }

@@ -15,6 +15,7 @@ use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 use twatch_engine::stream::StreamService;
 use twatch_party::{PartyEvent, PartyManager, PartyQueueItem, PartyRoomSnapshot, now_ms};
 
+use crate::library_store::LibraryStore;
 use crate::thumbnails::ThumbnailService;
 use crate::transcode::TranscodeService;
 use crate::tunnel::{TunnelManager, validate_public_url};
@@ -90,6 +91,7 @@ pub struct AppState {
     pub repositories: Arc<RepositoryClient>,
     pub transcode: Arc<TranscodeService>,
     pub thumbnails: Arc<ThumbnailService>,
+    pub library_store: Arc<LibraryStore>,
     pub party: Arc<PartyManager>,
     pub tunnel: Arc<TunnelManager>,
     pub guests: Arc<Mutex<HashMap<String, GuestGrant>>>,
@@ -114,8 +116,9 @@ impl AppState {
             Arc::clone(&plugins),
         ));
         let repositories = Arc::new(RepositoryClient::new());
-        let thumbnails =
-            Arc::new(ThumbnailService::new(gateway.config().config_dir.join("thumbnails")));
+        let config_dir = gateway.config().config_dir;
+        let thumbnails = Arc::new(ThumbnailService::new(config_dir.join("thumbnails")));
+        let library_store = Arc::new(LibraryStore::new(config_dir.join("library.db")));
         let local_url = format!("http://127.0.0.1:{}", config.bind.port());
         let tunnel = Arc::new(TunnelManager::new(&gateway.config().config_dir, local_url));
         Self {
@@ -126,6 +129,7 @@ impl AppState {
             repositories,
             transcode,
             thumbnails,
+            library_store,
             party: Arc::new(PartyManager::new()),
             tunnel,
             guests: Arc::new(Mutex::new(HashMap::new())),
