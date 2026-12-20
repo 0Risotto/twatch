@@ -437,47 +437,6 @@ export function CatalogSearchExperience({
                   )}
                 </div>
               )}
-
-              {query.trim().length === 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--faint)]">
-                    Popular filters
-                  </span>
-                  {TYPE_FILTERS.filter(option => option.value !== 'all').map(option => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => {
-                        setType(option.value)
-                        setPluginId('all')
-                      }}
-                      className={cn(
-                        'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                        type === option.value && pluginId === 'all'
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                          : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setType('all')
-                      setPluginId('local')
-                    }}
-                    className={cn(
-                      'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                      pluginId === 'local'
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]',
-                    )}
-                  >
-                    Local library
-                  </button>
-                </div>
-              )}
             </>
           )}
 

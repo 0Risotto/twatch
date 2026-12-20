@@ -98,7 +98,7 @@ describe('SearchPage', () => {
     expect(
       await screen.findByText('Search installed plugins and your local library.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Popular filters')).toBeInTheDocument()
+    expect(screen.queryByText('Popular filters')).not.toBeInTheDocument()
     expect(api.catalogSearch).not.toHaveBeenCalled()
   })
 
