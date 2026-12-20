@@ -112,20 +112,18 @@ pub struct QueueFile {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum LibraryRoot {
-    Cache,
     Downloads,
 }
 
 impl LibraryRoot {
     pub(crate) const fn key(self) -> &'static str {
         match self {
-            Self::Cache => "cache",
             Self::Downloads => "downloads",
         }
     }
 }
 
-/// A playable file discovered under the local cache or downloads folder.
+/// A playable file discovered under the local downloads folder.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

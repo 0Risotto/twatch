@@ -1,4 +1,4 @@
-//! Local media discovery for the cache and completed-download roots.
+//! Local media discovery for the completed-downloads root.
 
 use super::*;
 use std::io::{Read, Seek, SeekFrom};
@@ -38,10 +38,7 @@ impl Gateway {
     pub fn delete_library_file(&self, id: &str) -> GatewayResult<DeleteReport> {
         let file = self.find_library_file(id).ok_or(GatewayError::FileNotFound)?;
         let config = self.config();
-        let root = match file.entry.root {
-            LibraryRoot::Cache => &config.session_path,
-            LibraryRoot::Downloads => &config.download_dir,
-        };
+        let root = &config.download_dir;
         if !file.path.starts_with(root) {
             return Err(GatewayError::InvalidFileName);
         }
@@ -295,10 +292,7 @@ pub fn fingerprint_file(path: &Path) -> Option<String> {
 }
 
 fn scan_library(config: &Config) -> Vec<LibraryFile> {
-    scan_roots(&[
-        (LibraryRoot::Cache, config.session_path.as_path()),
-        (LibraryRoot::Downloads, config.download_dir.as_path()),
-    ])
+    scan_roots(&[(LibraryRoot::Downloads, config.download_dir.as_path())])
 }
 
 fn scan_roots(roots: &[(LibraryRoot, &Path)]) -> Vec<LibraryFile> {
@@ -471,7 +465,7 @@ mod tests {
         fs::write(root.join(".hidden.mp4"), b"hidden").expect("write hidden");
         fs::write(root.join("notes.txt"), b"notes").expect("write notes");
 
-        let files = scan_roots(&[(LibraryRoot::Cache, root.as_path())]);
+        let files = scan_roots(&[(LibraryRoot::Downloads, root.as_path())]);
         let names: Vec<_> = files.iter().map(|file| file.entry.name.as_str()).collect();
         assert_eq!(names, vec!["Episode.mp4", "Movie.MKV"]);
         assert_eq!(files[0].entry.relative_path, "Season 01/Episode.mp4");
@@ -495,11 +489,9 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_stable_and_root_qualified() {
-        let cache = library_id(LibraryRoot::Cache, "Movie.mkv");
+    fn ids_are_stable_and_downloads_root_qualified() {
         let downloads = library_id(LibraryRoot::Downloads, "Movie.mkv");
-        assert_eq!(cache, library_id(LibraryRoot::Cache, "Movie.mkv"));
-        assert_ne!(cache, downloads);
-        assert!(cache.starts_with("cache-"));
+        assert_eq!(downloads, library_id(LibraryRoot::Downloads, "Movie.mkv"));
+        assert!(downloads.starts_with("downloads-"));
     }
 }

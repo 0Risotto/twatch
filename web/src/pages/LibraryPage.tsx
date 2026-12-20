@@ -1,31 +1,39 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
   Check,
-  Download,
   FolderOpen,
-  HardDrive,
   LibraryBig,
   Link2,
   Loader2,
   Music,
+  Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   Tv,
   X,
+  XCircle,
 } from 'lucide-react'
 import { m } from 'motion/react'
 
-import type { LibraryEntry } from '@/types/api'
+import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { formatBytes, formatRelative, formatTime } from '@/lib/format'
+import {
+  formatBytes,
+  formatEta,
+  formatPercent,
+  formatRelative,
+  formatSpeed,
+  formatTime,
+} from '@/lib/format'
 import { springs } from '@/lib/motion'
 
 import { useAppStore } from '@/store/app'
@@ -34,19 +42,18 @@ import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
+import { ProgressBar } from '@/components/ui/Progress'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
+import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
 
 import { usePlayback } from '@/features/player/playbackContext'
 
-type RootFilter = 'all' | 'cache' | 'downloads'
 type LinkFilter = 'all' | 'linked' | 'unmatched'
-
-const ROOT_LABEL = { cache: 'Cache', downloads: 'Downloads' } as const
 
 function LibraryRow({
   entry,
@@ -112,14 +119,6 @@ function LibraryRow({
         </button>
 
         <div className="flex shrink-0 items-center gap-3 pl-[60px] sm:pl-0">
-          <Badge tone={entry.root === 'cache' ? 'folder' : 'accent'}>
-            {entry.root === 'cache' ? (
-              <HardDrive className="size-3" />
-            ) : (
-              <Download className="size-3" />
-            )}
-            {ROOT_LABEL[entry.root]}
-          </Badge>
           <span className="hidden font-mono text-xs tabular text-[var(--muted)] sm:inline">
             {formatBytes(entry.size)}
           </span>
@@ -184,13 +183,150 @@ function LibraryThumbnail({ entry }: { entry: LibraryEntry }) {
   )
 }
 
+const ACTIVE_TRANSFER_STATES = ['starting', 'downloading', 'streaming', 'paused', 'failed'] as const
+
+function transferTone(download: DownloadSnapshot): 'accent' | 'warning' | 'danger' | 'stream' {
+  if (download.state === 'failed') return 'danger'
+  if (download.state === 'paused') return 'warning'
+  if (download.state === 'streaming' || download.isStreaming) return 'stream'
+  return 'accent'
+}
+
+function transferLabel(download: DownloadSnapshot): string {
+  if (download.state === 'failed') return 'Failed'
+  if (download.state === 'paused') return 'Paused'
+  if (download.state === 'streaming' || download.isStreaming) return 'Streaming'
+  if (download.state === 'starting') return 'Starting'
+  return 'Downloading'
+}
+
+function ActiveTransfers({
+  transfers,
+  totalSpeed,
+  busy,
+  onToggle,
+  onOpen,
+  onRemove,
+}: {
+  transfers: DownloadSnapshot[]
+  totalSpeed: number
+  busy: string | null
+  onToggle: (download: DownloadSnapshot) => void
+  onOpen: (download: DownloadSnapshot) => void
+  onRemove: (download: DownloadSnapshot) => void
+}) {
+  if (transfers.length === 0) return null
+  return (
+    <section id="active-transfers" className="panel overflow-hidden">
+      <header className="flex flex-wrap items-center gap-3 border-b border-[var(--border-soft)] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Loader2
+            className={cn(
+              'size-4 text-[var(--accent)]',
+              transfers.some(download =>
+                ['starting', 'downloading', 'streaming'].includes(download.state),
+              ) && 'animate-spin',
+            )}
+          />
+          <h2 className="text-sm font-semibold text-[var(--fg)]">Active transfers</h2>
+          <Badge tone="accent">{transfers.length}</Badge>
+        </div>
+        <span className="ml-auto font-mono text-[11px] tabular text-[var(--muted)]">
+          {totalSpeed > 0 ? formatSpeed(totalSpeed) : 'Idle'}
+        </span>
+      </header>
+      <div className="divide-y divide-[var(--border-soft)]">
+        {transfers.map(download => {
+          const tone = transferTone(download)
+          const canToggle = ['downloading', 'streaming', 'paused'].includes(download.state)
+          const canOpen = Boolean(download.media.streamPath) && download.media.kind !== 'book'
+          return (
+            <div
+              key={download.id}
+              data-transfer-id={download.id}
+              className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <CoverArt
+                  title={download.torrentName}
+                  className="h-12 w-8 shrink-0 rounded-[4px]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-xs font-medium text-[var(--fg)]">
+                      {download.label}
+                    </p>
+                    <Badge tone={tone}>{transferLabel(download)}</Badge>
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--muted)]">
+                    {download.torrentName} · {formatBytes(download.downloaded)} /{' '}
+                    {formatBytes(download.totalSize)}
+                    {download.state !== 'failed' && ` · ${formatSpeed(download.speed)}`}
+                    {download.etaSeconds != null &&
+                      download.state !== 'failed' &&
+                      ` · ETA ${formatEta(download.etaSeconds)}`}
+                  </p>
+                  {download.error && (
+                    <p className="mt-1 flex items-start gap-1.5 text-[11px] text-[var(--danger)]">
+                      <XCircle className="mt-0.5 size-3 shrink-0" />
+                      {download.error}
+                    </p>
+                  )}
+                  <div className="mt-2 flex items-center gap-3">
+                    <ProgressBar progress={download.progress} height={5} tone={tone} />
+                    <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold tabular text-[var(--fg)]">
+                      {formatPercent(download.progress)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {canOpen && (
+                  <Button variant="secondary" size="sm" onClick={() => onOpen(download)}>
+                    <Play className="size-3.5" />
+                    Open
+                  </Button>
+                )}
+                {canToggle && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={busy === `toggle:${download.id}`}
+                    onClick={() => onToggle(download)}
+                  >
+                    {download.state === 'paused' ? (
+                      <RotateCcw className="size-3.5" />
+                    ) : (
+                      <Pause className="size-3.5" />
+                    )}
+                    {download.state === 'paused' ? 'Resume' : 'Pause'}
+                  </Button>
+                )}
+                <IconButton
+                  label={`Remove ${download.label} from transfers`}
+                  variant="danger"
+                  size="sm"
+                  onClick={() => onRemove(download)}
+                >
+                  <Trash2 className="size-3.5" />
+                </IconButton>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export function LibraryPage() {
   const navigate = useNavigate()
   const addToast = useAppStore(state => state.addToast)
+  const downloads = useAppStore(state => state.downloads)
+  const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const { track, deactivate } = usePlayback()
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
-  const [root, setRoot] = useState<RootFilter>('all')
   const [linkFilter, setLinkFilter] = useState<LinkFilter>('all')
   const [sort, setSort] = useState<'largest' | 'recent' | 'name'>('largest')
   const [selectMode, setSelectMode] = useState(false)
@@ -198,13 +334,16 @@ export function LibraryPage() {
   const [scanning, setScanning] = useState(false)
   const [deleteTargets, setDeleteTargets] = useState<LibraryEntry[]>([])
   const [deleting, setDeleting] = useState(false)
+  const [transferBusy, setTransferBusy] = useState<string | null>(null)
+  const [removeTransferTarget, setRemoveTransferTarget] = useState<DownloadSnapshot | null>(null)
+  const [removeTransferBusy, setRemoveTransferBusy] = useState(false)
+  const completedCountRef = useRef(0)
   const library = useQuery({ queryKey: ['library'], queryFn: api.library, staleTime: 30_000 })
 
   const entries = useMemo(() => library.data ?? [], [library.data])
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const list = entries.filter(entry => {
-      if (root !== 'all' && entry.root !== root) return false
       if (linkFilter === 'linked' && !entry.catalogLink) return false
       if (linkFilter === 'unmatched' && entry.catalogLink) return false
       if (!needle) return true
@@ -224,7 +363,7 @@ export function LibraryPage() {
       }
       return left.name.localeCompare(right.name)
     })
-  }, [entries, linkFilter, query, root, sort])
+  }, [entries, linkFilter, query, sort])
 
   const selectedEntries = useMemo(
     () => entries.filter(entry => selectedIds.has(entry.id)),
@@ -233,10 +372,27 @@ export function LibraryPage() {
   const allFilteredSelected =
     filtered.length > 0 && filtered.every(entry => selectedIds.has(entry.id))
   const totalSize = entries.reduce((sum, entry) => sum + entry.size, 0)
-  const cacheEntries = entries.filter(entry => entry.root === 'cache')
-  const downloadEntries = entries.filter(entry => entry.root === 'downloads')
-  const cacheSize = cacheEntries.reduce((sum, entry) => sum + entry.size, 0)
-  const downloadSize = downloadEntries.reduce((sum, entry) => sum + entry.size, 0)
+  const activeTransfers = useMemo(
+    () =>
+      downloads.filter(download =>
+        (ACTIVE_TRANSFER_STATES as readonly string[]).includes(download.state),
+      ),
+    [downloads],
+  )
+  const activeFailed = activeTransfers.filter(download => download.state === 'failed').length
+  const activeSpeed = activeTransfers.reduce(
+    (sum, download) => sum + (download.state === 'failed' ? 0 : download.speed),
+    0,
+  )
+
+  useEffect(() => {
+    const completed = downloads.filter(download => download.state === 'completed').length
+    const previous = completedCountRef.current
+    completedCountRef.current = completed
+    if (completed > previous) {
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+    }
+  }, [downloads, queryClient])
 
   const toggleSelected = (id: string) => {
     setSelectedIds(current => {
@@ -314,6 +470,46 @@ export function LibraryPage() {
     }
   }
 
+  const toggleTransfer = async (download: DownloadSnapshot) => {
+    const key = `toggle:${download.id}`
+    if (transferBusy) return
+    setTransferBusy(key)
+    try {
+      if (download.state === 'paused') await api.resumeDownload(download.id)
+      else await api.pauseDownload(download.id)
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not update transfer')
+    } finally {
+      setTransferBusy(null)
+    }
+  }
+
+  const openTransfer = (download: DownloadSnapshot) => {
+    navigate(`/player?download=${download.id}`, { state: { from: '/library' } })
+  }
+
+  const removeTransfer = async (deleteFiles: boolean) => {
+    if (!removeTransferTarget || removeTransferBusy) return
+    const target = removeTransferTarget
+    setRemoveTransferBusy(true)
+    try {
+      await api.removeDownload(target.id, deleteFiles ? { deleteFiles: true } : undefined)
+      removeDownload(target.id)
+      setRemoveTransferTarget(null)
+      addToast(
+        'success',
+        deleteFiles
+          ? 'Removed transfer and deleted its files'
+          : 'Removed transfer — files remain on disk',
+      )
+      if (deleteFiles) void queryClient.invalidateQueries({ queryKey: ['library'] })
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not remove transfer')
+    } finally {
+      setRemoveTransferBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -326,28 +522,12 @@ export function LibraryPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
             Files
           </p>
           <p className="mt-1.5 font-mono text-base tabular text-[var(--fg)]">{entries.length}</p>
-        </div>
-        <div className="panel px-5 py-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-            Cache
-          </p>
-          <p className="mt-1.5 font-mono text-base tabular text-[var(--folder)]">
-            {cacheEntries.length} · {formatBytes(cacheSize)}
-          </p>
-        </div>
-        <div className="panel px-5 py-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-            Downloads
-          </p>
-          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">
-            {downloadEntries.length} · {formatBytes(downloadSize)}
-          </p>
         </div>
         <div className="panel px-5 py-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
@@ -357,7 +537,33 @@ export function LibraryPage() {
             {formatBytes(totalSize)}
           </p>
         </div>
+        <div className="panel px-5 py-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+            Active transfers
+          </p>
+          <p className="mt-1.5 font-mono text-base tabular text-[var(--accent)]">
+            {activeTransfers.length}
+          </p>
+          <p className="mt-1 font-mono text-[11px] tabular text-[var(--muted)]">
+            {activeFailed > 0
+              ? `${activeFailed} failed · ${formatSpeed(activeSpeed)}`
+              : activeSpeed > 0
+                ? formatSpeed(activeSpeed)
+                : 'Idle'}
+          </p>
+        </div>
       </div>
+
+      {activeTransfers.length > 0 && (
+        <ActiveTransfers
+          transfers={activeTransfers}
+          totalSpeed={activeSpeed}
+          busy={transferBusy}
+          onToggle={download => void toggleTransfer(download)}
+          onOpen={openTransfer}
+          onRemove={setRemoveTransferTarget}
+        />
+      )}
 
       <div className="panel flex flex-wrap items-center gap-4 p-4">
         <SearchInput
@@ -367,23 +573,6 @@ export function LibraryPage() {
           placeholder="Filter by title or folder…"
           ariaLabel="Filter local library"
         />
-        <div className="flex items-center gap-1 rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-1">
-          {(['all', 'cache', 'downloads'] as const).map(value => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setRoot(value)}
-              className={cn(
-                'h-9 rounded-[8px] px-4 text-[13px] font-semibold transition-colors',
-                root === value
-                  ? 'bg-[var(--surface)] text-[var(--fg)] shadow-[var(--shadow-sm)]'
-                  : 'text-[var(--muted)] hover:text-[var(--fg)]',
-              )}
-            >
-              {value === 'all' ? 'All' : ROOT_LABEL[value]}
-            </button>
-          ))}
-        </div>
         <ToolbarSelect
           value={linkFilter}
           onChange={value => setLinkFilter(value as LinkFilter)}
@@ -456,7 +645,7 @@ export function LibraryPage() {
         <EmptyState
           icon={<FolderOpen className="size-6" />}
           title="No local media"
-          description="Downloaded and cached files appear here."
+          description="Completed downloads appear here."
         />
       )}
 
@@ -464,7 +653,7 @@ export function LibraryPage() {
         <EmptyState
           icon={<Search className="size-6" />}
           title="No matches"
-          description="Try a different title or root filter."
+          description="Try a different title or filter."
         />
       )}
 
@@ -494,7 +683,7 @@ export function LibraryPage() {
       {scanning && (
         <p className="flex items-center gap-2 text-xs text-[var(--muted)]">
           <Loader2 className="size-3.5 animate-spin" />
-          Scanning the cache and downloads folder…
+          Scanning the downloads folder…
         </p>
       )}
 
@@ -532,6 +721,50 @@ export function LibraryPage() {
             ))}
             {deleteTargets.length > 20 && <li>+{deleteTargets.length - 20} more</li>}
           </ul>
+        )}
+      </Modal>
+
+      <Modal
+        open={removeTransferTarget !== null}
+        onOpenChange={open => {
+          if (!open && !removeTransferBusy) setRemoveTransferTarget(null)
+        }}
+        title="Remove transfer?"
+        description="You can remove only the transfer entry or also delete the downloaded files from disk."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={removeTransferBusy}
+              onClick={() => setRemoveTransferTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              loading={removeTransferBusy}
+              onClick={() => void removeTransfer(false)}
+            >
+              Keep files
+            </Button>
+            <Button
+              variant="danger"
+              loading={removeTransferBusy}
+              onClick={() => void removeTransfer(true)}
+            >
+              <Trash2 className="size-4" />
+              Delete files
+            </Button>
+          </>
+        }
+      >
+        <p className="truncate text-sm font-medium text-[var(--fg)]">
+          {removeTransferTarget?.label ?? ''}
+        </p>
+        {removeTransferTarget && (
+          <p className="mt-1 truncate text-xs text-[var(--muted)]">
+            {removeTransferTarget.torrentName} · {formatBytes(removeTransferTarget.totalSize)}
+          </p>
         )}
       </Modal>
     </div>

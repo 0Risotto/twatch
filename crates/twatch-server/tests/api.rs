@@ -480,9 +480,9 @@ async fn empty_download_and_delete_lists_are_well_formed() {
 #[tokio::test]
 async fn library_lists_and_streams_local_media_with_ranges() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Local Movie.mp4"), b"0123456789").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Local Movie.mp4"), b"0123456789").unwrap();
 
     let app = twatch_server::router(test_state_at(&dir));
     let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
@@ -491,7 +491,7 @@ async fn library_lists_and_streams_local_media_with_ranges() {
     let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let entry = &entries[0];
     assert_eq!(entry["name"], "Local Movie.mp4");
-    assert_eq!(entry["root"], "cache");
+    assert_eq!(entry["root"], "downloads");
     assert_eq!(entry["size"], 10);
     assert_eq!(entry["relativePath"], "Local Movie.mp4");
     assert_eq!(entry["media"]["kind"], "video");
@@ -528,7 +528,7 @@ async fn library_lists_and_streams_local_media_with_ranges() {
     let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(report["deleted"], 1);
     assert_eq!(report["failed"], serde_json::json!([]));
-    assert!(!cache.join("Local Movie.mp4").exists());
+    assert!(!downloads.join("Local Movie.mp4").exists());
 
     let response = app.oneshot(request("/api/library", Some("test-token"))).await.unwrap();
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -807,9 +807,9 @@ async fn previews_and_installs_plugins_from_a_local_repository() {
 #[tokio::test]
 async fn local_library_is_searchable_as_a_catalog_source() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Local.Movie.2026.mp4"), b"local movie").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Local.Movie.2026.mp4"), b"local movie").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app
@@ -868,9 +868,9 @@ async fn local_library_is_searchable_as_a_catalog_source() {
 async fn local_files_merge_into_plugin_catalog_and_releases() {
     let dir = temp_dir();
     write_demo_plugin(&dir);
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Demo.Movie.2026.mkv"), b"movie bytes").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Demo.Movie.2026.mkv"), b"movie bytes").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app
@@ -909,11 +909,11 @@ async fn local_files_merge_into_plugin_catalog_and_releases() {
 #[tokio::test]
 async fn library_files_can_be_deleted_in_bulk() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("One.mp4"), b"one").unwrap();
-    std::fs::write(cache.join("Two.mp4"), b"two").unwrap();
-    std::fs::write(cache.join("Three.mp4"), b"three").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("One.mp4"), b"one").unwrap();
+    std::fs::write(downloads.join("Two.mp4"), b"two").unwrap();
+    std::fs::write(downloads.join("Three.mp4"), b"three").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
@@ -954,9 +954,9 @@ async fn library_files_can_be_deleted_in_bulk() {
 async fn recorded_catalog_origin_merges_custom_local_filenames() {
     let dir = temp_dir();
     write_demo_plugin(&dir);
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("custom-clip.mkv"), b"movie bytes").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("custom-clip.mkv"), b"movie bytes").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app
@@ -1031,9 +1031,9 @@ async fn recorded_catalog_origin_merges_custom_local_filenames() {
 #[tokio::test]
 async fn recorded_episode_origin_exposes_episode_metadata_on_library_entries() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Episode2.mkv"), b"episode bytes").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Episode2.mkv"), b"episode bytes").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app
@@ -1082,9 +1082,9 @@ async fn recorded_episode_origin_exposes_episode_metadata_on_library_entries() {
 #[tokio::test]
 async fn local_progress_feeds_continue_watching_and_resume_positions() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Show.Name.S01E02.1080p.mkv"), b"episode bytes").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Show.Name.S01E02.1080p.mkv"), b"episode bytes").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
@@ -1254,9 +1254,9 @@ async fn plugins_can_be_disabled_and_removed() {
 #[tokio::test]
 async fn local_books_are_catalog_items() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Local.Book.epub"), b"book").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Local.Book.epub"), b"book").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app
@@ -1519,9 +1519,9 @@ async fn party_public_host_is_metadata_only_and_guest_scoped() {
 #[tokio::test]
 async fn library_thumbnails_are_protected_and_reject_unknown_ids() {
     let dir = temp_dir();
-    let cache = dir.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("Book.epub"), b"book-bytes").unwrap();
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::write(downloads.join("Book.epub"), b"book-bytes").unwrap();
     let app = twatch_server::router(test_state_at(&dir));
 
     let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();

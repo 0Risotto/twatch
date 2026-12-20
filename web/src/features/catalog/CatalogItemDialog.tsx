@@ -509,7 +509,7 @@ export function CatalogItemDialog({
       }
       onClose()
       addToast('success', entry?.label ? `Started ${entry.label}` : 'Download started')
-      navigate('/downloads')
+      navigate('/library#active-transfers')
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'Could not start download')
     } finally {

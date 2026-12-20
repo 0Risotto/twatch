@@ -41,7 +41,6 @@ export function useGlobalShortcuts(): void {
         const routes: Record<string, string> = {
           h: '/',
           s: '/search',
-          d: '/downloads',
           l: '/library',
           p: '/player',
           t: '/settings',

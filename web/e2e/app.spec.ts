@@ -40,10 +40,6 @@ test('rejects unauthenticated API requests', async ({ playwright }) => {
 
 test('navigates between the main pages', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).first()
-  await nav.getByRole('link', { name: 'Downloads' }).click()
-  await expect(page).toHaveURL(/\/downloads$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Downloads' })).toBeVisible()
-
   await nav.getByRole('link', { name: 'Library' }).click()
   await expect(page).toHaveURL(/\/library$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible()
@@ -51,6 +47,12 @@ test('navigates between the main pages', async ({ page }) => {
   await nav.getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+})
+
+test('redirects retired downloads URLs to the library', async ({ page }) => {
+  await page.goto('/downloads')
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible()
 })
 
 test('redirects retired history URLs to the library', async ({ page }) => {

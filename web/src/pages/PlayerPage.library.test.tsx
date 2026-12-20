@@ -18,7 +18,7 @@ const entry: LibraryEntry = {
   id: 'cache-movie',
   name: 'Movie.mkv',
   relativePath: 'Movies/Movie.mkv',
-  root: 'cache',
+  root: 'downloads',
   size: 2_147_483_648,
   modifiedMs: Date.now() - 60_000,
   streamPath: '/api/library/cache-movie/stream',

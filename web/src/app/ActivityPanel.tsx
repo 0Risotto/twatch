@@ -69,7 +69,7 @@ export function ActivityPanel() {
                     Transfers
                   </span>
                   <Link
-                    to="/downloads"
+                    to="/library#active-transfers"
                     onClick={() => setOpen(false)}
                     className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)] transition hover:text-[var(--accent)]"
                   >
@@ -94,7 +94,7 @@ export function ActivityPanel() {
                   {active.map(download => (
                     <Link
                       key={download.id}
-                      to="/downloads"
+                      to="/library#active-transfers"
                       onClick={() => setOpen(false)}
                       className="block rounded-[10px] px-3 py-2.5 transition hover:bg-[var(--hover)]"
                     >

@@ -6,7 +6,6 @@ const shortcuts: Array<[string, string]> = [
   ['⌘K / Ctrl K', 'Command palette'],
   ['g then h', 'Home'],
   ['g then s', 'Search'],
-  ['g then d', 'Downloads'],
   ['g then l', 'Library'],
   ['g then p', 'Player'],
   ['g then t', 'Settings'],

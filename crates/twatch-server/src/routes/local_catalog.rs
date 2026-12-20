@@ -491,7 +491,6 @@ fn is_release_tag(token: &str) -> bool {
 
 fn root_label(entry: &LibraryEntry) -> &'static str {
     match entry.root {
-        twatch_core::gateway::LibraryRoot::Cache => "cache",
         twatch_core::gateway::LibraryRoot::Downloads => "downloads",
     }
 }
@@ -530,7 +529,7 @@ mod tests {
             id: "test".into(),
             name: name.into(),
             relative_path: name.into(),
-            root: LibraryRoot::Cache,
+            root: LibraryRoot::Downloads,
             size: 0,
             modified_ms: None,
             stream_path: String::new(),

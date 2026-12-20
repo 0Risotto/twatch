@@ -2,17 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import * as Dialog from '@radix-ui/react-dialog'
-import {
-  ArrowDownToLine,
-  Command,
-  Home,
-  Keyboard,
-  LibraryBig,
-  Play,
-  Plus,
-  Search,
-  Settings,
-} from 'lucide-react'
+import { Command, Home, Keyboard, LibraryBig, Play, Plus, Search, Settings } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
@@ -74,19 +64,11 @@ export function CommandPalette() {
         run: go('/search'),
       },
       {
-        id: 'downloads',
-        label: 'Open downloads',
-        hint: 'Live transfer activity',
-        icon: ArrowDownToLine,
-        keywords: 'downloads transfers progress',
-        run: go('/downloads'),
-      },
-      {
         id: 'library',
         label: 'Open library',
-        hint: 'Local cache and downloads',
+        hint: 'Local files and active transfers',
         icon: LibraryBig,
-        keywords: 'library local cache files media',
+        keywords: 'library local downloads files media transfers',
         run: go('/library'),
       },
       {

@@ -3,4 +3,4 @@
 /**
  * Which local root owns a library file.
  */
-export type LibraryRoot = "cache" | "downloads";
+export type LibraryRoot = "downloads";

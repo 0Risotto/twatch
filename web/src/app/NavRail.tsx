@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
-import { ArrowDownToLine, Command, Home, LibraryBig, Radio, Search, Settings } from 'lucide-react'
+import { Command, Home, LibraryBig, Radio, Search, Settings } from 'lucide-react'
 import { m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
@@ -19,12 +19,6 @@ export const NAV_ITEMS = [
     label: 'Search',
     icon: Search,
     match: (path: string) => path.startsWith('/search'),
-  },
-  {
-    to: '/downloads',
-    label: 'Downloads',
-    icon: ArrowDownToLine,
-    match: (path: string) => path.startsWith('/downloads'),
   },
   {
     to: '/library',
@@ -71,7 +65,7 @@ export function NavRail() {
         {NAV_ITEMS.map(item => {
           const active = item.match(location.pathname)
           const Icon = item.icon
-          const showCount = item.to === '/downloads' && activeDownloads > 0
+          const showCount = item.to === '/library' && activeDownloads > 0
           return (
             <Tooltip key={item.to} content={item.label} side="right">
               <NavLink
@@ -159,7 +153,7 @@ export function MobileNav() {
             )}
             <Icon className="relative z-10 size-5" />
             <span className="relative z-10">{item.label}</span>
-            {item.to === '/downloads' && activeDownloads > 0 && (
+            {item.to === '/library' && activeDownloads > 0 && (
               <span className="absolute right-1.5 top-1 size-1.5 rounded-full bg-[var(--accent)]" />
             )}
           </NavLink>
