@@ -225,6 +225,8 @@ impl TunnelManager {
 
         let mut command = Command::new(&path);
         command.arg("run").kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
         command.stdin(std::process::Stdio::piped());
         command.stdout(std::process::Stdio::piped());
         command.stderr(std::process::Stdio::piped());
@@ -322,10 +324,10 @@ impl TunnelManager {
                     let health_url = format!("{}/api/health", url.trim_end_matches('/'));
                     let client = reqwest::Client::new();
                     let mut healthy = false;
-                    for attempt in 0..8 {
+                    for attempt in 0..20 {
                         if client
                             .get(&health_url)
-                            .timeout(Duration::from_secs(6))
+                            .timeout(Duration::from_secs(4))
                             .send()
                             .await
                             .is_ok_and(|response| response.status().is_success())
@@ -333,8 +335,8 @@ impl TunnelManager {
                             healthy = true;
                             break;
                         }
-                        if attempt < 7 {
-                            tokio::time::sleep(Duration::from_secs(1)).await;
+                        if attempt < 19 {
+                            tokio::time::sleep(Duration::from_secs(2)).await;
                         }
                     }
                     if !healthy {
@@ -369,6 +371,17 @@ impl TunnelManager {
             inner.adapter = None;
         }
         if let Some(mut child) = self.child.lock().await.take() {
+            #[cfg(unix)]
+            if let Some(pid) = child.id() {
+                // Adapters spawn their own connector child. Both inherit the
+                // adapter's process group, so terminate the whole group first.
+                let _ = std::process::Command::new("kill")
+                    .args(["-TERM", &format!("-{pid}")])
+                    .status();
+                if tokio::time::timeout(Duration::from_secs(5), child.wait()).await.is_ok() {
+                    return;
+                }
+            }
             let _ = child.kill().await;
             let _ = child.wait().await;
         }
