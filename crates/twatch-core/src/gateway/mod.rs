@@ -572,6 +572,9 @@ impl Gateway {
             upload_limit_kib: config.upload_limit_kib,
             stream_buffer_mib: config.stream_buffer_mib,
             seed_ratio_limit: config.seed_ratio_limit,
+            watch_party_enabled: config.watch_party_enabled,
+            public_party_links_enabled: config.public_party_links_enabled,
+            public_base_url: config.public_base_url,
         }
     }
 

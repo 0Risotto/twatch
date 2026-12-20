@@ -1,6 +1,7 @@
 //! Local media discovery for the cache and completed-download roots.
 
 use super::*;
+use std::io::{Read, Seek, SeekFrom};
 use std::time::UNIX_EPOCH;
 
 const MAX_DEPTH: usize = 8;
@@ -90,6 +91,48 @@ impl Gateway {
         report
     }
 
+    /// Compute the stable local-file fingerprint for an indexed library entry.
+    #[must_use]
+    pub fn library_fingerprint(&self, id: &str) -> Option<String> {
+        let file = self.find_library_file(id)?;
+        fingerprint_file(&file.path)
+    }
+
+    /// Find a local library file matching a shared fingerprint and size.
+    #[must_use]
+    pub fn find_local_match(&self, fingerprint: &str, size: u64) -> Option<LibraryEntry> {
+        let files = self.library();
+        for entry in files {
+            if entry.size != size {
+                continue;
+            }
+            let Some(path) = self.library_file_path(&entry.id) else {
+                continue;
+            };
+            if fingerprint_file(&path).is_some_and(|candidate| candidate == fingerprint) {
+                return Some(entry);
+            }
+        }
+        None
+    }
+
+    /// Match a torrent file to an already-present local library file by path
+    /// and exact size. This lets both devices reuse an existing copy before
+    /// touching the BitTorrent network.
+    #[must_use]
+    pub fn find_library_match_by_name_size(&self, name: &str, size: u64) -> Option<LibraryEntry> {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let entries = self.library();
+        let exact = entries.iter().find(|entry| {
+            entry.size == size
+                && (entry.relative_path == name
+                    || entry.relative_path.ends_with(&format!("/{name}")))
+        });
+        exact
+            .or_else(|| entries.iter().find(|entry| entry.size == size && entry.name == base))
+            .cloned()
+    }
+
     fn forget_library_file(&self, id: &str) {
         let mut guard = self.library.write().unwrap_or_else(|e| e.into_inner());
         if let Some(files) = guard.as_mut() {
@@ -167,6 +210,64 @@ impl Gateway {
             .as_ref()
             .and_then(|files| files.iter().find(|file| file.entry.id == id).cloned())
     }
+}
+
+/// Deterministic fingerprint for local file matching across devices.
+///
+/// It combines the exact byte length with sampled head/middle/tail chunks so
+/// large media files can be recognized quickly without hashing every byte.
+#[must_use]
+pub fn fingerprint_file(path: &Path) -> Option<String> {
+    const CHUNK: u64 = 64 * 1024;
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let size = metadata.len();
+    let mut file = fs::File::open(path).ok()?;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    feed(&size.to_le_bytes());
+    let mut count = 0u64;
+    let mut chunk = vec![0u8; CHUNK as usize];
+    let read_at = |file: &mut fs::File, offset: u64, buf: &mut [u8]| -> Option<usize> {
+        file.seek(SeekFrom::Start(offset)).ok()?;
+        let mut total = 0usize;
+        while total < buf.len() {
+            let read = file.read(&mut buf[total..]).ok()?;
+            if read == 0 {
+                break;
+            }
+            total += read;
+        }
+        Some(total)
+    };
+    let sample_len = size.min(CHUNK) as usize;
+    if let Some(read) = read_at(&mut file, 0, &mut chunk[..sample_len]) {
+        feed(&[read as u8]);
+        feed(&chunk[..read]);
+        count += 1;
+    }
+    if size > CHUNK * 2 {
+        let middle = size / 2 - CHUNK / 2;
+        if let Some(read) = read_at(&mut file, middle, &mut chunk[..CHUNK as usize]) {
+            feed(&[read as u8]);
+            feed(&chunk[..read]);
+            count += 1;
+        }
+        let tail = size.saturating_sub(CHUNK);
+        if let Some(read) = read_at(&mut file, tail, &mut chunk[..sample_len]) {
+            feed(&[read as u8]);
+            feed(&chunk[..read]);
+            count += 1;
+        }
+    }
+    Some(format!("{count}-{size:x}-{hash:016x}"))
 }
 
 fn scan_library(config: &Config) -> Vec<LibraryFile> {

@@ -93,10 +93,7 @@ impl Gateway {
                     extra_indices.sort_unstable();
                     extra_indices.dedup();
                 }
-                if !prewarm && !was_prewarm {
-                    self.emit(GatewayEvent::DownloadsChanged);
-                    self.persist_downloads();
-                } else if visible_changed {
+                if (!prewarm && !was_prewarm) || visible_changed {
                     self.emit(GatewayEvent::DownloadsChanged);
                     self.persist_downloads();
                 }

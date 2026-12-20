@@ -536,6 +536,9 @@ describe('HomePage', () => {
         uploadLimitKib: 0,
         streamBufferMib: 64,
         seedRatioLimit: 0,
+        watchPartyEnabled: false,
+        publicPartyLinksEnabled: false,
+        publicBaseUrl: '',
       },
     })
 

@@ -54,6 +54,37 @@ impl Gateway {
 }
 
 impl Gateway {
+    pub fn update_watch_party_enabled(&self, enabled: bool) -> GatewayResult<()> {
+        let config = {
+            let mut guard = self.config.write().unwrap_or_else(|e| e.into_inner());
+            guard.watch_party_enabled = enabled;
+            guard.clone()
+        };
+        config.save()?;
+        Ok(())
+    }
+
+    pub fn update_public_links(
+        &self,
+        enabled: Option<bool>,
+        public_base_url: Option<String>,
+    ) -> GatewayResult<()> {
+        let config = {
+            let mut guard = self.config.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(enabled) = enabled {
+                guard.public_party_links_enabled = enabled;
+            }
+            if let Some(url) = public_base_url {
+                guard.public_base_url = url.trim().trim_end_matches('/').to_owned();
+            }
+            guard.clone()
+        };
+        config.save()?;
+        Ok(())
+    }
+}
+
+impl Gateway {
     /// High/low read-ahead watermarks derived from the configured buffer target.
     pub(super) fn stream_buffer_limits(&self) -> (u64, u64) {
         let target_mib = self.config().stream_buffer_mib.clamp(8, 2048);

@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-core"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3068,7 +3068,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-engine"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3089,8 +3089,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "twatch-party"
+version = "0.3.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "twatch-server"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3102,6 +3114,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "tower",
  "tower-http",
@@ -3109,11 +3122,13 @@ dependencies = [
  "ts-rs",
  "twatch-core",
  "twatch-engine",
+ "twatch-party",
+ "url",
 ]
 
 [[package]]
 name = "twatchd"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "fs2",

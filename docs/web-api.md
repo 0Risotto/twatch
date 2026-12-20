@@ -443,3 +443,108 @@ library progress removes the affected item from Continue Watching; marking a
 history entry watched records known files as watched and clears its resume
 points. Playback progress ticks update the in-memory download snapshot without
 broadcasting downloads frames, avoiding UI-wide rerenders during playback.
+
+## Watch parties (app-to-app, metadata-only)
+
+Watch parties are disabled by default (`watchPartyEnabled`). Enable them in
+Settings. The public party link carries **only coordination metadata**; media
+bytes never travel through the tunnel.
+
+### Local host API
+
+- `POST /api/party/create` — `{ clientId, name }` creates an empty lobby room.
+- `POST /api/party/attach` — `{ code, clientId, sourceId, title?, subtitle?, filename?, position?, paused?, rate? }`
+  publishes the owner's current local player media descriptor. `sourceId` is the
+  local playback key (`download:<id>` or `library:<id>`). For torrent media the
+  descriptor carries the magnet/torrent URL, torrent name, and playable queue;
+  for local files it carries filename, size, and a sampled file fingerprint.
+  Never includes host filesystem paths.
+- `POST /api/party/invite` — owner-only; returns `{ token, path, url }`. `url`
+  is absolute when a public base URL or live managed tunnel is available.
+- `POST /api/party/join` — local app joins a remote party by pasting the full
+  invite link: `{ inviteUrl, clientId, name }`. The local daemon redeems the
+  room-scoped invite against the remote public host, opens an outbound
+  authenticated WebSocket, and keeps a local guest session.
+- `POST /api/party/leave` — `{ code?, clientId }` leaves either the local host
+  room or the remote guest session.
+- `GET /api/party/state` — local role, room snapshot, and resolved local guest
+  media state (`localMedia`).
+- `POST /api/party/rescan-local` — rescans local library roots and retries the
+  current guest media resolution.
+- `GET /api/party/ws?code=<CODE>&clientId=<ID>` — local UI WebSocket. Runs the
+  host room directly, or proxies guest commands/heartbeats to the remote host.
+  Input frames are JSON-lines `heartbeat` and `command` messages; output frames
+  are `snapshot` and `closed` events.
+
+### Guest media resolution
+
+When a guest app receives a room media descriptor it resolves locally:
+
+- **Torrent descriptor**: first checks the local library for an exact filename +
+  size match; if found, attaches that local library entry immediately (ready
+  at 100%). Otherwise it adds the magnet/torrent URL to the guest's own local
+  gateway and streams the requested torrent file from local `localhost`.
+- **Local-file descriptor**: computes the same sampled fingerprint against the
+  guest's library; a match plays immediately. If missing, the app shows a
+  missing state and offers **Rescan** after the user adds the file locally.
+
+### Readiness barrier and least-progressed display
+
+Participant heartbeats include:
+
+```json
+{
+  "type": "heartbeat",
+  "position": 42.0,
+  "bufferedAhead": 12.5,
+  "queueIndex": 0,
+  "status": "playing",
+  "revision": 3,
+  "localReady": true,
+  "downloadProgress": 1.0
+}
+```
+
+Disruptive actions (large seeks, rate changes, next/previous, queue selection)
+wait in a pending barrier until every active participant has local media ready,
+is on the same queue item/revision, and is within drift tolerance. Waiting
+participants are sorted with the least-progressed first and include
+`downloadProgress` and `localReady`; the UI shows the slowest participant and
+their percentage. Pending actions expire automatically, can be cancelled by the
+requester/owner, or forced by the owner.
+
+### Public host surface (tunnel)
+
+The public host is identified by matching the configured/live tunnel origin.
+Only these room-scoped guest routes are reachable there, authenticated with an
+`Authorization: Bearer <inviteToken>` guest token (or guest cookie):
+
+- `POST /api/party/guest/join` — `{ code, clientId, name }`
+- `POST /api/party/guest/leave` — `{ code, clientId }`
+- `GET /api/party/guest/ws?code=<CODE>&clientId=<ID>` — WebSocket sync
+
+The main admin token is rejected on the public host. Media streaming, HLS,
+range requests, library/download listings, config, history, plugins, progress
+saves, and file operations are never exposed there.
+
+### Managed tunnel adapters
+
+Executable sidecars live under `<config_dir>/tunnels/` and speak JSON-lines:
+
+- `<adapter> describe` prints `{ name, description, fields: [...] }`.
+- `<adapter> run` reads one JSON config line containing adapter fields plus
+  `localUrl` (the local loopback origin to forward to) and emits
+  `{ "type": "status" | "live" | "error", ... }` lines.
+
+Tunnel API (local auth only):
+
+- `GET /api/tunnel/status`
+- `POST /api/tunnel/start` — `{ adapter, fields }`
+- `POST /api/tunnel/stop`
+
+A zero-field temporary quick-tunnel adapter is discovered automatically when
+installed. Starting it launches the connector, captures the generated HTTPS
+URL, validates it, and health-checks `/api/health` before marking it live.
+Invite links automatically use the live tunnel URL. Stopping kills the child
+process. Secret adapter fields are persisted locally with `0600` permissions
+and are never returned by the status API.

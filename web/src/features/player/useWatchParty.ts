@@ -1,0 +1,744 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import type { RefObject } from 'react'
+
+import type {
+  PartyAction,
+  PartyEvent,
+  PartyLocalState,
+  PartyPendingAction,
+  PartyPlayback,
+  PartyRoomSnapshot,
+  PartyStatus,
+} from '@/types/party'
+
+import { api } from '@/lib/api'
+
+import { useAppStore } from '@/store/app'
+
+import type { PlaybackTrack } from './playbackTrack'
+
+const PARTY_NAME_KEY = 'twatch.party-name'
+const PARTY_CLIENT_ID_KEY = 'twatch.party-client-id'
+
+function readPartyClientId(fallback: string): string {
+  try {
+    const existing = window.sessionStorage.getItem(PARTY_CLIENT_ID_KEY)
+    if (existing) return existing
+    const next =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${fallback}-${Date.now().toString(36)}`
+    window.sessionStorage.setItem(PARTY_CLIENT_ID_KEY, next)
+    return next
+  } catch {
+    return fallback
+  }
+}
+
+function readPartyName(clientId: string): string {
+  try {
+    const stored = window.localStorage.getItem(PARTY_NAME_KEY)
+    if (stored?.trim()) return stored.trim().slice(0, 32)
+  } catch {
+    // Best-effort persistence.
+  }
+  const suffix =
+    clientId
+      .replace(/[^a-z0-9]/gi, '')
+      .slice(0, 4)
+      .toUpperCase() || 'USER'
+  return `Viewer ${suffix}`
+}
+
+function rememberPartyName(name: string): void {
+  try {
+    window.localStorage.setItem(PARTY_NAME_KEY, name)
+  } catch {
+    // Best-effort persistence.
+  }
+}
+
+function queueIndexOfTrack(track: PlaybackTrack | null, room: PartyRoomSnapshot | null): number {
+  if (!track) return -1
+  if (room?.media?.source.kind === 'localFile' && track.source === 'library') return 0
+  if (track.queue.length === 0) return 0
+  const position = track.queue.findIndex(file => file.index === track.fileIndex)
+  return position >= 0 ? position : 0
+}
+
+function measureBufferAhead(media: HTMLMediaElement | null): number {
+  if (!media) return 0
+  let ahead = 0
+  for (let index = 0; index < media.buffered.length; index += 1) {
+    const start = media.buffered.start(index)
+    const end = media.buffered.end(index)
+    if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
+      ahead = Math.max(ahead, end - media.currentTime)
+    }
+  }
+  return ahead
+}
+
+function targetPosition(playback: PartyPlayback, serverNowMs: number): number {
+  if (playback.paused) return playback.position
+  return (
+    playback.position + (Math.max(0, serverNowMs - playback.updatedAtMs) / 1000) * playback.rate
+  )
+}
+
+function describeAction(action: PartyAction): string {
+  switch (action.kind) {
+    case 'seek':
+      return `seek to ${Math.floor(action.position / 60)}:${String(
+        Math.floor(action.position % 60),
+      ).padStart(2, '0')}`
+    case 'setRate':
+      return `change speed to ${action.rate}×`
+    case 'next':
+      return 'skip to the next episode'
+    case 'prev':
+      return 'go to the previous episode'
+    case 'select':
+      return `switch to episode ${action.queueIndex + 1}`
+    case 'play':
+      return 'play'
+    case 'pause':
+      return 'pause'
+    case 'cancelPending':
+      return 'cancel the pending change'
+    case 'forcePending':
+      return 'force the pending change'
+  }
+}
+
+export interface PartyController {
+  enabled: boolean
+  room: PartyRoomSnapshot | null
+  localState: PartyLocalState | null
+  connected: boolean
+  busy: boolean
+  name: string
+  setName: (name: string) => void
+  createRoom: () => Promise<void>
+  joinRoom: (inviteLink: string) => Promise<void>
+  leaveRoom: () => Promise<void>
+  requestToggle: () => void
+  requestPlay: () => void
+  requestPause: () => void
+  requestSeek: (position: number) => void
+  requestRate: (rate: number) => void
+  requestNext: () => void
+  requestPrev: () => void
+  requestSelectByIndex: (index: number) => void
+  requestSelectQueueIndex: (queueIndex: number) => void
+  cancelPending: () => void
+  forcePending: () => void
+  resyncNow: () => void
+  rescanLocal: () => Promise<void>
+  isActive: boolean
+  hasMedia: boolean
+  isOwner: boolean
+  isGuest: boolean
+  attachCurrentMedia: () => Promise<void>
+  self: PartyRoomSnapshot['participants'][number] | null
+  pending: PartyPendingAction | null
+  pendingLabel: string | null
+  describeAction: (action: PartyAction) => string
+}
+
+interface UseWatchPartyOptions {
+  clientId: string
+  track: PlaybackTrack | null
+  mediaRef: RefObject<HTMLMediaElement | null>
+  switchTo: (index: number) => void | Promise<void>
+}
+
+export function useWatchParty({
+  clientId,
+  track,
+  mediaRef,
+  switchTo,
+}: UseWatchPartyOptions): PartyController {
+  const enabled = useAppStore(state => state.config?.watchPartyEnabled ?? false)
+  const addToast = useAppStore(state => state.addToast)
+  const [partyClientId] = useState(() => readPartyClientId(clientId))
+  const [name, setNameState] = useState(() => readPartyName(partyClientId))
+  const [room, setRoom] = useState<PartyRoomSnapshot | null>(null)
+  const [localState, setLocalState] = useState<PartyLocalState | null>(null)
+  const [connected, setConnected] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const roomRef = useRef<PartyRoomSnapshot | null>(null)
+  const localStateRef = useRef<PartyLocalState | null>(null)
+  const trackRef = useRef(track)
+  const switchToRef = useRef(switchTo)
+  const addToastRef = useRef(addToast)
+  const wsRef = useRef<WebSocket | null>(null)
+  const offsetRef = useRef(0)
+  const switchingQueueRef = useRef<string | null>(null)
+  const switchingQueueAtRef = useRef(0)
+  const attachingRef = useRef<string | null>(null)
+  const applyNowRef = useRef<(() => void) | null>(null)
+  trackRef.current = track
+  switchToRef.current = switchTo
+  addToastRef.current = addToast
+  localStateRef.current = localState
+
+  const updateRoom = useCallback((next: PartyRoomSnapshot | null) => {
+    roomRef.current = next
+    if (next) offsetRef.current = next.serverTimeMs - Date.now()
+    setRoom(next)
+  }, [])
+
+  const sendMessage = useCallback((payload: unknown): boolean => {
+    const ws = wsRef.current
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false
+    try {
+      ws.send(JSON.stringify(payload))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
+
+  const sendCommand = useCallback(
+    (action: PartyAction) => {
+      const current = roomRef.current
+      if (!current) return
+      if (!current.media && action.kind !== 'cancelPending' && action.kind !== 'forcePending') {
+        return
+      }
+      if (!sendMessage({ type: 'command', action })) {
+        addToastRef.current('warning', 'Watch party connection is not ready')
+      }
+    },
+    [sendMessage],
+  )
+
+  const applyRoomPlayback = useCallback(
+    (snapshot: PartyRoomSnapshot, force = false) => {
+      const roomMedia = snapshot.media
+      if (!roomMedia) return
+      const media = mediaRef.current
+      const currentTrack = trackRef.current
+      const targetQueueIndex = snapshot.playback.queueIndex
+      const targetItem = roomMedia.queue[targetQueueIndex]
+      if (!targetItem) return
+      const isGuest = localStateRef.current?.role === 'guest'
+      const localQueueIndex = queueIndexOfTrack(currentTrack, snapshot)
+      if (localQueueIndex !== targetQueueIndex) {
+        if (isGuest) return
+        const token = `${snapshot.code}:${targetQueueIndex}`
+        if (
+          currentTrack &&
+          (switchingQueueRef.current !== token || Date.now() - switchingQueueAtRef.current > 5_000)
+        ) {
+          switchingQueueRef.current = token
+          switchingQueueAtRef.current = Date.now()
+          void Promise.resolve(switchToRef.current(targetItem.index)).catch(() => {
+            switchingQueueRef.current = null
+          })
+        }
+        return
+      }
+      switchingQueueRef.current = null
+      if (!media || media.readyState < 1) return
+      const playback = snapshot.playback
+      const target = targetPosition(playback, Date.now() + offsetRef.current)
+      if (playback.paused) {
+        if (!media.paused) media.pause()
+        if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
+          media.playbackRate = playback.rate
+        }
+        if (force || Math.abs(media.currentTime - target) > 0.75) {
+          try {
+            media.currentTime = Math.max(0, target)
+          } catch {
+            // Seekable range may still be loading.
+          }
+        }
+        return
+      }
+      if (media.paused) {
+        void media.play().catch(() => {
+          // Autoplay can require a direct gesture; the party panel exposes a
+          // resync button and the heartbeat reports paused until it starts.
+        })
+      }
+      const drift = target - media.currentTime
+      if (force || Math.abs(drift) > 2.0) {
+        try {
+          media.currentTime = Math.max(0, target)
+        } catch {
+          // Ignore transient seek failures.
+        }
+        media.playbackRate = playback.rate
+      } else if (Math.abs(drift) > 0.25) {
+        const nudge = drift > 0 ? 1.06 : 0.94
+        media.playbackRate = Math.min(4, Math.max(0.25, playback.rate * nudge))
+      } else if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
+        media.playbackRate = playback.rate
+      }
+    },
+    [mediaRef],
+  )
+
+  const applyNow = useCallback(() => {
+    const snapshot = roomRef.current
+    if (snapshot) applyRoomPlayback(snapshot)
+  }, [applyRoomPlayback])
+  applyNowRef.current = applyNow
+
+  // Connect the local party socket while a room is active. Host sockets attach
+  // directly to the local room; guest sockets proxy to the remote host session.
+  useEffect(() => {
+    const code = room?.code
+    if (!code) {
+      const existing = wsRef.current
+      wsRef.current = null
+      existing?.close()
+      setConnected(false)
+      return
+    }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const socket = new WebSocket(
+      `${protocol}//${window.location.host}/api/party/ws?code=${encodeURIComponent(code)}&clientId=${encodeURIComponent(partyClientId)}`,
+    )
+    wsRef.current = socket
+    socket.onopen = () => {
+      if (wsRef.current === socket) setConnected(true)
+    }
+    socket.onmessage = event => {
+      try {
+        const message = JSON.parse(event.data as string) as PartyEvent
+        if (message.type === 'snapshot') {
+          updateRoom(message.room)
+          applyNowRef.current?.()
+        } else if (message.type === 'closed') {
+          if (wsRef.current === socket) wsRef.current = null
+          updateRoom(null)
+          setLocalState(null)
+          setConnected(false)
+          applyNowRef.current = null
+          socket.close()
+          addToastRef.current('info', message.reason || 'Watch party ended')
+        } else if (message.type === 'error') {
+          addToastRef.current('warning', message.message)
+        }
+      } catch {
+        // Ignore malformed frames.
+      }
+    }
+    socket.onclose = () => {
+      if (wsRef.current === socket) {
+        wsRef.current = null
+        setConnected(false)
+        if (roomRef.current?.code === code) {
+          updateRoom(null)
+          setLocalState(null)
+          addToastRef.current('warning', 'Disconnected from the watch party')
+        }
+      }
+    }
+    return () => {
+      if (wsRef.current === socket) {
+        wsRef.current = null
+        setConnected(false)
+      }
+      socket.close()
+    }
+  }, [partyClientId, room?.code, updateRoom])
+
+  // Apply remote timeline changes as soon as a snapshot arrives.
+  useEffect(() => {
+    if (!room) return
+    applyRoomPlayback(room)
+  }, [
+    applyRoomPlayback,
+    room,
+    room?.playback.paused,
+    room?.playback.position,
+    room?.playback.queueIndex,
+    room?.playback.rate,
+    room?.playback.revision,
+  ])
+
+  // Poll local guest state so local media resolution/download progress stays
+  // visible and can be handed to the local player.
+  const roomCode = room?.code ?? null
+  useEffect(() => {
+    if (!enabled || !roomCode) {
+      setLocalState(null)
+      return
+    }
+    let cancelled = false
+    const poll = async () => {
+      try {
+        const state = await api.partyState()
+        if (!cancelled) setLocalState(state)
+      } catch {
+        // The next poll or party socket frame will recover.
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 750)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [enabled, roomCode, room?.media, room?.playback.queueIndex, room?.playback.revision])
+
+  // Drift correction and participant progress heartbeats.
+  useEffect(() => {
+    if (!roomCode) return
+    const tick = () => {
+      const snapshot = roomRef.current
+      if (!snapshot) return
+      applyRoomPlayback(snapshot)
+      const currentTrack = trackRef.current
+      const media = mediaRef.current
+      const localMedia = localStateRef.current?.localMedia ?? null
+      const localQueueIndex = queueIndexOfTrack(currentTrack, snapshot)
+      const targetQueueIndex = snapshot.media ? snapshot.playback.queueIndex : -1
+      let status: PartyStatus
+      let downloadProgress: number
+      let localReady = false
+      if (!currentTrack) {
+        if (localMedia?.status === 'missing' || localMedia?.status === 'error') {
+          status = 'unavailable'
+        } else {
+          status = 'loading'
+        }
+        downloadProgress = localMedia?.progress ?? 0
+      } else if (!media) {
+        status = 'loading'
+        downloadProgress = localMedia?.progress ?? 0
+      } else if (media.error) {
+        status = 'unavailable'
+        downloadProgress = localMedia?.progress ?? 0
+      } else if (localQueueIndex !== targetQueueIndex) {
+        status = 'loading'
+        downloadProgress = localMedia?.progress ?? 0
+      } else if (media.readyState < 1) {
+        status = 'loading'
+        downloadProgress = localMedia?.progress ?? 0
+      } else {
+        if (currentTrack.source === 'library') {
+          downloadProgress = 1
+          localReady = true
+        } else {
+          const dl = currentTrack.download
+          downloadProgress = dl?.complete ? 1 : Math.max(0, dl?.progress ?? 0)
+          const ahead = measureBufferAhead(media)
+          localReady =
+            Boolean(currentTrack.streamPath) &&
+            (Boolean(dl?.complete) || ahead >= 1.0 || (!media.paused && media.readyState >= 3))
+        }
+        if (media.paused) {
+          status = 'paused'
+        } else if (media.readyState < 3) {
+          status = 'buffering'
+        } else {
+          status = 'playing'
+        }
+      }
+      const rawPosition = media?.currentTime
+      const position = Number.isFinite(rawPosition) ? Math.max(0, rawPosition ?? 0) : 0
+      const rawBuffered = measureBufferAhead(media)
+      const bufferedAhead = Number.isFinite(rawBuffered) ? Math.max(0, rawBuffered) : 0
+      sendMessage({
+        type: 'heartbeat',
+        position,
+        bufferedAhead,
+        queueIndex: Math.max(0, localQueueIndex),
+        status,
+        revision: snapshot.playback.revision,
+        localReady,
+        downloadProgress,
+      })
+    }
+    tick()
+    const timer = window.setInterval(tick, 1_000)
+    return () => window.clearInterval(timer)
+  }, [applyRoomPlayback, mediaRef, roomCode, sendMessage])
+
+  // Leaving/unmounting a party closes the socket, which removes membership
+  // server-side (and closes the room if the owner left).
+  useEffect(() => {
+    return () => {
+      const socket = wsRef.current
+      wsRef.current = null
+      socket?.close()
+    }
+  }, [])
+
+  const createRoom = useCallback(async () => {
+    if (!enabled) {
+      addToastRef.current('warning', 'Enable watch parties in Settings first')
+      return
+    }
+    setBusy(true)
+    try {
+      const snapshot = await api.createParty({ clientId: partyClientId, name })
+      updateRoom(snapshot)
+      addToastRef.current('success', `Watch party started · ${snapshot.code}`)
+    } catch (error) {
+      addToastRef.current(
+        'error',
+        error instanceof Error ? error.message : 'Could not start watch party',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }, [enabled, name, partyClientId, updateRoom])
+
+  const attachCurrentMedia = useCallback(async () => {
+    const snapshot = roomRef.current
+    if (!snapshot || snapshot.ownerId !== partyClientId) return
+    const currentTrack = trackRef.current
+    if (
+      !currentTrack ||
+      (currentTrack.media.kind !== 'video' && currentTrack.media.kind !== 'audio')
+    ) {
+      return
+    }
+    if (snapshot.media) {
+      const source = snapshot.media.source
+      if (
+        source.kind === 'torrent' &&
+        currentTrack.source === 'download' &&
+        source.url === currentTrack.historyUrl
+      ) {
+        return
+      }
+      if (
+        source.kind === 'localFile' &&
+        currentTrack.source === 'library' &&
+        source.fileName === currentTrack.media.filename
+      ) {
+        return
+      }
+    }
+    if (attachingRef.current === snapshot.code) return
+    attachingRef.current = snapshot.code
+    const element = mediaRef.current
+    try {
+      const updated = await api.attachPartyMedia({
+        code: snapshot.code,
+        clientId: partyClientId,
+        sourceId: currentTrack.key,
+        title: currentTrack.torrentName || currentTrack.title,
+        subtitle: currentTrack.subtitle,
+        filename: currentTrack.media.filename,
+        position: element?.currentTime ?? 0,
+        paused: element?.paused ?? true,
+        rate: element?.playbackRate ?? 1,
+      })
+      updateRoom(updated)
+    } catch (error) {
+      addToastRef.current(
+        'error',
+        error instanceof Error ? error.message : 'Could not attach media to the party',
+      )
+    } finally {
+      if (attachingRef.current === snapshot.code) attachingRef.current = null
+    }
+  }, [mediaRef, partyClientId, updateRoom])
+
+  const joinRoom = useCallback(
+    async (inviteLink: string) => {
+      if (!enabled) {
+        addToastRef.current('warning', 'Enable watch parties in Settings first')
+        return
+      }
+      const link = inviteLink.trim()
+      if (!link) {
+        addToastRef.current('warning', 'Paste the full party invite link')
+        return
+      }
+      setBusy(true)
+      try {
+        const joined = await api.joinParty({
+          inviteUrl: link,
+          clientId: partyClientId,
+          name,
+        })
+        updateRoom(joined.room)
+        addToastRef.current('success', `Joined watch party · ${joined.code}`)
+      } catch (error) {
+        addToastRef.current(
+          'error',
+          error instanceof Error ? error.message : 'Could not join watch party',
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [enabled, name, partyClientId, updateRoom],
+  )
+
+  const leaveRoom = useCallback(async () => {
+    const snapshot = roomRef.current
+    if (!snapshot) return
+    setBusy(true)
+    const socket = wsRef.current
+    wsRef.current = null
+    socket?.close()
+    updateRoom(null)
+    setLocalState(null)
+    setConnected(false)
+    try {
+      await api.leaveParty({ code: snapshot.code, clientId: partyClientId })
+    } catch {
+      // The socket close already removed membership if the room is gone.
+    } finally {
+      setBusy(false)
+    }
+  }, [partyClientId, updateRoom])
+
+  const rescanLocal = useCallback(async () => {
+    try {
+      const state = await api.rescanPartyLocal()
+      setLocalState(state)
+    } catch (error) {
+      addToastRef.current(
+        'error',
+        error instanceof Error ? error.message : 'Could not rescan local files',
+      )
+    }
+  }, [])
+
+  const setName = useCallback((next: string) => {
+    const cleaned = next.slice(0, 32)
+    setNameState(cleaned)
+    rememberPartyName(cleaned.trim() || readPartyName(''))
+  }, [])
+
+  const self = useMemo(
+    () => room?.participants.find(participant => participant.clientId === partyClientId) ?? null,
+    [partyClientId, room?.participants],
+  )
+
+  const requestToggle = useCallback(() => {
+    const snapshot = roomRef.current
+    if (!snapshot) return
+    sendCommand({ kind: snapshot.playback.paused ? 'play' : 'pause' })
+  }, [sendCommand])
+
+  const requestPlay = useCallback(() => sendCommand({ kind: 'play' }), [sendCommand])
+  const requestPause = useCallback(() => sendCommand({ kind: 'pause' }), [sendCommand])
+  const requestSeek = useCallback(
+    (position: number) => {
+      if (!Number.isFinite(position)) return
+      sendCommand({ kind: 'seek', position: Math.max(0, position) })
+    },
+    [sendCommand],
+  )
+  const requestRate = useCallback(
+    (rate: number) => {
+      if (!Number.isFinite(rate)) return
+      sendCommand({ kind: 'setRate', rate })
+    },
+    [sendCommand],
+  )
+  const requestNext = useCallback(() => sendCommand({ kind: 'next' }), [sendCommand])
+  const requestPrev = useCallback(() => sendCommand({ kind: 'prev' }), [sendCommand])
+  const requestSelectQueueIndex = useCallback(
+    (queueIndex: number) => sendCommand({ kind: 'select', queueIndex }),
+    [sendCommand],
+  )
+  const requestSelectByIndex = useCallback(
+    (index: number) => {
+      const currentTrack = trackRef.current
+      if (!currentTrack) return
+      const position = currentTrack.queue.findIndex(file => file.index === index)
+      if (position >= 0) sendCommand({ kind: 'select', queueIndex: position })
+    },
+    [sendCommand],
+  )
+  const cancelPending = useCallback(() => sendCommand({ kind: 'cancelPending' }), [sendCommand])
+  const forcePending = useCallback(() => sendCommand({ kind: 'forcePending' }), [sendCommand])
+  const resyncNow = useCallback(() => {
+    const snapshot = roomRef.current
+    if (!snapshot) return
+    const media = mediaRef.current
+    if (snapshot.playback.paused) {
+      media?.pause()
+    } else {
+      void media?.play().catch(() => {})
+    }
+    applyRoomPlayback(snapshot, true)
+  }, [applyRoomPlayback, mediaRef])
+
+  const pending = room?.pending ?? null
+  const pendingLabel = pending ? describeAction(pending.action) : null
+  const isGuest = localState?.role === 'guest'
+
+  return useMemo<PartyController>(
+    () => ({
+      enabled,
+      room,
+      localState,
+      connected,
+      busy,
+      name,
+      setName,
+      createRoom,
+      joinRoom,
+      leaveRoom,
+      requestToggle,
+      requestPlay,
+      requestPause,
+      requestSeek,
+      requestRate,
+      requestNext,
+      requestPrev,
+      requestSelectByIndex,
+      requestSelectQueueIndex,
+      cancelPending,
+      forcePending,
+      resyncNow,
+      rescanLocal,
+      isActive: room !== null,
+      hasMedia: room?.media != null,
+      isOwner: room !== null && room.ownerId === partyClientId,
+      isGuest,
+      attachCurrentMedia,
+      self,
+      pending,
+      pendingLabel,
+      describeAction,
+    }),
+    [
+      busy,
+      cancelPending,
+      connected,
+      createRoom,
+      enabled,
+      forcePending,
+      joinRoom,
+      leaveRoom,
+      attachCurrentMedia,
+      isGuest,
+      localState,
+      name,
+      partyClientId,
+      pending,
+      pendingLabel,
+      requestNext,
+      requestPause,
+      requestPlay,
+      requestPrev,
+      requestRate,
+      requestSeek,
+      requestSelectByIndex,
+      requestSelectQueueIndex,
+      requestToggle,
+      resyncNow,
+      rescanLocal,
+      room,
+      self,
+      setName,
+    ],
+  )
+}

@@ -13,6 +13,7 @@ import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
 import { HomePage } from '@/pages/HomePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PartyJoinPage } from '@/pages/PartyJoinPage'
 import { SearchPage } from '@/pages/SearchPage'
 
 const BookPage = lazy(() =>
@@ -97,6 +98,7 @@ function AppShell() {
         <BrowserRouter>
           <PlaybackProvider>
             <Routes>
+              <Route path="join/:code" element={<PartyJoinPage />} />
               <Route
                 path="player"
                 element={

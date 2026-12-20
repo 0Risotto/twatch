@@ -7,6 +7,7 @@ import type { CoverInfo, LibraryEntry } from '@/types/api'
 import type { PlaybackTrack } from './playbackTrack'
 import type { useMediaPlayer } from './useMediaPlayer'
 import type { ExternalSubtitle, useSubtitleTracks } from './useSubtitleTracks'
+import type { PartyController } from './useWatchParty'
 
 type MediaPlayer = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
@@ -18,6 +19,7 @@ export interface PlaybackContextValue {
   cover: CoverInfo | null
   player: MediaPlayer
   subtitles: Subtitles
+  party: PartyController
   mediaRef: RefObject<HTMLMediaElement | null>
   containerRef: RefObject<HTMLDivElement | null>
   subtitleCanvasRef: RefObject<HTMLCanvasElement | null>

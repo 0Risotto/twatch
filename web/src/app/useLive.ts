@@ -22,6 +22,9 @@ export function useLive(): void {
     let timer: number | undefined
     let attempts = 0
 
+    // The invite landing page is static and needs no local session.
+    if (window.location.pathname.startsWith('/join/')) return
+
     const connect = async () => {
       try {
         const data = await api.bootstrap()

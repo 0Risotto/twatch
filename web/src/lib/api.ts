@@ -21,6 +21,8 @@ import type {
   SessionSnapshot,
   ThemeSpec,
 } from '@/types/api'
+import type { PartyInvite, PartyLocalState, PartyRoomSnapshot } from '@/types/party'
+import type { TunnelStatus } from '@/types/tunnel'
 
 export class ApiError extends Error {
   status: number
@@ -209,5 +211,38 @@ export const api = {
     uploadLimitKib?: number
     streamBufferMib?: number
     seedRatioLimit?: number
+    watchPartyEnabled?: boolean
+    publicPartyLinksEnabled?: boolean
+    publicBaseUrl?: string
   }) => patch<ConfigView>('/api/config', body),
+
+  createParty: (body: { clientId: string; name: string }) =>
+    post<PartyRoomSnapshot>('/api/party/create', body),
+  attachPartyMedia: (body: {
+    code: string
+    clientId: string
+    sourceId: string
+    title?: string
+    subtitle?: string
+    filename?: string
+    position?: number
+    paused?: boolean
+    rate?: number
+  }) => post<PartyRoomSnapshot>('/api/party/attach', body),
+  createPartyInvite: (body: { code: string; clientId: string }) =>
+    post<PartyInvite>('/api/party/invite', body),
+  joinParty: (body: { inviteUrl: string; clientId: string; name: string }) =>
+    post<{ role: string; code: string; room: PartyRoomSnapshot; remoteUrl: string | null }>(
+      '/api/party/join',
+      body,
+    ),
+  leaveParty: (body: { code?: string; clientId: string }) =>
+    post<{ ok: boolean }>('/api/party/leave', body),
+  partyState: () => request<PartyLocalState>('/api/party/state'),
+  rescanPartyLocal: () => post<PartyLocalState>('/api/party/rescan-local'),
+
+  tunnelStatus: () => request<TunnelStatus>('/api/tunnel/status'),
+  startTunnel: (body: { adapter: string; fields: Record<string, string> }) =>
+    post<TunnelStatus>('/api/tunnel/start', body),
+  stopTunnel: () => post<TunnelStatus>('/api/tunnel/stop'),
 }

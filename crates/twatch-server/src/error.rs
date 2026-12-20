@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use twatch_core::gateway::GatewayError;
+use twatch_party::PartyError;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -83,5 +84,25 @@ impl IntoResponse for ApiError {
         let body =
             ErrorBody { error: ErrorInner { code: self.status.as_u16(), message: &self.message } };
         (self.status, Json(body)).into_response()
+    }
+}
+
+impl From<PartyError> for ApiError {
+    fn from(error: PartyError) -> Self {
+        let status = match &error {
+            PartyError::Disabled => StatusCode::FORBIDDEN,
+            PartyError::RoomNotFound => StatusCode::NOT_FOUND,
+            PartyError::NotMember => StatusCode::FORBIDDEN,
+            PartyError::NotOwner => StatusCode::FORBIDDEN,
+            PartyError::RoomFull
+            | PartyError::TooManyRooms
+            | PartyError::PendingActionExists
+            | PartyError::RateLimited
+            | PartyError::NoMedia => StatusCode::CONFLICT,
+            PartyError::InvalidCode | PartyError::InvalidMedia | PartyError::InvalidCommand => {
+                StatusCode::BAD_REQUEST
+            }
+        };
+        Self { status, message: error.to_string() }
     }
 }

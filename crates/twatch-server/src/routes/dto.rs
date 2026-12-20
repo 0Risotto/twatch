@@ -83,6 +83,9 @@ pub struct ConfigPatch {
     pub upload_limit_kib: Option<u64>,
     pub stream_buffer_mib: Option<u64>,
     pub seed_ratio_limit: Option<f64>,
+    pub watch_party_enabled: Option<bool>,
+    pub public_party_links_enabled: Option<bool>,
+    pub public_base_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -167,4 +170,78 @@ pub struct Health {
 #[derive(Debug, Serialize)]
 pub struct OkResponse {
     pub ok: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePartyRequest {
+    pub client_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachPartyMediaRequest {
+    pub code: String,
+    pub client_id: String,
+    /// Local playback key such as `download:12` or `library:<id>`.
+    pub source_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub position: Option<f64>,
+    #[serde(default)]
+    pub paused: Option<bool>,
+    #[serde(default)]
+    pub rate: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitePartyRequest {
+    pub code: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinPartyRequest {
+    pub invite_url: String,
+    pub client_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeavePartyRequest {
+    #[serde(default)]
+    pub code: Option<String>,
+    pub client_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestJoinRequest {
+    pub code: String,
+    pub client_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestLeaveRequest {
+    pub code: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelStartRequest {
+    pub adapter: String,
+    #[serde(default)]
+    pub fields: std::collections::HashMap<String, String>,
 }

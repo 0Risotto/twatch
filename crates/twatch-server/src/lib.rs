@@ -11,6 +11,7 @@ pub mod static_files;
 pub mod stream;
 pub mod subtitles;
 pub mod transcode;
+pub mod tunnel;
 pub mod ws;
 
 use std::sync::Arc;
@@ -99,6 +100,20 @@ pub fn router(state: AppState) -> Router {
         .route("/api/transcode/library/{id}/{file}", get(routes::library_file))
         .route("/api/subtitles/{torrent_id}/{file_idx}", get(subtitles::subtitles))
         .route("/api/ws", get(ws::ws_handler))
+        .route("/api/party/create", post(routes::create_party))
+        .route("/api/party/attach", post(routes::attach_party_media))
+        .route("/api/party/invite", post(routes::invite_party))
+        .route("/api/party/join", post(routes::join_party))
+        .route("/api/party/leave", post(routes::leave_party))
+        .route("/api/party/state", get(routes::party_state))
+        .route("/api/party/rescan-local", post(routes::rescan_local_party))
+        .route("/api/party/ws", get(routes::party_ws))
+        .route("/api/party/guest/join", post(routes::guest_join))
+        .route("/api/party/guest/leave", post(routes::guest_leave))
+        .route("/api/party/guest/ws", get(routes::guest_ws))
+        .route("/api/tunnel/status", get(routes::tunnel_status))
+        .route("/api/tunnel/start", post(routes::start_tunnel))
+        .route("/api/tunnel/stop", post(routes::stop_tunnel))
         .layer(middleware::from_fn_with_state(state.clone(), auth::require_token));
 
     Router::new()
@@ -133,13 +148,25 @@ pub async fn serve(
             reaper.reap_idle().await;
         }
     });
+    let party = Arc::clone(&state.party);
+    let party_handle = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_millis(750));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            party.tick();
+        }
+    });
+    let tunnel = Arc::clone(&state.tunnel);
     let app = router(state);
     let result = tokio::select! {
         result = axum::serve(listener, app) => result.map_err(anyhow::Error::from),
         _ = shutdown_signal() => Ok(()),
     };
     reaper_handle.abort();
+    party_handle.abort();
     transcode.stop_all().await;
+    tunnel.stop().await;
     result
 }
 

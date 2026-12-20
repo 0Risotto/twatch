@@ -43,6 +43,15 @@ pub struct Config {
     /// Zero disables the limit.
     #[serde(default)]
     pub seed_ratio_limit: f64,
+    /// Enable collaborative watch-party rooms (default off).
+    #[serde(default)]
+    pub watch_party_enabled: bool,
+    /// Use the configured public base URL for invite links.
+    #[serde(default)]
+    pub public_party_links_enabled: bool,
+    /// Optional externally managed public base URL for invite links.
+    #[serde(default)]
+    pub public_base_url: String,
 }
 
 const fn default_true() -> bool {
@@ -79,6 +88,9 @@ impl Default for Config {
             upload_limit_kib: 0,
             stream_buffer_mib: default_stream_buffer_mib(),
             seed_ratio_limit: 0.0,
+            watch_party_enabled: false,
+            public_party_links_enabled: false,
+            public_base_url: String::new(),
         }
     }
 }
@@ -166,6 +178,9 @@ fn merge_config(default: Config, user: Config) -> Config {
         } else {
             0.0
         },
+        watch_party_enabled: user.watch_party_enabled,
+        public_party_links_enabled: user.public_party_links_enabled,
+        public_base_url: user.public_base_url,
     }
 }
 

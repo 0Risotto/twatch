@@ -8,11 +8,13 @@ interface UiState {
   motion: MotionPreference
   activityOpen: boolean
   addTorrentOpen: boolean
+  partyDialogOpen: boolean
   setCommandOpen: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
   setMotion: (motion: MotionPreference) => void
   setActivityOpen: (open: boolean) => void
   setAddTorrentOpen: (open: boolean) => void
+  setPartyDialogOpen: (open: boolean) => void
 }
 
 function readMotion(): MotionPreference {
@@ -27,6 +29,7 @@ export const useUiStore = create<UiState>(set => ({
   motion: readMotion(),
   activityOpen: false,
   addTorrentOpen: false,
+  partyDialogOpen: false,
   setCommandOpen: commandOpen => set({ commandOpen }),
   setShortcutsOpen: shortcutsOpen => set({ shortcutsOpen }),
   setMotion: motion => {
@@ -35,4 +38,5 @@ export const useUiStore = create<UiState>(set => ({
   },
   setActivityOpen: activityOpen => set({ activityOpen }),
   setAddTorrentOpen: addTorrentOpen => set({ addTorrentOpen }),
+  setPartyDialogOpen: partyDialogOpen => set({ partyDialogOpen }),
 }))

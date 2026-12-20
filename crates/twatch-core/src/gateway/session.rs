@@ -57,6 +57,15 @@ impl Gateway {
         self.preview(url).await
     }
 
+    #[must_use]
+    pub fn current_session_url(&self) -> Option<String> {
+        self.session
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|session| session.url.clone())
+    }
+
     /// Close the current browse session.  Live downloads are unaffected.
     pub fn close_session(&self) {
         *self.session.write().unwrap_or_else(|e| e.into_inner()) = None;

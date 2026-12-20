@@ -14,6 +14,7 @@ import { useHlsDuration } from '@/lib/useHlsDuration'
 import { useAppStore } from '@/store/app'
 import { useStableDownload } from '@/store/useStableDownload'
 
+import { PartyOverlay } from './PartyOverlay'
 import type { PlaybackContextValue } from './playbackContext'
 import { NEXT_UP_SECONDS, PlaybackContext } from './playbackContext'
 import { downloadTrack, libraryTrack } from './playbackTrack'
@@ -25,6 +26,8 @@ import { usePlayerShortcuts } from './usePlayerShortcuts'
 import { useSingleMediaPlayback } from './useSingleMediaPlayback'
 import { useSubtitleTracks } from './useSubtitleTracks'
 import { useThumbnails } from './useThumbnails'
+import type { PartyController } from './useWatchParty'
+import { useWatchParty } from './useWatchParty'
 
 const ACTIVE_DOWNLOAD_KEY = 'twatch.active-download'
 const AUTO_FULLSCREEN_KEY = 'twatch.player-auto-fullscreen'
@@ -128,6 +131,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const requestSeekRef = useRef<(target: number) => void>(() => undefined)
   const activeLibraryIdRef = useRef<string | null>(null)
   const activeStreamIdRef = useRef<number | null>(null)
+  const partyRef = useRef<PartyController | null>(null)
 
   const storeDownload = useStableDownload(activeId)
   const download = storeDownload ?? (fallback && fallback.id === activeId ? fallback : null)
@@ -488,12 +492,94 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   )
 
   const playPrev = useCallback(() => {
+    if (partyRef.current?.hasMedia) {
+      partyRef.current.requestPrev()
+      return
+    }
     if (hasPrev) void switchTo(queue[queueIndex - 1].index)
   }, [hasPrev, queue, queueIndex, switchTo])
 
   const playNext = useCallback(() => {
+    if (partyRef.current?.hasMedia) {
+      partyRef.current.requestNext()
+      return
+    }
     if (hasNext) void switchTo(queue[queueIndex + 1].index)
   }, [hasNext, queue, queueIndex, switchTo])
+
+  const party = useWatchParty({ clientId, track, mediaRef, switchTo })
+  partyRef.current = party
+  const guestMediaSigRef = useRef<string | null>(null)
+  const partyIsOwner = party.isOwner
+  const partyIsGuest = party.isGuest
+  const partyRoom = party.room
+  const attachPartyMedia = party.attachCurrentMedia
+  const guestLocalMedia = party.localState?.localMedia
+
+  useEffect(() => {
+    if (!booted || !partyIsOwner || partyIsGuest || !partyRoom) return
+    if (!track || (track.media.kind !== 'video' && track.media.kind !== 'audio')) return
+    void attachPartyMedia()
+  }, [attachPartyMedia, booted, partyIsGuest, partyIsOwner, partyRoom, track])
+
+  useEffect(() => {
+    if (!booted || !partyIsGuest) return
+    const local = guestLocalMedia
+    if (!local) return
+    if (local.libraryEntry) {
+      const sig = `library:${local.key}:${local.libraryEntry.id}`
+      if (guestMediaSigRef.current === sig) return
+      guestMediaSigRef.current = sig
+      activateLibrary(
+        local.libraryEntry,
+        local.libraryEntries.length > 0 ? local.libraryEntries : [local.libraryEntry],
+      )
+      return
+    }
+    if (local.download) {
+      const sig = `download:${local.key}:${local.download.id}`
+      if (guestMediaSigRef.current !== sig) {
+        guestMediaSigRef.current = sig
+        setFallback(local.download)
+        activeRef.current = local.download.id
+        activeLibraryIdRef.current = null
+        setActiveLibrary(null)
+        setRestoredPause(false)
+        rememberActiveDownload(local.download.id)
+        setActiveId(local.download.id)
+      } else if (activeRef.current === local.download.id) {
+        setFallback(current =>
+          current && current.id === local.download?.id ? local.download : current,
+        )
+      }
+      return
+    }
+    if (local.status === 'missing' || local.status === 'error') {
+      const sig = `missing:${local.key}`
+      if (guestMediaSigRef.current === sig) return
+      guestMediaSigRef.current = sig
+      rawPlayerRef.current?.pause()
+      releaseCurrentStream()
+      activeRef.current = null
+      activeLibraryIdRef.current = null
+      setRestoredPause(false)
+      setActiveId(null)
+      setActiveLibrary(null)
+      setFallback(null)
+      forgetActiveDownload()
+    }
+  }, [activateLibrary, booted, guestLocalMedia, partyIsGuest, releaseCurrentStream])
+
+  const controlledSwitchTo = useCallback(
+    (index: number) => {
+      if (partyRef.current?.hasMedia) {
+        partyRef.current.requestSelectByIndex(index)
+        return
+      }
+      void switchTo(index)
+    },
+    [switchTo],
+  )
 
   const dismissNextUp = useCallback(() => setNextUpOpen(false), [])
   const playNextRef = useRef(playNext)
@@ -512,7 +598,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setNextUpOpen(false)
   }, [track?.key])
 
+  useEffect(() => {
+    if (party.hasMedia) setNextUpOpen(false)
+  }, [party.hasMedia])
+
   const handleEnded = useCallback(() => {
+    if (partyRef.current?.hasMedia) return
     if (hasNext) setNextUpOpen(true)
   }, [hasNext])
 
@@ -550,6 +641,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const target = Number.isFinite(rawTarget)
         ? Math.max(0, duration > 0 ? Math.min(rawTarget, duration) : rawTarget)
         : current
+      if (partyRef.current?.hasMedia) {
+        partyRef.current.requestSeek(target)
+        return
+      }
       // Latest seek wins: cancel older in-flight requests/timeouts.
       for (const pending of pendingSeeks.current.values()) pending.cancel()
       pendingSeeks.current.clear()
@@ -604,13 +699,37 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const policyPlayer = useMemo<ReturnType<typeof useMediaPlayer>>(
     () => ({
       ...player,
-      seek: (time: number) => requestSeek(time),
+      toggle: () => {
+        if (partyRef.current?.hasMedia) {
+          partyRef.current.requestToggle()
+          return
+        }
+        player.toggle()
+      },
+      seek: (time: number) => {
+        if (partyRef.current?.hasMedia) {
+          partyRef.current.requestSeek(time)
+          return
+        }
+        requestSeek(time)
+      },
       skip: (delta: number) => {
         const current =
           mediaRef.current?.currentTime ??
           rawPlayerRef.current?.clock.getSnapshot().currentTime ??
           0
+        if (partyRef.current?.hasMedia) {
+          partyRef.current.requestSeek(current + delta)
+          return
+        }
         requestSeek(current + delta)
+      },
+      setRate: (rate: number) => {
+        if (partyRef.current?.hasMedia) {
+          partyRef.current.requestRate(rate)
+          return
+        }
+        player.setRate(rate)
       },
     }),
     [mediaRef, player, requestSeek],
@@ -686,7 +805,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     cycleSubtitles,
     next: playNext,
     prev: playPrev,
-    setRate: player.setRate,
+    setRate: policyPlayer.setRate,
     rate: () => mediaRef.current?.playbackRate ?? 1,
   })
 
@@ -835,6 +954,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       cover,
       player: policyPlayer,
       subtitles,
+      party,
       mediaRef,
       containerRef,
       subtitleCanvasRef,
@@ -847,7 +967,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       playNext,
       nextUpOpen,
       dismissNextUp,
-      switchTo,
+      switchTo: controlledSwitchTo,
       activate,
       activateLibrary,
       deactivate,
@@ -881,6 +1001,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       mode,
       nextUpOpen,
       dismissNextUp,
+      controlledSwitchTo,
+      party,
       removeExternalSubtitle,
       streamUrl,
       playNext,
@@ -891,7 +1013,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       restoredPause,
       setExternalSubtitle,
       subtitles,
-      switchTo,
       playbackTrack,
       toggleAutoFullscreen,
     ],
@@ -901,6 +1022,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     <PlaybackContext.Provider value={value}>
       {children}
       <PlayerDock slot={slot} playback={value} />
+      <PartyOverlay party={party} duration={player.state.duration} />
     </PlaybackContext.Provider>
   )
 }

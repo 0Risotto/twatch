@@ -208,6 +208,9 @@ pub struct ConfigView {
     #[ts(type = "number")]
     pub stream_buffer_mib: u64,
     pub seed_ratio_limit: f64,
+    pub watch_party_enabled: bool,
+    pub public_party_links_enabled: bool,
+    pub public_base_url: String,
 }
 
 /// Everything the SPA needs for its first paint.

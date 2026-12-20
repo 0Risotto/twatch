@@ -9,11 +9,13 @@ mod embedded_subtitles;
 mod history;
 mod library;
 mod local_catalog;
+mod party;
 mod playback;
 mod plugins;
 mod session;
 mod settings;
 mod transcode;
+mod tunnel;
 
 pub use books::*;
 pub use continue_watching::continue_watching;
@@ -23,11 +25,13 @@ pub use dto::*;
 pub use embedded_subtitles::*;
 pub use history::*;
 pub use library::*;
+pub use party::*;
 pub use playback::{playback, plugin_ui};
 pub use plugins::*;
 pub use session::*;
 pub use settings::*;
 pub use transcode::*;
+pub use tunnel::*;
 
 use axum::Json;
 

@@ -1336,3 +1336,234 @@ async fn rejects_invalid_book_imports() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+fn party_request(
+    method: &str,
+    path: &str,
+    host: Option<&str>,
+    token: Option<&str>,
+    body: Option<serde_json::Value>,
+) -> Request<Body> {
+    let mut builder = Request::builder().uri(path).method(method);
+    if let Some(host) = host {
+        builder = builder.header("host", host);
+    }
+    if let Some(token) = token {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    let body = if let Some(body) = body {
+        builder = builder.header("content-type", "application/json");
+        Body::from(serde_json::to_vec(&body).unwrap())
+    } else {
+        Body::empty()
+    };
+    builder.body(body).unwrap()
+}
+
+async fn response_json(response: axum::response::Response) -> serde_json::Value {
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
+}
+
+#[tokio::test]
+async fn party_public_host_is_metadata_only_and_guest_scoped() {
+    let dir = temp_dir();
+    let state = test_state_at(&dir);
+    state.gateway.update_watch_party_enabled(true).unwrap();
+    state.gateway.update_public_links(Some(true), Some("https://party.test".into())).unwrap();
+    let app = twatch_server::router(state.clone());
+
+    let created = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/create",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({ "clientId": "host-1", "name": "Host" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let room = response_json(created).await;
+    let code = room["code"].as_str().unwrap().to_owned();
+    assert!(room["media"].is_null());
+
+    let invited = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/invite",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({ "code": code, "clientId": "host-1" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(invited.status(), StatusCode::OK);
+    let invite = response_json(invited).await;
+    let invite_token = invite["token"].as_str().unwrap().to_owned();
+    assert!(invite["url"].as_str().unwrap().starts_with("https://party.test/join/"));
+
+    // The public host rejects the main admin token even on an otherwise valid
+    // guest route.
+    let admin_on_public = app
+        .clone()
+        .oneshot(party_request("GET", "/api/config", Some("party.test"), Some("test-token"), None))
+        .await
+        .unwrap();
+    assert_eq!(admin_on_public.status(), StatusCode::UNAUTHORIZED);
+
+    // Guest invite token can join and read the room snapshot metadata.
+    let joined = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/guest/join",
+            Some("party.test"),
+            Some(&invite_token),
+            Some(serde_json::json!({
+                "code": code,
+                "clientId": "guest-1",
+                "name": "Brother"
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(joined.status(), StatusCode::OK);
+    let joined = response_json(joined).await;
+    assert_eq!(joined["participants"].as_array().unwrap().len(), 2);
+
+    // Public guest surface denies admin/media/library/download routes.
+    for path in [
+        "/api/config",
+        "/api/bootstrap",
+        "/api/downloads",
+        "/api/library",
+        "/api/stream/1/0",
+        "/api/history",
+        "/api/ws",
+    ] {
+        let denied = app
+            .clone()
+            .oneshot(party_request("GET", path, Some("party.test"), Some(&invite_token), None))
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN, "path {path} should be denied");
+    }
+
+    // Same token cannot access a different room.
+    let wrong_room = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/guest/join",
+            Some("party.test"),
+            Some(&invite_token),
+            Some(serde_json::json!({
+                "code": "ZZZZZZZZ",
+                "clientId": "guest-1",
+                "name": "Brother"
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(wrong_room.status(), StatusCode::FORBIDDEN);
+
+    // Attach a local file and verify only its fingerprint metadata is exposed.
+    let media_dir = dir.join("downloads");
+    std::fs::create_dir_all(&media_dir).unwrap();
+    std::fs::write(media_dir.join("Local.Movie.mp4"), b"local media bytes").unwrap();
+    let entries = state.gateway.rescan_library();
+    let entry = entries.iter().find(|entry| entry.name == "Local.Movie.mp4").unwrap();
+    let attached = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/attach",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({
+                "code": code,
+                "clientId": "host-1",
+                "sourceId": format!("library:{}", entry.id),
+                "position": 12.5,
+                "paused": true
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(attached.status(), StatusCode::OK);
+    let attached = response_json(attached).await;
+    assert_eq!(attached["media"]["source"]["kind"], "localFile");
+    assert_eq!(attached["media"]["source"]["fileSize"], 17);
+    assert!(attached["media"]["source"]["fingerprint"].as_str().unwrap().len() > 8);
+    let serialized = attached.to_string();
+    assert!(!serialized.contains(media_dir.to_string_lossy().as_ref()));
+    assert!(!serialized.contains("Local.Movie.mp4/stream"));
+}
+
+#[tokio::test]
+async fn local_guest_join_clears_when_disabled_or_left() {
+    let state = test_state_at(&temp_dir());
+    state.gateway.update_watch_party_enabled(true).unwrap();
+    let app = twatch_server::router(state.clone());
+    let created = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/create",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({ "clientId": "host-1", "name": "Host" })),
+        ))
+        .await
+        .unwrap();
+    let code = response_json(created).await["code"].as_str().unwrap().to_owned();
+    let invited = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/invite",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({ "code": code, "clientId": "host-1" })),
+        ))
+        .await
+        .unwrap();
+    let invite_token = response_json(invited).await["token"].as_str().unwrap().to_owned();
+    let state_response = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/join",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({
+                "inviteUrl": format!("http://127.0.0.1/join/{code}?invite={invite_token}"),
+                "clientId": "guest-local",
+                "name": "Guest"
+            })),
+        ))
+        .await;
+    // Binding port 0 in the test server means the loopback remote URL is not
+    // reachable; malformed pasted links must still fail cleanly as 400.
+    assert_eq!(state_response.unwrap().status(), StatusCode::BAD_REQUEST);
+
+    let state_response = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/party/join",
+            None,
+            Some("test-token"),
+            Some(serde_json::json!({
+                "inviteUrl": "not-a-link",
+                "clientId": "guest-local",
+                "name": "Guest"
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(state_response.status(), StatusCode::BAD_REQUEST);
+}

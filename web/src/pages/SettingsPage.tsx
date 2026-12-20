@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react'
 
 import type {
@@ -25,6 +26,7 @@ import type {
 } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
@@ -77,6 +79,11 @@ export function SettingsPage() {
   const setMotion = useUiStore(state => state.setMotion)
 
   const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const tunnel = useQuery({
+    queryKey: ['tunnel-status'],
+    queryFn: api.tunnelStatus,
+    refetchInterval: 2_000,
+  })
   const invalidatePluginCatalogQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['catalog-rows'] }),
@@ -109,6 +116,12 @@ export function SettingsPage() {
   const [savingUploadLimit, setSavingUploadLimit] = useState(false)
   const [savingStreamBuffer, setSavingStreamBuffer] = useState(false)
   const [savingRatioLimit, setSavingRatioLimit] = useState(false)
+  const [savingParty, setSavingParty] = useState(false)
+  const [savingPublicLinks, setSavingPublicLinks] = useState(false)
+  const [publicBaseUrl, setPublicBaseUrl] = useState(() => config?.publicBaseUrl ?? '')
+  const [selectedAdapter, setSelectedAdapter] = useState('')
+  const [tunnelFields, setTunnelFields] = useState<Record<string, string>>({})
+  const [tunnelBusy, setTunnelBusy] = useState(false)
   const [uploadLimit, setUploadLimit] = useState(() => String(config?.uploadLimitKib ?? 0))
   const [streamBuffer, setStreamBuffer] = useState(() => String(config?.streamBufferMib ?? 64))
   const [ratioLimit, setRatioLimit] = useState(() => String(config?.seedRatioLimit ?? 0))
@@ -120,6 +133,7 @@ export function SettingsPage() {
   const uploadLimitKib = config?.uploadLimitKib
   const streamBufferMib = config?.streamBufferMib
   const seedRatioLimit = config?.seedRatioLimit
+  const configuredPublicBaseUrl = config?.publicBaseUrl
 
   useEffect(() => {
     if (config?.theme) setMode(splitTheme(config.theme).mode)
@@ -136,6 +150,18 @@ export function SettingsPage() {
   useEffect(() => {
     if (seedRatioLimit !== undefined) setRatioLimit(String(seedRatioLimit))
   }, [seedRatioLimit])
+
+  useEffect(() => {
+    if (configuredPublicBaseUrl !== undefined) setPublicBaseUrl(configuredPublicBaseUrl)
+  }, [configuredPublicBaseUrl])
+
+  useEffect(() => {
+    const adapters = tunnel.data?.adapters ?? []
+    if (selectedAdapter && adapters.some(adapter => adapter.id === selectedAdapter)) return
+    const saved = tunnel.data?.savedAdapter
+    const next = adapters.find(adapter => adapter.id === saved) ?? adapters[0]
+    if (next) setSelectedAdapter(next.id)
+  }, [selectedAdapter, tunnel.data?.adapters, tunnel.data?.savedAdapter])
 
   useEffect(() => {
     const tab = tabForHash(location.hash)
@@ -206,6 +232,76 @@ export function SettingsPage() {
       addToast('error', error instanceof Error ? error.message : 'Could not save upload limit')
     } finally {
       setSavingUploadLimit(false)
+    }
+  }
+
+  const saveWatchParty = async (enabled: boolean) => {
+    setSavingParty(true)
+    try {
+      const next = await api.patchConfig({ watchPartyEnabled: enabled })
+      setConfig(next)
+      addToast('success', enabled ? 'Watch parties enabled' : 'Watch parties disabled')
+    } catch (error) {
+      addToast(
+        'error',
+        error instanceof Error ? error.message : 'Could not save watch party setting',
+      )
+    } finally {
+      setSavingParty(false)
+    }
+  }
+
+  const savePublicLinks = async (enabled: boolean) => {
+    if (enabled && !/^https:\/\/[^/?#]+$/i.test(publicBaseUrl.trim())) {
+      addToast('error', 'Public base URL must be https://host without a path')
+      return
+    }
+    setSavingPublicLinks(true)
+    try {
+      const next = await api.patchConfig({
+        publicPartyLinksEnabled: enabled,
+        publicBaseUrl: publicBaseUrl.trim(),
+      })
+      setConfig(next)
+      addToast('success', enabled ? 'Public invite links enabled' : 'Public invite links disabled')
+    } catch (error) {
+      addToast(
+        'error',
+        error instanceof Error ? error.message : 'Could not save public link setting',
+      )
+    } finally {
+      setSavingPublicLinks(false)
+    }
+  }
+
+  const startSelectedTunnel = async () => {
+    if (!selectedAdapter) return
+    setTunnelBusy(true)
+    try {
+      const status = await api.startTunnel({ adapter: selectedAdapter, fields: tunnelFields })
+      queryClient.setQueryData(['tunnel-status'], status)
+      addToast(
+        'success',
+        status.publicUrl ? `Tunnel live at ${status.publicUrl}` : 'Tunnel started',
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not start tunnel')
+      void tunnel.refetch()
+    } finally {
+      setTunnelBusy(false)
+    }
+  }
+
+  const stopSelectedTunnel = async () => {
+    setTunnelBusy(true)
+    try {
+      const status = await api.stopTunnel()
+      queryClient.setQueryData(['tunnel-status'], status)
+      addToast('success', 'Public sharing stopped')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not stop tunnel')
+    } finally {
+      setTunnelBusy(false)
     }
   }
 
@@ -727,6 +823,185 @@ export function SettingsPage() {
                   </Button>
                 </div>
               </Field>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<Users className="size-4" />}
+            title="Watch parties"
+            description="App-to-app rooms where every device plays its own local copy or torrent download."
+          >
+            <Switch
+              checked={config?.watchPartyEnabled ?? false}
+              disabled={savingParty}
+              onChange={checked => void saveWatchParty(checked)}
+              label="Enable watch parties"
+              description="Invite links paste into another twatch app. Only tiny sync metadata crosses the public link; the host never streams video through the tunnel. Disruptive actions wait for the least-progressed participant. Off by default; turning it off closes active rooms."
+            />
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<ExternalLink className="size-4" />}
+            title="Public invite links"
+            description="Fallback HTTPS origin for invite links when no managed tunnel is live. A running managed tunnel is used automatically."
+          >
+            <div className="space-y-4">
+              <Switch
+                checked={config?.publicPartyLinksEnabled ?? false}
+                disabled={savingPublicLinks}
+                onChange={checked => void savePublicLinks(checked)}
+                label="Use public invite links"
+                description="Generate invite links with the public base URL instead of the current origin."
+              />
+              <Field
+                label="Public base URL"
+                hint="HTTPS only, no path. Example: https://party.example.com"
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Public base URL"
+                    value={publicBaseUrl}
+                    onChange={event => setPublicBaseUrl(event.target.value)}
+                    placeholder="https://party.example.com"
+                    className="font-mono text-xs"
+                  />
+                  <Button
+                    variant="secondary"
+                    loading={savingPublicLinks}
+                    onClick={() => void savePublicLinks(config?.publicPartyLinksEnabled ?? false)}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </Field>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<Server className="size-4" />}
+            title="Public tunnels"
+            description="Managed provider adapters. The temporary quick tunnel needs no account or token; credentials for other adapters stay local and write-only."
+          >
+            <div className="space-y-4">
+              {(tunnel.data?.adapters.length ?? 0) === 0 ? (
+                <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs leading-relaxed text-[var(--muted)]">
+                  No tunnel adapters installed. Place executable adapters in{' '}
+                  <span className="break-all font-mono text-[var(--fg)]">
+                    {tunnel.data?.adaptersDir ?? 'config/tunnels'}
+                  </span>
+                  . Each adapter answers <span className="font-mono">describe</span> and{' '}
+                  <span className="font-mono">run</span> using the JSON-lines protocol.
+                </p>
+              ) : (
+                <>
+                  <select
+                    aria-label="Tunnel adapter"
+                    className="input w-full text-xs"
+                    value={selectedAdapter}
+                    onChange={event => {
+                      setSelectedAdapter(event.target.value)
+                      setTunnelFields({})
+                    }}
+                  >
+                    {(tunnel.data?.adapters ?? []).map(adapter => (
+                      <option key={adapter.id} value={adapter.id}>
+                        {adapter.name}
+                      </option>
+                    ))}
+                  </select>
+                  {(() => {
+                    const adapter = tunnel.data?.adapters.find(item => item.id === selectedAdapter)
+                    if (!adapter) return null
+                    return (
+                      <>
+                        {adapter.description && (
+                          <p className="text-xs leading-relaxed text-[var(--muted)]">
+                            {adapter.description}
+                          </p>
+                        )}
+                        {adapter.fields.map(field => (
+                          <Field
+                            key={field.key}
+                            label={`${field.label}${field.required ? ' *' : ''}`}
+                          >
+                            <TextInput
+                              aria-label={field.label}
+                              type={field.secret ? 'password' : 'text'}
+                              autoComplete="off"
+                              value={tunnelFields[field.key] ?? ''}
+                              placeholder={
+                                tunnel.data?.savedAdapter === adapter.id &&
+                                tunnel.data?.savedKeys.includes(field.key)
+                                  ? 'Saved — leave blank to reuse'
+                                  : (field.placeholder ?? '')
+                              }
+                              onChange={event =>
+                                setTunnelFields(current => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                        ))}
+                      </>
+                    )
+                  })()}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      loading={tunnelBusy || tunnel.data?.state === 'starting'}
+                      disabled={!config?.watchPartyEnabled || !selectedAdapter}
+                      onClick={() => void startSelectedTunnel()}
+                    >
+                      {tunnel.data?.savedAdapter === selectedAdapter &&
+                      (tunnel.data?.savedKeys.length ?? 0) > 0 &&
+                      Object.values(tunnelFields).every(value => !value.trim())
+                        ? 'Start with saved config'
+                        : 'Start sharing'}
+                    </Button>
+                    {tunnel.data?.state === 'live' ||
+                    tunnel.data?.state === 'starting' ||
+                    tunnel.data?.state === 'error' ? (
+                      <Button
+                        variant="ghost"
+                        loading={tunnelBusy}
+                        onClick={() => void stopSelectedTunnel()}
+                      >
+                        Stop sharing
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3.5 py-3 text-xs">
+                    <p className="flex items-center gap-2 font-mono">
+                      <span
+                        className={cn(
+                          'size-2 rounded-full',
+                          tunnel.data?.state === 'live'
+                            ? 'bg-[var(--success)]'
+                            : tunnel.data?.state === 'error'
+                              ? 'bg-[var(--danger)]'
+                              : tunnel.data?.state === 'starting'
+                                ? 'bg-[var(--warning)] animate-pulse'
+                                : 'bg-[var(--faint)]',
+                        )}
+                      />
+                      {tunnel.data?.state === 'live'
+                        ? `Live at ${tunnel.data.publicUrl}`
+                        : tunnel.data?.state === 'starting'
+                          ? 'Starting tunnel…'
+                          : tunnel.data?.state === 'error'
+                            ? (tunnel.data.message ?? 'Tunnel error')
+                            : 'Stopped'}
+                    </p>
+                  </div>
+                  {!config?.watchPartyEnabled && (
+                    <p className="text-[11px] text-[var(--muted)]">
+                      Enable watch parties first to start a public tunnel.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           </SettingsSection>
 

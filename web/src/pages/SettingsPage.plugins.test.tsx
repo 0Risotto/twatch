@@ -23,6 +23,18 @@ vi.mock('@/lib/api', () => ({
     getPluginSettings: vi.fn(),
     putPluginSettings: vi.fn(),
     patchConfig: vi.fn(),
+    tunnelStatus: vi.fn().mockResolvedValue({
+      state: 'stopped',
+      adapter: null,
+      publicUrl: null,
+      message: null,
+      adapters: [],
+      savedAdapter: null,
+      savedKeys: [],
+      adaptersDir: '/config/twatch/tunnels',
+    }),
+    startTunnel: vi.fn(),
+    stopTunnel: vi.fn(),
   },
 }))
 
@@ -83,6 +95,9 @@ describe('Settings plugin repositories', () => {
         uploadLimitKib: 0,
         streamBufferMib: 64,
         seedRatioLimit: 0,
+        watchPartyEnabled: false,
+        publicPartyLinksEnabled: false,
+        publicBaseUrl: '',
       },
     })
 
