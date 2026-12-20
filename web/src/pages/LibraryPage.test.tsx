@@ -174,16 +174,14 @@ describe('LibraryPage', () => {
     )
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Movie' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Show' })).toBeInTheDocument()
+    expect(await screen.findByText('Movie')).toBeInTheDocument()
+    expect(screen.getByText('Show')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Filter local library'), {
       target: { value: 'show' },
     })
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Movie' })).not.toBeInTheDocument(),
-    )
-    expect(screen.getByRole('heading', { name: 'Show' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Movie')).not.toBeInTheDocument())
+    expect(screen.getByText('Show')).toBeInTheDocument()
   })
 
   it('nests multiple files inside a group', async () => {
@@ -209,8 +207,8 @@ describe('LibraryPage', () => {
     })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Show' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '2 files' }))
+    expect(await screen.findByText('Show')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Show' }))
     expect(await screen.findByText('S01E01')).toBeInTheDocument()
     expect(screen.getByText('S01E02')).toBeInTheDocument()
   })
@@ -239,8 +237,9 @@ describe('LibraryPage', () => {
     )
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Book' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
+    expect(await screen.findByText('Book')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Book' }))
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeInTheDocument()
   })
 
   it('opens the global player for a library entry', async () => {
@@ -249,6 +248,7 @@ describe('LibraryPage', () => {
     )
     renderPage()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Movie' }))
     const buttons = await screen.findAllByRole('button', { name: 'Play' })
     fireEvent.click(buttons[0])
     expect(await screen.findByText(/Player route/)).toBeInTheDocument()
@@ -260,15 +260,14 @@ describe('LibraryPage', () => {
     vi.mocked(api.deleteLibraryFile).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Movie' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Movie.mkv' }))
+    expect(await screen.findByText('Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Movie' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Movie.mkv' }))
     expect(await screen.findByRole('heading', { name: 'Delete this file?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete file' }))
 
     await waitFor(() => expect(api.deleteLibraryFile).toHaveBeenCalledWith(entries[0].id))
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Movie' })).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByText('Movie')).not.toBeInTheDocument())
   })
 
   it('shows linked catalog context for a matched group', async () => {
@@ -293,8 +292,9 @@ describe('LibraryPage', () => {
     )
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Demo Show' })).toBeInTheDocument()
-    expect(screen.getByText('Linked')).toBeInTheDocument()
+    expect(await screen.findByText('Demo Show')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Demo Show' }))
+    expect(await screen.findByText('Local')).toBeInTheDocument()
   })
 
   it('deletes selected files in bulk', async () => {
@@ -304,7 +304,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.deleteLibraryFiles).mockResolvedValue({ deleted: 2, failed: [] })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Movie' })).toBeInTheDocument()
+    expect(await screen.findByText('Movie')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
     expect(screen.getByText('2 selected')).toBeInTheDocument()
@@ -317,9 +317,7 @@ describe('LibraryPage', () => {
         expect.arrayContaining([entries[0].id, entries[1].id]),
       ),
     )
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Movie' })).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByText('Movie')).not.toBeInTheDocument())
     expect(screen.queryByText('Show')).not.toBeInTheDocument()
   })
 
@@ -348,18 +346,14 @@ describe('LibraryPage', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Demo Show' })
+    await screen.findByText('Demo Show')
     chooseOption('Catalog link filter', 'Linked to catalog')
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Show' })).not.toBeInTheDocument(),
-    )
-    expect(screen.getByRole('heading', { name: 'Demo Show' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Show')).not.toBeInTheDocument())
+    expect(screen.getByText('Demo Show')).toBeInTheDocument()
 
     chooseOption('Catalog link filter', 'Unmatched')
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Demo Show' })).not.toBeInTheDocument(),
-    )
-    expect(screen.getByRole('heading', { name: 'Show' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Demo Show')).not.toBeInTheDocument())
+    expect(screen.getByText('Show')).toBeInTheDocument()
   })
 
   it('rescans and updates the list', async () => {
@@ -371,7 +365,7 @@ describe('LibraryPage', () => {
 
     expect(await screen.findByText('Nothing in your library yet')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /rescan/i }))
-    expect(await screen.findByRole('heading', { name: 'Movie' })).toBeInTheDocument()
+    expect(await screen.findByText('Movie')).toBeInTheDocument()
     expect(api.rescanLibrary).toHaveBeenCalled()
   })
 
@@ -380,7 +374,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.refreshLibraryThumbnails).mockResolvedValue({ ok: true })
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Movie' })
+    await screen.findByText('Movie')
     fireEvent.click(screen.getByRole('button', { name: /Refresh thumbnails/i }))
     await waitFor(() => expect(api.refreshLibraryThumbnails).toHaveBeenCalled())
   })
@@ -413,9 +407,9 @@ describe('LibraryPage', () => {
     })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Stream Movie' })).toBeInTheDocument()
-    expect(screen.getByText('Streaming 42%')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(await screen.findByText('Stream Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Stream Movie' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch' }))
     expect(await screen.findByText(/Player route/)).toBeInTheDocument()
     expect(screen.getByText(/download=9/)).toBeInTheDocument()
   })
@@ -451,16 +445,17 @@ describe('LibraryPage', () => {
     vi.mocked(api.deleteHistory).mockResolvedValue({ ok: true })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Old Movie' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Old.Movie.mkv from history' }))
+    expect(await screen.findByText('Old Movie')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Old Movie' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Remove Old.Movie.mkv from history' }),
+    )
     expect(await screen.findByRole('heading', { name: 'Remove from history?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry' }))
 
     await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledWith('magnet:?xt=urn:btih:old'))
     expect(api.deleteLibraryFile).not.toHaveBeenCalled()
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Old Movie' })).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByText('Old Movie')).not.toBeInTheDocument())
   })
 
   it('clears watch history from the Library', async () => {
@@ -493,7 +488,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.clearHistory).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Old Movie' })).toBeInTheDocument()
+    expect(await screen.findByText('Old Movie')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }))
     expect(await screen.findByRole('heading', { name: 'Clear watch history?' })).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear history' }).at(-1)!)
