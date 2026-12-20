@@ -260,7 +260,7 @@ export function Seekbar({
       </div>
 
       <div
-        className="pointer-events-none absolute top-1/2 h-3.5 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-[2px] bg-[var(--accent)] shadow-[0_0_0_2px_rgba(0,0,0,0.45)]"
+        className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent)] shadow-[0_0_0_2px_rgba(0,0,0,0.45)] transition-transform group-hover/seek:scale-110"
         style={{ left: `${display}%` }}
       />
 

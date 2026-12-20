@@ -68,6 +68,9 @@ describe('PlaybackProvider stream recovery', () => {
         return response(downloadRequests === 1 ? [paused] : [streaming])
       }
       if (url === '/api/downloads/9/resume') return response({ ok: true })
+      if (url === '/api/library/groups') {
+        return response({ groups: [], filesCount: 0, totalSize: 0, thumbnailVersion: 1 })
+      }
       throw new Error(`Unexpected request: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)

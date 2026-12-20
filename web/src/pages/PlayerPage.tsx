@@ -2,12 +2,11 @@ import { useEffect } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Copy, Eye } from 'lucide-react'
+import { ArrowLeft, Eye } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 
 import { api } from '@/lib/api'
 import { fileKind } from '@/lib/fileIcons'
-import { formatBytes } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
 import { useStableDownload } from '@/store/useStableDownload'
@@ -15,6 +14,7 @@ import { useStableDownload } from '@/store/useStableDownload'
 import { usePlayback } from '@/features/player/playbackContext'
 import { downloadTrack } from '@/features/player/playbackTrack'
 import { useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
+import { usePlayerHeading } from '@/features/player/usePlayerHeading'
 
 import { PlayerEmptyState } from './player/PlayerEmptyState'
 import { PlayerSlot } from './player/PlayerSlot'
@@ -133,6 +133,7 @@ export function PlayerPage() {
     Boolean(displayDownload) && displayDownload?.peers === 0 && displayDownload?.speed === 0
   const error = Boolean(displayTrack) && (player.state.error || displayDownload?.state === 'failed')
   const dockActive = Boolean(displayTrack && streamUrl && (video || audio) && !error)
+  const heading = usePlayerHeading(displayTrack)
 
   const goBack = () => {
     const from = (location.state as { from?: string } | null)?.from
@@ -193,36 +194,27 @@ export function PlayerPage() {
         onCopy={() => void copyStream()}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-4 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 sm:p-7">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 sm:p-7">
         <button
           type="button"
           onClick={goBack}
           aria-label="Back"
-          className="pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/45 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
+          className="pointer-events-auto grid size-11 shrink-0 place-items-center text-white transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:size-12"
         >
-          <ArrowLeft className="size-[18px]" />
+          <ArrowLeft className="size-7 stroke-[2.5] sm:size-8" />
         </button>
         <div className="min-w-0 pt-0.5">
-          <h1 className="truncate text-base font-semibold text-white sm:text-lg">
-            {displayTrack?.title}
+          <h1 className="truncate text-[22px] font-semibold leading-tight tracking-[-0.02em] text-white sm:text-[28px]">
+            {heading.title}
           </h1>
-          <p className="mt-1 truncate text-xs text-white/55 sm:text-[13px]">
-            {displayTrack?.subtitle} · {formatBytes(displayTrack?.size ?? 0)}
-          </p>
-        </div>
-        <div className="pointer-events-auto ml-auto flex items-center gap-2">
-          {streamUrl && (
-            <button
-              type="button"
-              onClick={() => void copyStream()}
-              aria-label="Copy stream URL"
-              title="Copy stream URL"
-              className="grid size-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white/75 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
-            >
-              <Copy className="size-[18px]" />
-            </button>
+          {heading.subtitle && (
+            <p className="mt-0.5 truncate text-xs font-medium text-white/55 sm:text-sm">
+              {heading.subtitle}
+            </p>
           )}
-          {streamUrl && !previewable && (
+        </div>
+        {streamUrl && !previewable && (
+          <div className="pointer-events-auto ml-auto flex items-center gap-2">
             <a
               href={streamUrl}
               target="_blank"
@@ -232,8 +224,8 @@ export function PlayerPage() {
               <Eye className="size-4" />
               Open file
             </a>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )

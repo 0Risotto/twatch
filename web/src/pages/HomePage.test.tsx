@@ -38,6 +38,7 @@ vi.mock('@/lib/api', () => ({
     setHistoryWatched: vi.fn(),
     openHistory: vi.fn(),
     continueWatching: vi.fn(),
+    libraryGroups: vi.fn(),
     covers: vi.fn(),
   },
 }))
@@ -122,6 +123,12 @@ beforeEach(() => {
   vi.mocked(api.catalogRow).mockResolvedValue({ items: [], nextPage: null })
   vi.mocked(api.catalogLocal).mockResolvedValue([])
   vi.mocked(api.continueWatching).mockResolvedValue([])
+  vi.mocked(api.libraryGroups).mockResolvedValue({
+    groups: [],
+    filesCount: 0,
+    totalSize: 0,
+    thumbnailVersion: 1,
+  })
   vi.mocked(api.recordCatalogOrigin).mockResolvedValue({ ok: true })
   vi.mocked(api.resetProgress).mockResolvedValue({ ok: true })
   vi.mocked(api.setHistoryWatched).mockResolvedValue({ ok: true })
@@ -491,6 +498,106 @@ describe('HomePage', () => {
     await waitFor(() => expect(api.openHistory).toHaveBeenCalledWith(progressItem.url))
     await waitFor(() => expect(api.watchFile).toHaveBeenCalledWith(2))
     expect(await screen.findByText('Player route')).toBeInTheDocument()
+  })
+
+  it('shows clean title, episode, and poster for continue watching entries', async () => {
+    const rawName = 'Dexter.Resurrection.S01E02.1080p.x265-ELiTE.mkv'
+    const url = 'magnet:?xt=urn:btih:1111111111111111111111111111111111111111'
+    const progressItem: ContinueWatchingItem = {
+      id: `history:${url}`,
+      source: 'download',
+      title: rawName,
+      subtitle: rawName,
+      position: 120,
+      duration: 600,
+      progress: 0.2,
+      updatedAt: 1_700_000_000,
+      url,
+      libraryId: null,
+    }
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.continueWatching).mockResolvedValue([progressItem])
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [
+        {
+          id: 'dexter',
+          title: 'Dexter: Resurrection',
+          year: 2025,
+          kind: 'series',
+          linked: true,
+          genres: [],
+          description: null,
+          poster: 'https://example.test/dexter-poster.jpg',
+          backdrop: null,
+          totalSize: 100,
+          updatedMs: 1,
+          thumbnailVersion: 1,
+          watched: false,
+          hasHistory: true,
+          lastActivityMs: 1,
+          files: [
+            {
+              id: 'watch-3',
+              name: rawName,
+              relativePath: rawName,
+              root: 'downloads',
+              size: 100,
+              modifiedMs: 1,
+              streamPath: '/api/library/watch-3/stream',
+              resumePosition: 120,
+              catalogLink: {
+                pluginId: 'demo.catalog',
+                itemId: 'dexter',
+                mediaType: 'series',
+                title: 'Dexter: Resurrection',
+                year: 2025,
+                episodeId: 'ep-2',
+                season: 1,
+                episode: 2,
+                episodeTitle: 'Camera Shy',
+                episodeDescription: null,
+                episodeThumbnail: null,
+              },
+              media: {
+                id: { kind: 'library', value: 'watch-3' },
+                title: rawName,
+                filename: rawName,
+                kind: 'video',
+                playback: 'hls',
+                streamPath: '/api/library/watch-3/stream',
+                size: 100,
+              },
+              displayTitle: 'S01E02',
+              parsedYear: 2025,
+              season: 1,
+              episode: 2,
+              source: 'stream',
+              status: 'streaming',
+              progress: 0.2,
+              downloadId: 3,
+              historyUrl: url,
+              watched: false,
+              lastActivityMs: 1,
+              historyProgress: 0.2,
+              duration: 600,
+            },
+          ],
+        },
+      ],
+      filesCount: 1,
+      totalSize: 100,
+      thumbnailVersion: 1,
+    })
+
+    const { container } = renderPage('/')
+
+    expect(await screen.findByText('Dexter: Resurrection')).toBeInTheDocument()
+    expect(screen.getByText('S01E02 · Camera Shy')).toBeInTheDocument()
+    expect(screen.queryByText(rawName)).not.toBeInTheDocument()
+    expect(
+      container.querySelector('img[src="https://example.test/dexter-poster.jpg"]'),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Resume Dexter: Resurrection' })).toBeInTheDocument()
   })
 
   it('clears and marks continue watching progress from the shelf', async () => {

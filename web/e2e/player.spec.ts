@@ -35,7 +35,7 @@ test('plays a local MP4, persists progress, resumes, and exposes player overlays
   const entry = await libraryEntry(page, 'E2E.Direct.mp4')
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
-  await expect(page.getByRole('heading', { name: 'E2E.Direct.mp4' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Direct' })).toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
@@ -121,7 +121,7 @@ test('exposes audio and quality menus for HLS playback', async ({ page, isMobile
   })
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
-  await expect(page.getByRole('heading', { name: 'E2E.Multi.Audio.mkv' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Multi Audio' })).toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
@@ -146,7 +146,7 @@ test('falls back to compatibility HLS when direct MP4 playback fails', async ({
   const entry = await libraryEntry(page, 'E2E.Direct.mp4')
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
-  await expect(page.getByRole('heading', { name: 'E2E.Direct.mp4' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Direct' })).toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
@@ -214,7 +214,8 @@ test('auto-advances a linked local episode queue through next-up', async ({ page
   const second = entries.find(item => item.name === 'E2E.Show.S01E02.mp4')!
 
   await page.goto(`/player?library=${encodeURIComponent(first.id)}`)
-  await expect(page.getByRole('heading', { name: 'E2E.Show.S01E01.mp4' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Local Show' })).toBeVisible()
+  await expect(page.getByText('S01E01 · First Episode')).toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
@@ -230,7 +231,8 @@ test('auto-advances a linked local episode queue through next-up', async ({ page
   await expect(page).toHaveURL(new RegExp(`/player\\?library=${encodeURIComponent(second.id)}`), {
     timeout: 15_000,
   })
-  await expect(page.getByRole('heading', { name: 'E2E.Show.S01E02.mp4' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Local Show' })).toBeVisible()
+  await expect(page.getByText('S01E02 · Second Episode')).toBeVisible()
 })
 
 test('double-tap seeks in mobile touch mode', async ({ page, isMobile }) => {
@@ -240,7 +242,7 @@ test('double-tap seeks in mobile touch mode', async ({ page, isMobile }) => {
   const entry = await libraryEntry(page, 'E2E.Direct.mp4')
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
-  await expect(page.getByRole('heading', { name: 'E2E.Direct.mp4' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'E2E Direct' })).toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)

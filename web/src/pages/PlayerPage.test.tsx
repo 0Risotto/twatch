@@ -73,6 +73,9 @@ describe('PlayerPage media modes', () => {
   it('renders video for a movie file', () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     expect(container.querySelector('video')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Back 10 seconds' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Forward 10 seconds' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy stream URL' })).not.toBeInTheDocument()
   })
 
   it('routes an MKV through the local transcode player', () => {

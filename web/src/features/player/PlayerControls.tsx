@@ -10,6 +10,8 @@ import {
   Pause,
   PictureInPicture2,
   Play,
+  RotateCcw,
+  RotateCw,
   SkipBack,
   SkipForward,
   Upload,
@@ -59,6 +61,7 @@ interface PlayerControlsProps {
   getCachedThumbnail?: (time: number) => string | null
   prefetchThumbnail?: (time: number) => void
   onToggle: () => void
+  onSkip: (delta: number) => void
   onSeek: (time: number) => void
   onPrev: () => void
   onNext: () => void
@@ -88,11 +91,12 @@ function iconButton(active = false) {
 }
 
 /** Prev/next live directly on the video: no button surface at all. */
-function ghostIcon() {
+function ghostIcon(className?: string) {
   return cn(
     'grid size-9 place-items-center rounded-[10px] text-white/75 transition-[color,transform,opacity]',
     'hover:bg-white/8 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50',
     'disabled:pointer-events-none disabled:opacity-30',
+    className,
   )
 }
 
@@ -101,7 +105,7 @@ function PlayerClockReadout({ clock, duration }: { clock: PlayerClock; duration:
   const { elapsed, remaining } = formatPlaybackTimes(currentTime, duration)
   return (
     <span
-      className="ml-1 whitespace-nowrap font-mono text-xs tabular text-white/85 sm:text-[13px]"
+      className="ml-0.5 whitespace-nowrap font-mono text-[11px] tabular text-white/85 sm:ml-1 sm:text-[13px]"
       title={`${formatTime(duration)} total`}
     >
       {elapsed}
@@ -134,6 +138,7 @@ export function PlayerControls({
   getCachedThumbnail,
   prefetchThumbnail,
   onToggle,
+  onSkip,
   onSeek,
   onPrev,
   onNext,
@@ -193,7 +198,7 @@ export function PlayerControls({
         prefetchThumbnail={prefetchThumbnail}
       />
 
-      <div className="mt-2 flex items-center gap-1.5 sm:gap-2.5">
+      <div className="mt-2 flex items-center gap-1 sm:gap-2.5">
         <button
           type="button"
           className={ghostIcon()}
@@ -210,6 +215,30 @@ export function PlayerControls({
         <button
           type="button"
           className={ghostIcon()}
+          onClick={() => onSkip(-10)}
+          aria-label="Back 10 seconds"
+          title="Back 10s (J)"
+        >
+          <span className="relative grid place-items-center">
+            <RotateCcw className="size-5" />
+            <span className="absolute text-[7px] font-bold tracking-[-0.02em]">10</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={ghostIcon()}
+          onClick={() => onSkip(10)}
+          aria-label="Forward 10 seconds"
+          title="Forward 10s (L)"
+        >
+          <span className="relative grid place-items-center">
+            <RotateCw className="size-5" />
+            <span className="absolute text-[7px] font-bold tracking-[-0.02em]">10</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={ghostIcon('hidden sm:grid')}
           onClick={onPrev}
           disabled={!hasPrev}
           aria-label="Previous file"
@@ -219,7 +248,7 @@ export function PlayerControls({
         </button>
         <button
           type="button"
-          className={ghostIcon()}
+          className={ghostIcon('hidden sm:grid')}
           onClick={onNext}
           disabled={!hasNext}
           aria-label="Next file"
@@ -228,7 +257,7 @@ export function PlayerControls({
           <SkipForward className="size-5" />
         </button>
 
-        <div className="ml-1 flex items-center gap-1">
+        <div className="ml-1 hidden items-center gap-1 sm:flex">
           <button
             type="button"
             className={iconButton()}
@@ -254,14 +283,17 @@ export function PlayerControls({
 
         <PlayerClockReadout clock={clock} duration={state.duration} />
 
-        {bufferingVisible && (
-          <span className="ml-2 hidden items-center gap-1.5 text-[11px] text-white/60 sm:flex">
-            <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
-            buffering
-          </span>
-        )}
-
         <div className="ml-auto flex items-center gap-1" ref={menuRef}>
+          {bufferingVisible && (
+            <span
+              role="status"
+              aria-label="Buffering"
+              title="Buffering"
+              className="grid size-5 shrink-0 place-items-center text-white/60"
+            >
+              <span className="size-3 animate-spin rounded-full border-2 border-white/20 border-t-white/80" />
+            </span>
+          )}
           <div className="relative">
             <button
               type="button"

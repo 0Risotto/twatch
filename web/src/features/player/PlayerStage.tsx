@@ -1,16 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import {
-  Copy,
-  ListVideo,
-  Loader2,
-  Maximize2,
-  Pause,
-  Play,
-  TriangleAlert,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Copy, ListVideo, Maximize2, Pause, Play, TriangleAlert, Upload, X } from 'lucide-react'
 import { m } from 'motion/react'
 import type { RefObject } from 'react'
 
@@ -31,9 +21,11 @@ import { trackPreferenceKey } from './playbackTrack'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
+import { compactPlayerTitle } from './playerTitle'
 import { PluginOverlay } from './PluginOverlay'
 import { useMediaChapters } from './useMediaChapters'
 import type { useMediaPlayer } from './useMediaPlayer'
+import { usePlayerHeading } from './usePlayerHeading'
 import { usePlayerTouchGestures } from './usePlayerTouchGestures'
 import type { useSubtitleTracks } from './useSubtitleTracks'
 
@@ -355,7 +347,6 @@ export function PlayerStage({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
   const [bufferAhead, setBufferAhead] = useState(0)
   const [showBuffering, setShowBuffering] = useState(false)
-  const [hasStarted, setHasStarted] = useState(false)
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
@@ -373,6 +364,7 @@ export function PlayerStage({
     () => new Map(queueDetails.map(detail => [detail.index, detail])),
     [queueDetails],
   )
+  const heading = usePlayerHeading(track)
   const nextQueueFile = queueIndex >= 0 ? (queue[queueIndex + 1] ?? null) : null
   const nextThumbnail = nextQueueFile
     ? (detailByIndex.get(nextQueueFile.index)?.thumbnail ?? null)
@@ -577,14 +569,6 @@ export function PlayerStage({
     const timer = window.setTimeout(() => setShowBuffering(true), 700)
     return () => window.clearTimeout(timer)
   }, [state.error, state.paused, state.waiting])
-
-  useEffect(() => {
-    setHasStarted(false)
-  }, [track.key])
-
-  useEffect(() => {
-    if (!state.paused && !state.waiting) setHasStarted(true)
-  }, [state.paused, state.waiting])
 
   const toggleFullscreen = () =>
     player.toggleFullscreen(compact ? containerRef.current : document.documentElement)
@@ -823,12 +807,16 @@ export function PlayerStage({
             </div>
           )}
           <div className={cn('text-center', compact ? 'max-w-[14rem]' : 'max-w-lg')}>
-            <p className={cn('truncate font-semibold text-white', compact ? 'text-xs' : 'text-sm')}>
-              {track.title}
+            <p
+              className={cn('truncate font-semibold text-white', compact ? 'text-xs' : 'text-base')}
+            >
+              {heading.title}
             </p>
-            <p className={cn('mt-1 truncate text-white/55', compact ? 'text-[10px]' : 'text-xs')}>
-              {track.subtitle}
-            </p>
+            {heading.subtitle && (
+              <p className={cn('mt-1 truncate text-white/55', compact ? 'text-[10px]' : 'text-xs')}>
+                {heading.subtitle}
+              </p>
+            )}
           </div>
           {track.media.playback === 'hls' ? (
             <VideoSurface
@@ -867,34 +855,6 @@ export function PlayerStage({
         >
           <img src={streamUrl} alt={track.title} className="max-h-full max-w-full object-contain" />
         </a>
-      )}
-
-      {showBuffering && (
-        <div
-          role="status"
-          aria-label="Buffer health"
-          title="Playback buffer ahead"
-          className="pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border border-[var(--warning)]/40 bg-black/70 px-2.5 py-1 font-mono text-[10px] text-[var(--warning)] shadow-lg backdrop-blur sm:right-7"
-        >
-          <span className="size-1.5 rounded-full bg-[var(--warning)]" />
-          <span>Buffering…</span>
-        </div>
-      )}
-
-      {showBuffering && !hasStarted && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div
-            className={cn(
-              'flex items-center justify-center gap-2 rounded-full border border-white/10 bg-black/55 font-semibold uppercase tracking-[0.08em] text-white/75 shadow-lg backdrop-blur-md',
-              compact ? 'px-3 py-2 text-[9px]' : 'px-4 py-2.5 text-[10px]',
-            )}
-          >
-            <Loader2
-              className={cn('animate-spin text-white/85', compact ? 'size-3.5' : 'size-4')}
-            />
-            <span>Loading stream</span>
-          </div>
-        </div>
       )}
 
       {state.error && (
@@ -966,7 +926,7 @@ export function PlayerStage({
       )}
 
       {!compact && resumedNotice && (
-        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-[8px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
+        <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-[8px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
           <span>Resumed playback</span>
           <button
             type="button"
@@ -974,7 +934,7 @@ export function PlayerStage({
               player.seek(0)
               setResumedNotice(false)
             }}
-            className="rounded-[4px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+            className="whitespace-nowrap rounded-[4px] bg-white/12 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
           >
             Start over
           </button>
@@ -1084,7 +1044,9 @@ export function PlayerStage({
                   )}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-semibold text-white">{track.title}</p>
+                  <p className="truncate text-[11px] font-semibold text-white">
+                    {compactPlayerTitle(heading)}
+                  </p>
                   <CompactPlayerClock clock={player.clock} duration={state.duration} />
                 </div>
                 {onExpand && (
@@ -1145,6 +1107,7 @@ export function PlayerStage({
                 getCachedThumbnail={getCachedThumbnail}
                 prefetchThumbnail={prefetchThumbnail}
                 onToggle={player.toggle}
+                onSkip={player.skip}
                 onSeek={player.seek}
                 onPrev={onPrev}
                 onNext={onNext}

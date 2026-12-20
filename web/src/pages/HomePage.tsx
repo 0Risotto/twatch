@@ -11,6 +11,7 @@ import type {
   MediaType,
   PluginSummary,
 } from '@/types/api'
+import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
 import { formatTime } from '@/lib/format'
@@ -27,6 +28,12 @@ import { PageHeader } from '@/components/PageHeader'
 
 import { CatalogSearchExperience } from '@/features/catalog/CatalogSearchExperience'
 import { CatalogPoster, pluginName, typeLabel } from '@/features/catalog/catalogUi'
+import { LibraryPoster } from '@/features/library/LibraryPoster'
+import {
+  episodeCode as episodeCodeFor,
+  type PlayerHeading,
+  playerHeadingFromName,
+} from '@/features/player/playerTitle'
 
 const CatalogItemDialog = lazy(() =>
   import('@/features/catalog/CatalogItemDialog').then(module => ({
@@ -54,20 +61,76 @@ function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: Catalog
   )
 }
 
-function episodeCode(name: string): string | null {
-  const match = name.match(/(?:^|[\s._-])s(\d{1,2})[\s._-]*e(\d{1,3})(?=$|[\s._-])/i)
-  if (!match) return null
-  return `S${match[1].padStart(2, '0')}E${match[2].padStart(2, '0')}`
+interface ContinueLibraryMatch {
+  group: LibraryGroupView
+  file: LibraryFileView
+}
+
+function matchContinueLibrary(
+  entry: ContinueWatchingItem,
+  groups: LibraryGroupView[],
+): ContinueLibraryMatch | null {
+  for (const group of groups) {
+    for (const file of group.files) {
+      if (entry.libraryId && file.id === entry.libraryId) return { group, file }
+      if (entry.url && file.historyUrl === entry.url) return { group, file }
+    }
+  }
+  const base = (entry.subtitle.split(/[\\/]/).pop() ?? entry.subtitle).toLowerCase()
+  for (const group of groups) {
+    for (const file of group.files) {
+      if (file.name.toLowerCase() === base) return { group, file }
+    }
+  }
+  return null
+}
+
+function continueHeading(
+  entry: ContinueWatchingItem,
+  match: ContinueLibraryMatch | null,
+): PlayerHeading {
+  const fromSubtitle = playerHeadingFromName(entry.subtitle || entry.title)
+  const fromTitle = playerHeadingFromName(entry.title || entry.subtitle)
+  if (match) {
+    const { group, file } = match
+    const link = file.catalogLink
+    const series =
+      group.kind === 'series' ||
+      group.kind === 'anime' ||
+      link?.mediaType === 'series' ||
+      link?.mediaType === 'anime' ||
+      file.season != null ||
+      file.episode != null
+    if (!series) return { title: group.title, subtitle: null }
+    const code =
+      episodeCodeFor(file.season ?? link?.season, file.episode ?? link?.episode) ??
+      fromSubtitle.subtitle?.split(' · ')[0] ??
+      fromTitle.subtitle?.split(' · ')[0] ??
+      null
+    const episodeTitle =
+      link?.episodeTitle ??
+      (fromSubtitle.subtitle?.includes(' · ')
+        ? fromSubtitle.subtitle.split(' · ').slice(1).join(' · ')
+        : null)
+    return {
+      title: group.title,
+      subtitle: code ? (episodeTitle ? `${code} · ${episodeTitle}` : code) : episodeTitle,
+    }
+  }
+  if (fromSubtitle.subtitle) return fromSubtitle
+  return fromTitle.title ? fromTitle : fromSubtitle
 }
 
 function ContinueWatchingShelf({
   entries,
+  groups,
   busy,
   onResume,
   onClear,
   onMarkWatched,
 }: {
   entries: ContinueWatchingItem[]
+  groups: LibraryGroupView[]
   busy: string | null
   onResume: (entry: ContinueWatchingItem) => Promise<void>
   onClear: (entry: ContinueWatchingItem) => Promise<void>
@@ -86,7 +149,12 @@ function ContinueWatchingShelf({
       <div className="-mx-2 snap-x snap-mandatory overflow-x-auto pb-2">
         <div className="flex gap-4 px-2">
           {entries.map(entry => {
-            const code = episodeCode(entry.subtitle)
+            const match = matchContinueLibrary(entry, groups)
+            const heading = continueHeading(entry, match)
+            const code =
+              heading.subtitle?.startsWith('S') || heading.subtitle?.startsWith('Special ')
+                ? heading.subtitle.split(' · ')[0]
+                : null
             const resumeBusy = busy === `resume:${entry.id}`
             const clearBusy = busy === `clear:${entry.id}`
             const watchedBusy = busy === `watched:${entry.id}`
@@ -95,13 +163,17 @@ function ContinueWatchingShelf({
               <div key={entry.id} className="group relative w-[184px] shrink-0 snap-start">
                 <button
                   type="button"
-                  aria-label={`Resume ${entry.title}`}
+                  aria-label={`Resume ${heading.title}`}
                   disabled={entryBusy}
                   onClick={() => void onResume(entry)}
                   className="w-full text-left align-top disabled:opacity-70"
                 >
                   <div className="relative aspect-[2/3] overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] shadow-[var(--shadow-sm)] transition-[transform,border-color] duration-200 group-hover:-translate-y-1 group-hover:border-[var(--border-strong)]">
-                    <CoverArt title={entry.title} className="h-full w-full" />
+                    {match ? (
+                      <LibraryPoster group={match.group} files={[match.file]} />
+                    ) : (
+                      <CoverArt title={heading.title} className="h-full w-full" />
+                    )}
                     {code && (
                       <span className="absolute left-2 top-2 rounded-[5px] border border-white/10 bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white/90 backdrop-blur">
                         {code}
@@ -127,9 +199,13 @@ function ContinueWatchingShelf({
                     </div>
                   </div>
                   <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
-                    {entry.title}
+                    {heading.title}
                   </p>
-                  <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{entry.subtitle}</p>
+                  {heading.subtitle && (
+                    <p className="mt-1 truncate text-[11px] text-[var(--muted)]">
+                      {heading.subtitle}
+                    </p>
+                  )}
                   <p className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--faint)]">
                     <span>
                       {formatTime(entry.position)} / {formatTime(entry.duration)}
@@ -143,7 +219,7 @@ function ContinueWatchingShelf({
                   {entry.source === 'download' && entry.url && (
                     <button
                       type="button"
-                      aria-label={`Mark ${entry.title} watched`}
+                      aria-label={`Mark ${heading.title} watched`}
                       title="Mark watched"
                       disabled={entryBusy}
                       onClick={() => void onMarkWatched(entry)}
@@ -158,7 +234,7 @@ function ContinueWatchingShelf({
                   )}
                   <button
                     type="button"
-                    aria-label={`Clear progress for ${entry.title}`}
+                    aria-label={`Clear progress for ${heading.title}`}
                     title="Clear progress"
                     disabled={entryBusy}
                     onClick={() => void onClear(entry)}
@@ -244,6 +320,12 @@ export function HomePage() {
     queryKey: ['continue-watching'],
     queryFn: api.continueWatching,
     staleTime: 0,
+  })
+  const libraryGroups = useQuery({
+    queryKey: ['library-groups'],
+    queryFn: api.libraryGroups,
+    staleTime: 10_000,
+    retry: false,
   })
   const continueEntries = continueWatching.data ?? []
 
@@ -363,6 +445,7 @@ export function HomePage() {
         {continueEntries.length > 0 && (
           <ContinueWatchingShelf
             entries={continueEntries}
+            groups={libraryGroups.data?.groups ?? []}
             busy={resuming}
             onResume={resume}
             onClear={clearProgress}

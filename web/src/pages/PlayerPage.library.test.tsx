@@ -53,8 +53,9 @@ describe('PlayerPage library playback', () => {
 
     await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
     expect(library).toHaveBeenCalled()
-    expect(container.textContent).toContain('Movie.mkv')
-    expect(container.textContent).toContain('Local library')
+    expect(container.textContent).toContain('Movie')
+    expect(container.textContent).not.toContain('Movie.mkv')
+    expect(container.textContent).not.toContain('Local library')
     expect(container.textContent).not.toContain('Stream health')
   })
 
@@ -131,8 +132,7 @@ describe('PlayerPage library playback', () => {
       return node!
     })
     fireEvent.click(secondEpisode)
-    await waitFor(() =>
-      expect(container.querySelector('h1')?.textContent).toContain('Episode2.mkv'),
-    )
+    await waitFor(() => expect(container.querySelector('h1')?.textContent).toContain('Demo Show'))
+    expect(container.textContent).toContain('S01E02 · Second Episode')
   })
 })
