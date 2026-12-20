@@ -124,6 +124,7 @@ export function useSubtitleTracks(
   containerRef: RefObject<HTMLElement | null>,
   subtitleCanvasRef: RefObject<HTMLCanvasElement | null>,
   externalSubtitle: ExternalSubtitle | null,
+  offset = 0,
 ) {
   const preferenceKey = trackPreferenceKey(track)
   const torrentId = track?.torrentId ?? null
@@ -256,6 +257,8 @@ export function useSubtitleTracks(
   const tracksRef = useRef(tracks)
   tracksRef.current = tracks
   const jassubRef = useRef<JASSUBType | null>(null)
+  const timingOffsetRef = useRef(offset - delay)
+  timingOffsetRef.current = offset - delay
 
   const selectedTrack = tracks.find(track => track.name === selected) ?? null
   const selectedIndex = selectedTrack?.index ?? null
@@ -363,10 +366,16 @@ export function useSubtitleTracks(
           base = { start: cue.startTime, end: cue.endTime }
           baseTimes.current.set(cue, base)
         }
-        const start = Math.max(0, base.start + delay)
-        const end = Math.max(start + 0.05, base.end + delay)
-        cue.startTime = start
-        cue.endTime = end
+        const shiftedStart = base.start + delay - offset
+        const shiftedEnd = base.end + delay - offset
+        if (shiftedEnd <= 0) {
+          cue.startTime = 0
+          cue.endTime = 0
+        } else {
+          const start = Math.max(0, shiftedStart)
+          cue.startTime = start
+          cue.endTime = Math.max(start + 0.05, shiftedEnd)
+        }
         const positionable = cue as VTTCue
         if (positionable.line === 'auto') {
           // Lift browser-default bottom cues above the player controls and edge.
@@ -375,7 +384,7 @@ export function useSubtitleTracks(
         }
       }
     }
-  }, [delay, mediaRef])
+  }, [delay, mediaRef, offset])
 
   const syncNativeModes = useCallback(() => {
     const media = mediaRef.current
@@ -463,7 +472,7 @@ export function useSubtitleTracks(
           wasmUrl: assetUrl(wasmUrl),
           legacyWasmUrl: assetUrl(legacyWasmUrl),
           modernWasmUrl: assetUrl(modernWasmUrl),
-          timeOffset: 0,
+          timeOffset: timingOffsetRef.current,
           availableFonts: {
             'liberation sans': assetUrl(defaultFontUrl),
             arial: assetUrl(defaultFontUrl),
@@ -537,18 +546,20 @@ export function useSubtitleTracks(
     torrentId,
   ])
 
-  // JASSUB reads its offset property on every render tick.
+  // JASSUB adds timeOffset to the video clock; invert delay so positive delay
+  // means later subtitles, matching the native <track> cue behavior.
   useEffect(() => {
     const instance = jassubRef.current
     const video = mediaRef.current
     if (!instance || !video) return
-    ;(instance as JASSUBType & { timeOffset: number }).timeOffset = delay
+    const timingOffset = offset - delay
+    ;(instance as JASSUBType & { timeOffset: number }).timeOffset = timingOffset
     try {
-      instance.setCurrentTime(video.paused, video.currentTime + delay, video.playbackRate)
+      instance.setCurrentTime(video.paused, video.currentTime + timingOffset, video.playbackRate)
     } catch {
       // The worker may still be initializing.
     }
-  }, [delay, mediaRef, selectedIndex, selectedIsAss, streamPath])
+  }, [delay, mediaRef, offset, selectedIndex, selectedIsAss, streamPath])
 
   // Cues arrive after metadata; listen for track load events as they land.
   useEffect(() => {

@@ -924,6 +924,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     containerRef,
     subtitleCanvasRef,
     externalSubtitle,
+    hlsActive ? hlsOffset : 0,
   )
 
   const cycleSubtitles = useCallback(() => {

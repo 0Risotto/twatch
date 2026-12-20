@@ -37,6 +37,7 @@ const mockState = vi.hoisted(() => {
     constructor(options: Record<string, unknown>) {
       super()
       this.options = options
+      this.timeOffset = Number(options.timeOffset ?? 0)
       instances.push(this)
     }
   }
@@ -110,7 +111,7 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(instance.options.canvas).toBe(canvasRef.current)
 
     act(() => result.current.adjustDelay(1.5))
-    await waitFor(() => expect(instance.timeOffset).toBe(1.5))
+    await waitFor(() => expect(instance.timeOffset).toBe(-1.5))
     expect(mockState.instances).toHaveLength(1)
   })
 
@@ -371,6 +372,63 @@ describe('useSubtitleTracks ASS rendering', () => {
     })
     expect(containerRef.current.style.getPropertyValue('--subtitle-bg')).toBe('rgba(0, 0, 0, 0.92)')
     expect(containerRef.current.style.getPropertyValue('--subtitle-shadow')).toBe('none')
+  })
+
+  it('shifts native subtitle cues by the HLS media offset', async () => {
+    const media = document.createElement('video')
+    const cues = [{ startTime: 130, endTime: 140, line: 'auto', snapToLines: true }]
+    Object.defineProperty(media, 'textTracks', {
+      value: [{ mode: 'disabled', cues }],
+    })
+    const mediaRef = { current: media as HTMLMediaElement | null }
+    const containerRef = { current: document.createElement('div') }
+    const canvasRef = { current: document.createElement('canvas') }
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+        120,
+      ),
+    )
+
+    act(() => result.current.adjustDelay(0.5))
+
+    await waitFor(() => expect(cues[0].startTime).toBe(10.5))
+    expect(cues[0].endTime).toBe(20.5)
+  })
+
+  it('accounts for the HLS media offset when rendering ASS subtitles', async () => {
+    mockState.instances.length = 0
+    const media = document.createElement('video')
+    media.currentTime = 5
+    const ref = {
+      media,
+      mediaRef: { current: media as HTMLMediaElement | null },
+      containerRef: { current: document.createElement('div') },
+      canvasRef: { current: document.createElement('canvas') },
+    }
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack(download),
+        ref.mediaRef,
+        ref.containerRef,
+        ref.canvasRef,
+        null,
+        120,
+      ),
+    )
+
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    const instance = mockState.instances[0]
+    expect(instance.options.timeOffset).toBe(120)
+    expect(instance.timeOffset).toBe(120)
+
+    act(() => result.current.adjustDelay(2))
+    await waitFor(() => expect(instance.timeOffset).toBe(118))
+    expect(instance.setCurrentTime).toHaveBeenCalledWith(true, 123, 1)
   })
 
   it('passes external ASS content to JASSUB and exposes a native fallback track', async () => {
