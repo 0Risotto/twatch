@@ -17,7 +17,7 @@ export function SettingsSection({
   id?: string
   icon: React.ReactNode
   title: string
-  description: string
+  description?: React.ReactNode
   children: React.ReactNode
   action?: React.ReactNode
   collapsible?: boolean
@@ -45,9 +45,11 @@ export function SettingsSection({
             {iconBadge}
             <span className="min-w-0">
               <span className="block text-[15px] font-semibold text-[var(--fg)]">{title}</span>
-              <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
-                {description}
-              </span>
+              {description ? (
+                <span className="mt-0.5 block text-xs leading-relaxed text-[var(--muted)]">
+                  {description}
+                </span>
+              ) : null}
             </span>
             <ChevronDown
               className={cn(
@@ -61,7 +63,9 @@ export function SettingsSection({
             {iconBadge}
             <div>
               <h2 className="text-[15px] font-semibold text-[var(--fg)]">{title}</h2>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
+              {description ? (
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
+              ) : null}
             </div>
           </div>
         )}

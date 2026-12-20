@@ -82,7 +82,7 @@ interface SwitchProps {
   checked: boolean
   onChange: (checked: boolean) => void
   label: string
-  description?: string
+  description?: React.ReactNode
   disabled?: boolean
 }
 
@@ -126,7 +126,7 @@ export function Field({
   className,
 }: {
   label: string
-  hint?: string
+  hint?: React.ReactNode
   children: React.ReactNode
   className?: string
 }) {

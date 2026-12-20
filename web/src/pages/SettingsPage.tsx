@@ -6,7 +6,6 @@ import {
   Database,
   ExternalLink,
   Gauge,
-  Monitor,
   Palette,
   Power,
   RefreshCw,
@@ -64,6 +63,14 @@ function tabForHash(hash: string): SettingsTab | null {
     default:
       return null
   }
+}
+
+function Highlight({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-1 py-0.5 font-mono text-[11px] text-[var(--fg)]">
+      {children}
+    </span>
+  )
 }
 
 export function SettingsPage() {
@@ -507,7 +514,9 @@ export function SettingsPage() {
             id="appearance"
             icon={<Palette className="size-4" />}
             title="Appearance"
-            description="Light and dark palettes."
+            description="Theme."
+            collapsible
+            defaultOpen={false}
             action={
               <div className="flex items-center gap-2">
                 <div
@@ -572,7 +581,7 @@ export function SettingsPage() {
             <SettingsSection
               icon={<Sparkles className="size-4" />}
               title="Motion"
-              description="Page and ambient animation."
+              description="Animation."
             >
               <SegmentedControl
                 options={[
@@ -593,7 +602,7 @@ export function SettingsPage() {
           id="plugins"
           icon={<Sparkles className="size-4" />}
           title="Plugins"
-          description="Local JavaScript catalog plugins."
+          description="Catalog plugins."
           action={
             <Button
               variant="ghost"
@@ -608,10 +617,8 @@ export function SettingsPage() {
         >
           <div className="mb-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
             <p className="text-sm font-semibold text-[var(--fg)]">Install from repository</p>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">
-              Use a local repository directory or an HTTPS{' '}
-              <span className="font-mono">index.json</span>. HTTP is allowed only on localhost.
-              Preview before installing.
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Local path or HTTPS <Highlight>index.json</Highlight>.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <TextInput
@@ -727,12 +734,12 @@ export function SettingsPage() {
               ))}
             </div>
           ) : (
-            <div className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] leading-relaxed text-[var(--muted)]">
-              No plugins installed. Add a plugin folder under{' '}
-              <span className="break-all font-mono text-[var(--fg)]">
-                {config?.pluginsDir ?? 'the twatch config directory'}
-              </span>{' '}
-              and press Rescan.
+            <div className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-5 text-xs text-[var(--muted)]">
+              No plugins. Add one in{' '}
+              <span className="break-all">
+                <Highlight>{config?.pluginsDir ?? 'config/plugins'}</Highlight>
+              </span>
+              .
             </div>
           )}
         </SettingsSection>
@@ -740,11 +747,7 @@ export function SettingsPage() {
 
       {activeTab === 'system' && (
         <div className="grid gap-6 lg:grid-cols-2">
-          <SettingsSection
-            icon={<Server className="size-4" />}
-            title="Engine"
-            description="Local Rust daemon."
-          >
+          <SettingsSection icon={<Server className="size-4" />} title="Engine">
             <dl className="space-y-3 text-[13px]">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[var(--muted)]">Connection</dt>
@@ -765,85 +768,25 @@ export function SettingsPage() {
             </dl>
           </SettingsSection>
 
-          <SettingsSection
-            icon={<SlidersHorizontal className="size-4" />}
-            title="Torrent uploads"
-            description="Control seeding and cap upload bandwidth."
-          >
-            <div className="space-y-5">
-              <Switch
-                checked={config?.seedAfterCompletion ?? true}
-                disabled={savingSeeding}
-                onChange={checked => void saveSeedSettings(checked)}
-                label="Seed completed downloads"
-                description="Keep finished torrents active so peers can download from you. Turn off to stop seeding after completion."
-              />
-              <Field
-                label="Upload limit (KiB/s)"
-                hint="0 means unlimited. Applied globally through the torrent engine rate limiter."
-              >
-                <div className="flex items-center gap-2">
-                  <TextInput
-                    aria-label="Upload limit in KiB per second"
-                    type="number"
-                    min={0}
-                    step={64}
-                    value={uploadLimit}
-                    onChange={event => setUploadLimit(event.target.value)}
-                  />
-                  <Button
-                    variant="secondary"
-                    loading={savingUploadLimit}
-                    onClick={() => void saveUploadLimit()}
+          <SettingsSection icon={<Database className="size-4" />} title="Local data">
+            <div className="flex flex-wrap gap-2">
+              {['history.json', 'plugins-state.json', 'server-token', 'torrent session'].map(
+                name => (
+                  <span
+                    key={name}
+                    className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 font-mono text-[11px] font-medium text-[var(--fg)]"
                   >
-                    Apply
-                  </Button>
-                </div>
-              </Field>
-              <Field
-                label="Stop seeding at ratio"
-                hint="0 keeps seeding until you stop it. Torrent uploads stop automatically once uploaded / downloaded reaches this ratio."
-              >
-                <div className="flex items-center gap-2">
-                  <TextInput
-                    aria-label="Stop seeding at ratio"
-                    type="number"
-                    min={0}
-                    max={1000}
-                    step={0.1}
-                    value={ratioLimit}
-                    onChange={event => setRatioLimit(event.target.value)}
-                  />
-                  <Button
-                    variant="secondary"
-                    loading={savingRatioLimit}
-                    onClick={() => void saveRatioLimit()}
-                  >
-                    Apply
-                  </Button>
-                </div>
-              </Field>
+                    {name}
+                  </span>
+                ),
+              )}
             </div>
-          </SettingsSection>
-
-          <SettingsSection
-            icon={<Users className="size-4" />}
-            title="Watch parties"
-            description="App-to-app rooms where every device plays its own local copy or torrent download."
-          >
-            <Switch
-              checked={config?.watchPartyEnabled ?? false}
-              disabled={savingParty}
-              onChange={checked => void saveWatchParty(checked)}
-              label="Enable watch parties"
-              description="Invite links paste into another twatch app. Only tiny sync metadata crosses the public link; the host never streams video through the tunnel. Disruptive actions wait for the least-progressed participant. Off by default; turning it off closes active rooms."
-            />
           </SettingsSection>
 
           <SettingsSection
             icon={<ExternalLink className="size-4" />}
             title="Public invite links"
-            description="Fallback HTTPS origin for invite links when no managed tunnel is live. A running managed tunnel is used automatically."
+            description="Fallback URL."
           >
             <div className="space-y-4">
               <Switch
@@ -851,11 +794,15 @@ export function SettingsPage() {
                 disabled={savingPublicLinks}
                 onChange={checked => void savePublicLinks(checked)}
                 label="Use public invite links"
-                description="Generate invite links with the public base URL instead of the current origin."
+                description="Use fallback base URL."
               />
               <Field
                 label="Public base URL"
-                hint="HTTPS only, no path. Example: https://party.example.com"
+                hint={
+                  <>
+                    <Highlight>https://host</Highlight> · no path
+                  </>
+                }
               >
                 <div className="flex items-center gap-2">
                   <TextInput
@@ -880,17 +827,16 @@ export function SettingsPage() {
           <SettingsSection
             icon={<Server className="size-4" />}
             title="Public tunnels"
-            description="Managed provider adapters. The temporary quick tunnel needs no account or token; credentials for other adapters stay local and write-only."
+            description="Managed sharing."
           >
             <div className="space-y-4">
               {(tunnel.data?.adapters.length ?? 0) === 0 ? (
-                <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs leading-relaxed text-[var(--muted)]">
-                  No tunnel adapters installed. Place executable adapters in{' '}
-                  <span className="break-all font-mono text-[var(--fg)]">
-                    {tunnel.data?.adaptersDir ?? 'config/tunnels'}
+                <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs text-[var(--muted)]">
+                  No adapters in{' '}
+                  <span className="break-all">
+                    <Highlight>{tunnel.data?.adaptersDir ?? 'config/tunnels'}</Highlight>
                   </span>
-                  . Each adapter answers <span className="font-mono">describe</span> and{' '}
-                  <span className="font-mono">run</span> using the JSON-lines protocol.
+                  .
                 </p>
               ) : (
                 <>
@@ -914,11 +860,6 @@ export function SettingsPage() {
                     if (!adapter) return null
                     return (
                       <>
-                        {adapter.description && (
-                          <p className="text-xs leading-relaxed text-[var(--muted)]">
-                            {adapter.description}
-                          </p>
-                        )}
                         {adapter.fields.map(field => (
                           <Field
                             key={field.key}
@@ -986,34 +927,37 @@ export function SettingsPage() {
                                 : 'bg-[var(--faint)]',
                         )}
                       />
-                      {tunnel.data?.state === 'live'
-                        ? `Live at ${tunnel.data.publicUrl}`
-                        : tunnel.data?.state === 'starting'
-                          ? 'Starting tunnel…'
-                          : tunnel.data?.state === 'error'
-                            ? (tunnel.data.message ?? 'Tunnel error')
-                            : 'Stopped'}
+                      {tunnel.data?.state === 'live' && tunnel.data.publicUrl ? (
+                        <>
+                          Live at{' '}
+                          <a
+                            href={tunnel.data.publicUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="break-all font-mono text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"
+                          >
+                            {tunnel.data.publicUrl}
+                          </a>
+                        </>
+                      ) : tunnel.data?.state === 'starting' ? (
+                        'Starting tunnel…'
+                      ) : tunnel.data?.state === 'error' ? (
+                        (tunnel.data.message ?? 'Tunnel error')
+                      ) : (
+                        'Stopped'
+                      )}
                     </p>
                   </div>
                   {!config?.watchPartyEnabled && (
-                    <p className="text-[11px] text-[var(--muted)]">
-                      Enable watch parties first to start a public tunnel.
-                    </p>
+                    <p className="text-[11px] text-[var(--muted)]">Enable watch parties first.</p>
                   )}
                 </>
               )}
             </div>
           </SettingsSection>
 
-          <SettingsSection
-            icon={<Gauge className="size-4" />}
-            title="Streaming buffer"
-            description="Read-ahead target for active torrent streams."
-          >
-            <Field
-              label="Buffer target (MiB)"
-              hint="Torrent prefetch pauses once every active stream is this far ahead and resumes around 3/8 of the target. Range 8–2048 MiB."
-            >
+          <SettingsSection icon={<Gauge className="size-4" />} title="Streaming buffer">
+            <Field label="Buffer target (MiB)" hint="8–2048 MiB.">
               <div className="flex items-center gap-2">
                 <TextInput
                   aria-label="Stream buffer target in MiB"
@@ -1035,27 +979,69 @@ export function SettingsPage() {
             </Field>
           </SettingsSection>
 
-          <SettingsSection
-            icon={<Database className="size-4" />}
-            title="Local data"
-            description="History, config, and session files stored on this machine."
-          >
-            <div className="flex flex-wrap gap-2">
-              {['history.json', 'plugins-state.json', 'server-token', 'librqbit session'].map(
-                name => (
-                  <span
-                    key={name}
-                    className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--muted)]"
+          <SettingsSection icon={<SlidersHorizontal className="size-4" />} title="Torrent uploads">
+            <div className="space-y-5">
+              <Switch
+                checked={config?.seedAfterCompletion ?? true}
+                disabled={savingSeeding}
+                onChange={checked => void saveSeedSettings(checked)}
+                label="Seed completed downloads"
+                description="Keep seeding after completion."
+              />
+              <Field label="Upload limit (KiB/s)" hint="0 = unlimited.">
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Upload limit in KiB per second"
+                    type="number"
+                    min={0}
+                    step={64}
+                    value={uploadLimit}
+                    onChange={event => setUploadLimit(event.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    loading={savingUploadLimit}
+                    onClick={() => void saveUploadLimit()}
                   >
-                    {name}
-                  </span>
-                ),
-              )}
+                    Apply
+                  </Button>
+                </div>
+              </Field>
+              <Field label="Stop seeding at ratio" hint="0 = off.">
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Stop seeding at ratio"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={0.1}
+                    value={ratioLimit}
+                    onChange={event => setRatioLimit(event.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    loading={savingRatioLimit}
+                    onClick={() => void saveRatioLimit()}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </Field>
             </div>
-            <p className="mt-4 flex items-center gap-2 text-xs text-[var(--muted)]">
-              <Monitor className="size-4" />
-              Single-user, loopback-first. Remote mode requires an explicit token.
-            </p>
+          </SettingsSection>
+
+          <SettingsSection
+            icon={<Users className="size-4" />}
+            title="Watch parties"
+            description="Local playback sync."
+          >
+            <Switch
+              checked={config?.watchPartyEnabled ?? false}
+              disabled={savingParty}
+              onChange={checked => void saveWatchParty(checked)}
+              label="Enable watch parties"
+              description="Metadata-only sync between twatch apps."
+            />
           </SettingsSection>
         </div>
       )}
