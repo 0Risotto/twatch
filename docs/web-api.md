@@ -42,6 +42,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/library` | Indexed local media from the downloads root and legacy cache |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
+| GET | `/api/library/{id}/thumbnail` | Cached JPEG frame thumbnail for local video/audio |
 | POST | `/api/library/delete` | `{ids}` — delete multiple library files and return a `DeleteReport` |
 | GET | `/api/catalog/local` | Unmatched local files as catalog items |
 | GET | `/api/catalog/search` | Aggregate plugin search with merged local files; returns `nextPage`, `failures`, and per-plugin `pluginStatuses` |
@@ -312,6 +313,11 @@ recursive, capped at 10,000 files, and returns opaque ids. `/api/library/{id}/st
 only resolves ids from that index; the request never supplies a filesystem path.
 Responses use the same single-range semantics as torrent streams, and the
 browser player opens the local range stream directly.
+
+`GET /api/library/{id}/thumbnail` returns a small cached JPEG frame for local
+videos/audio (generated on demand with ffmpeg under `$XDG_CONFIG_HOME/twatch/thumbnails/`)
+and serves image files directly. The UI falls back to a file-type icon when a
+thumbnail cannot be generated.
 
 Library entries include a parsed title/year and `resumePosition`; files whose
 catalog origin was recorded also include `catalogLink` with the source item and

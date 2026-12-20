@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -82,15 +82,7 @@ function LibraryRow({
           onClick={selectMode ? onToggleSelect : onPlay}
           className="flex min-w-0 flex-1 items-center gap-4 text-left"
         >
-          <span className="grid size-11 shrink-0 place-items-center rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
-            {entry.media.kind === 'audio' ? (
-              <Music className="size-[18px]" />
-            ) : entry.media.kind === 'book' ? (
-              <BookOpen className="size-[18px]" />
-            ) : (
-              <FilmIcon entry={entry} />
-            )}
-          </span>
+          <LibraryThumbnail entry={entry} />
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-semibold text-[var(--fg)]">
               {entry.name}
@@ -156,6 +148,40 @@ function LibraryRow({
 
 function FilmIcon({ entry }: { entry: LibraryEntry }) {
   return entry.media.playback === 'direct' ? <Play className="size-4" /> : <Tv className="size-4" />
+}
+
+function LibraryThumbnail({ entry }: { entry: LibraryEntry }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+  }, [entry.id, entry.modifiedMs, entry.size])
+  const canPreview =
+    entry.media.kind === 'video' || entry.media.kind === 'audio' || entry.media.kind === 'image'
+  const version = entry.modifiedMs ?? entry.size
+  const source =
+    entry.media.kind === 'image'
+      ? `${entry.streamPath}${entry.streamPath.includes('?') ? '&' : '?'}v=${version}`
+      : `/api/library/${encodeURIComponent(entry.id)}/thumbnail?v=${version}`
+  return (
+    <span className="relative grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] text-[var(--accent)]">
+      {canPreview && !failed ? (
+        <img
+          src={source}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : entry.media.kind === 'audio' ? (
+        <Music className="size-[18px]" />
+      ) : entry.media.kind === 'book' ? (
+        <BookOpen className="size-[18px]" />
+      ) : (
+        <FilmIcon entry={entry} />
+      )}
+    </span>
+  )
 }
 
 export function LibraryPage() {

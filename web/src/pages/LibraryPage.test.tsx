@@ -102,6 +102,7 @@ describe('LibraryPage', () => {
 
     expect(await screen.findByText('Movie.mkv')).toBeInTheDocument()
     expect(screen.getByText('Show.mp4')).toBeInTheDocument()
+    expect(document.querySelector('img[src*="/api/library/"]')).not.toBeNull()
 
     fireEvent.change(screen.getByLabelText('Filter local library'), {
       target: { value: 'show' },

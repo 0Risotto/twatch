@@ -10,6 +10,7 @@ pub mod state;
 pub mod static_files;
 pub mod stream;
 pub mod subtitles;
+pub mod thumbnails;
 pub mod transcode;
 pub mod tunnel;
 pub mod ws;
@@ -51,6 +52,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/library", get(routes::library))
         .route("/api/library/rescan", post(routes::rescan_library))
         .route("/api/library/delete", post(routes::delete_library_files))
+        .route("/api/library/{id}/thumbnail", get(routes::library_thumbnail))
         .route("/api/library/{id}", delete(routes::delete_library))
         .route("/api/books/import", post(routes::import_book))
         .route("/api/plugins", get(routes::list_plugins))

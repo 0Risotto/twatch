@@ -1517,6 +1517,38 @@ async fn party_public_host_is_metadata_only_and_guest_scoped() {
 }
 
 #[tokio::test]
+async fn library_thumbnails_are_protected_and_reject_unknown_ids() {
+    let dir = temp_dir();
+    let cache = dir.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("Book.epub"), b"book-bytes").unwrap();
+    let app = twatch_server::router(test_state_at(&dir));
+
+    let response = app.clone().oneshot(request("/api/library", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let id = entries[0]["id"].as_str().unwrap().to_owned();
+
+    let unauthorized =
+        app.clone().oneshot(request(&format!("/api/library/{id}/thumbnail"), None)).await.unwrap();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+    let missing = app
+        .clone()
+        .oneshot(request("/api/library/missing/thumbnail", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    let no_thumb = app
+        .oneshot(request(&format!("/api/library/{id}/thumbnail"), Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(no_thumb.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn open_folder_rejects_unknown_targets() {
     let app = app();
     let response = app
