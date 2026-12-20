@@ -1,4 +1,5 @@
 //! Plugin management and aggregate catalog routes.
+use std::time::Duration;
 
 use std::collections::BTreeMap;
 
@@ -159,12 +160,23 @@ pub async fn catalog_row(
     State(state): State<AppState>,
     Query(params): Query<CatalogRowParams>,
 ) -> Result<Json<CatalogItemPage>, ApiError> {
-    let page = state
-        .plugins
-        .catalog_row(&params.plugin_id, &params.catalog_id, params.page, params.query)
-        .await
-        .map_err(plugin_error)?;
-    Ok(Json(page))
+    let mut last_error = None;
+    for attempt in 0..2 {
+        match state
+            .plugins
+            .catalog_row(&params.plugin_id, &params.catalog_id, params.page, params.query.clone())
+            .await
+        {
+            Ok(page) => return Ok(Json(page)),
+            Err(error) => {
+                last_error = Some(error);
+                if attempt == 0 {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
+            }
+        }
+    }
+    Err(plugin_error(last_error.expect("retry records an error")))
 }
 
 #[derive(Debug, Deserialize)]

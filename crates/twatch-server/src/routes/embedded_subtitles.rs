@@ -14,7 +14,7 @@ use twatch_core::gateway::DownloadState;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize)]

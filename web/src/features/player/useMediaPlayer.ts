@@ -134,6 +134,7 @@ export function useMediaPlayer(
   const [diagnostics, setDiagnostics] = useState<PlaybackDiagnostics>(initialDiagnostics)
   const [clock] = useState(() => new PlayerClock())
   const lastSaved = useRef(0)
+  const lastSavedPosition = useRef<number | null>(null)
   const lastPositionState = useRef(0)
   const lastTrack = useRef<string | null>(null)
   const resumeApplied = useRef(false)
@@ -172,9 +173,16 @@ export function useMediaPlayer(
       if (currentTime < 0) return
       // A fresh, never-played stream should not overwrite an existing resume point with 0.
       if (currentTime === 0 && !hasPlayed.current) return
+      if (
+        lastSavedPosition.current != null &&
+        Math.abs(lastSavedPosition.current - currentTime) < 0.005
+      ) {
+        return
+      }
       const now = Date.now()
       if (!force && now - lastSaved.current < 5_000) return
       lastSaved.current = now
+      lastSavedPosition.current = currentTime
       void api.saveProgress(url, label, currentTime, duration).catch(() => {
         // Progress is best-effort; a later tick will retry.
       })
@@ -213,7 +221,12 @@ export function useMediaPlayer(
 
     const onPlay = () => {
       sync()
-      setState(previous => updateIfChanged(previous, { waiting: false, paused: false }))
+      setState(previous =>
+        updateIfChanged(previous, {
+          waiting: media.readyState >= 3 ? false : true,
+          paused: false,
+        }),
+      )
     }
     const onPause = () => {
       sync()
@@ -432,6 +445,7 @@ export function useMediaPlayer(
     if (lastTrack.current === key) return
     lastTrack.current = key
     lastSaved.current = 0
+    lastSavedPosition.current = null
     resumeApplied.current = false
     startedAt.current = performance.now()
     hasPlayed.current = false
