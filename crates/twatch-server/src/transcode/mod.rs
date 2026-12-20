@@ -321,7 +321,16 @@ impl TranscodeService {
             ]);
         }
 
-        command.args(["-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
+        let copy_audio = if multi_audio {
+            probe.audio.iter().all(|audio| audio.codec.as_deref() == Some("aac"))
+        } else {
+            probe.audio.first().and_then(|audio| audio.codec.as_deref()) == Some("aac")
+        };
+        if copy_audio {
+            command.args(["-c:a", "copy"]);
+        } else {
+            command.args(["-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
+        }
         if multi_audio {
             command
                 .args(["-max_muxing_queue_size", "1024"])

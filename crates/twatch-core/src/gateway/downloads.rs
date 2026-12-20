@@ -206,6 +206,7 @@ impl Gateway {
             pending_add: true,
             uploaded: 0,
             stream_lease: Some(Instant::now()),
+            stream_position: 0,
             stream_path: None,
             subtitles,
             error: None,
@@ -392,6 +393,7 @@ impl Gateway {
                     pending_add: false,
                     uploaded: 0,
                     stream_lease: None,
+                    stream_position: 0,
                     stream_path: library_entry.as_ref().map(|entry| entry.stream_path.clone()),
                     // Sidecar subtitles require a live torrent handle.
                     subtitles: Vec::new(),
@@ -433,6 +435,7 @@ impl Gateway {
                 pending_add: true,
                 uploaded: 0,
                 stream_lease: None,
+                stream_position: 0,
                 stream_path: None,
                 subtitles: subtitles.clone(),
                 error: None,

@@ -4,12 +4,16 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Instant;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, SeekFrom};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, ReadBuf, SeekFrom};
 use tokio::time::{Duration, sleep};
 use tokio_util::io::ReaderStream;
 
 use twatch_core::domain::torrent::TorrentId;
+use twatch_core::gateway::Gateway;
 use twatch_engine::stream::{StreamPhase, StreamService};
 
 use crate::state::AppState;
@@ -17,6 +21,70 @@ use crate::state::AppState;
 const STREAM_POLL: Duration = Duration::from_millis(250);
 const STREAM_MAX_WAIT: Duration = Duration::from_secs(60);
 const STREAM_STALL_WAIT: Duration = Duration::from_secs(8);
+const STREAM_REPORT_INTERVAL: u64 = 64 * 1024;
+
+/// Wraps a response body stream and reports the consumed byte offset back to
+/// the gateway so torrent read-ahead can be paced against player consumption.
+struct ReportingReader<S> {
+    inner: S,
+    gateway: Arc<Gateway>,
+    torrent_id: TorrentId,
+    file_index: usize,
+    read_id: u64,
+    position: u64,
+    last_report: u64,
+    finished: bool,
+}
+
+impl<S> ReportingReader<S> {
+    fn report(&mut self) {
+        if self.position != self.last_report {
+            self.last_report = self.position;
+            self.gateway.report_stream_read(
+                self.torrent_id,
+                self.file_index,
+                self.read_id,
+                self.position,
+            );
+        }
+    }
+
+    fn finish(&mut self) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        self.report();
+        self.gateway.end_stream_read(self.torrent_id, self.file_index, self.read_id);
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for ReportingReader<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let Poll::Ready(Ok(())) = &result {
+            let read = buf.filled().len().saturating_sub(before);
+            if read > 0 {
+                self.position = self.position.saturating_add(read as u64);
+                if self.position.saturating_sub(self.last_report) >= STREAM_REPORT_INTERVAL {
+                    self.report();
+                }
+            }
+        }
+        result
+    }
+}
+
+impl<S> Drop for ReportingReader<S> {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
 
 /// Open a file stream, waiting while a freshly added torrent initializes.
 ///
@@ -258,12 +326,16 @@ pub async fn stream_file(
         Err((status, message)) => return (status, message).into_response(),
     };
 
-    let len = match stream.seek(SeekFrom::End(0)).await {
-        Ok(position) => position,
-        Err(error) => {
-            tracing::warn!("Stream length failed for {torrent_id}/{file_idx}: {error:#}");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Could not read torrent").into_response();
-        }
+    let len = match stream_service.file_len(torrent, file_idx) {
+        Some(len) => len,
+        None => match stream.seek(SeekFrom::End(0)).await {
+            Ok(position) => position,
+            Err(error) => {
+                tracing::warn!("Stream length failed for {torrent_id}/{file_idx}: {error:#}");
+                return (StatusCode::INTERNAL_SERVER_ERROR, "Could not read torrent")
+                    .into_response();
+            }
+        },
     };
 
     let range_header = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
@@ -307,8 +379,19 @@ pub async fn stream_file(
         return (status, response_headers).into_response();
     }
 
+    let read_id = state.gateway.begin_stream_read(torrent, file_idx, start);
     let limited = stream.take(content_len);
-    let body = Body::from_stream(ReaderStream::with_capacity(limited, 64 * 1024));
+    let reporting = ReportingReader {
+        inner: limited,
+        gateway: Arc::clone(&state.gateway),
+        torrent_id: torrent,
+        file_index: file_idx,
+        read_id,
+        position: start,
+        last_report: start,
+        finished: false,
+    };
+    let body = Body::from_stream(ReaderStream::with_capacity(reporting, 64 * 1024));
     (status, response_headers, body).into_response()
 }
 

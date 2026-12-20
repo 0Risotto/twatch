@@ -76,6 +76,7 @@ async fn has_segment(dir: &Path) -> bool {
 pub(super) struct AudioStream {
     /// Audio-relative index used by ffmpeg's `0:a:{index}` mapping.
     pub(super) index: usize,
+    pub(super) codec: Option<String>,
     pub(super) language: Option<String>,
     pub(super) title: Option<String>,
     pub(super) default: bool,
@@ -150,6 +151,7 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
                 let index = audio.len();
                 audio.push(AudioStream {
                     index,
+                    codec: stream.codec_name.clone().filter(|codec| !codec.is_empty()),
                     language: stream
                         .tags
                         .as_ref()

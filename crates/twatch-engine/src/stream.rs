@@ -101,6 +101,29 @@ impl StreamService {
         })
     }
 
+    /// File length from torrent metadata without creating a stream cursor.
+    #[must_use]
+    pub fn file_len(&self, torrent_id: TorrentId, file_idx: usize) -> Option<u64> {
+        self.session.with_torrents(|torrents| {
+            for (tid, handle) in torrents {
+                if tid != torrent_id.raw() {
+                    continue;
+                }
+                return handle
+                    .with_metadata(|metadata| {
+                        metadata
+                            .file_infos
+                            .get(file_idx)
+                            .map(|file| file.len)
+                            .or_else(|| (file_idx == 0).then(|| metadata.lengths.total_length()))
+                    })
+                    .ok()
+                    .flatten();
+            }
+            None
+        })
+    }
+
     /// Best-effort MIME type from the torrent file name.
     #[must_use]
     pub fn mime(&self, torrent_id: TorrentId, file_idx: usize) -> Option<&'static str> {

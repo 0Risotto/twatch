@@ -17,8 +17,10 @@ import type { RefObject } from 'react'
 import type { QueueFile } from '@/types/api'
 
 import { cn } from '@/lib/cn'
-import { formatBytes, formatPlaybackTimes } from '@/lib/format'
+import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
+
+import { useAppStore } from '@/store/app'
 
 import { VideoSurface } from '@/components/media/VideoSurface'
 
@@ -196,6 +198,10 @@ function DiagnosticsOverlay({
   track: PlaybackTrack
 }) {
   const [droppedFrames, setDroppedFrames] = useState(0)
+  const [bufferAhead, setBufferAhead] = useState(0)
+  const liveDownload = useAppStore(state =>
+    track.download ? (state.downloads.find(item => item.id === track.download?.id) ?? null) : null,
+  )
   useEffect(() => {
     const read = () => {
       const media = mediaRef.current as
@@ -206,6 +212,17 @@ function DiagnosticsOverlay({
         | null
       const quality = media?.getVideoPlaybackQuality?.()
       setDroppedFrames(quality?.droppedVideoFrames ?? media?.webkitDroppedFrameCount ?? 0)
+      let ahead = 0
+      if (media) {
+        for (let index = 0; index < media.buffered.length; index += 1) {
+          const start = media.buffered.start(index)
+          const end = media.buffered.end(index)
+          if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
+            ahead = Math.max(ahead, end - media.currentTime)
+          }
+        }
+      }
+      setBufferAhead(ahead)
     }
     read()
     const timer = window.setInterval(read, 500)
@@ -222,8 +239,19 @@ function DiagnosticsOverlay({
       'last seek',
       diagnostics.lastSeekLatencyMs == null ? '—' : `${diagnostics.lastSeekLatencyMs} ms`,
     ],
+    ['buffer ahead', `${bufferAhead.toFixed(1)} s`],
     ['dropped frames', String(droppedFrames)],
     ['mode', track.media.playback],
+    [
+      'download',
+      liveDownload ? `${formatSpeed(liveDownload.speed)} · ${liveDownload.peers} peers` : '—',
+    ],
+    [
+      'torrent',
+      liveDownload
+        ? `${Math.round(liveDownload.progress * 100)}% · ratio ${liveDownload.ratio.toFixed(2)}`
+        : '—',
+    ],
   ]
   return (
     <div

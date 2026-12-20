@@ -118,6 +118,7 @@ impl Gateway {
                 pending_add: restore_seeding,
                 uploaded: entry.uploaded,
                 stream_lease: None,
+                stream_position: 0,
                 stream_path: None,
                 subtitles: entry.subtitles,
                 error: None,

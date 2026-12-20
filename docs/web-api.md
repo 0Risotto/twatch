@@ -228,6 +228,14 @@ download card is shown instead.
 
 ## Stream leases
 
+HTTP stream reads report their consumed byte offsets back to the gateway. When
+all active streams for a torrent have at least 64 MiB of verified data ahead of
+their read positions, the gateway pauses that torrent and resumes it once any
+stream falls to 24 MiB ahead, preventing fast swarms from saturating disk I/O.
+File length comes from torrent metadata instead of seeking the stream to EOF.
+For HLS transcodes, AAC audio is copied through unchanged when all mapped audio
+tracks are already AAC.
+
 A stream file stays selected while at least one player is heartbeating it.
 `POST /api/downloads/{id}/heartbeat` renews the lease for 90 seconds. The player
 sends it every 25 seconds while a stream is open. Closing or switching away

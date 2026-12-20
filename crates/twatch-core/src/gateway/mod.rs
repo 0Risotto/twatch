@@ -239,6 +239,8 @@ struct DownloadEntry {
     /// torrent can hold live leases at once; stale leases let their files leave
     /// the shared selection without affecting other players.
     stream_lease: Option<Instant>,
+    /// Furthest byte offset consumed by an active HTTP stream for this file.
+    stream_position: u64,
     stream_path: Option<String>,
     subtitles: Vec<SubtitleTrack>,
     error: Option<String>,
@@ -466,6 +468,9 @@ pub struct Gateway {
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     internal_rx: Mutex<mpsc::UnboundedReceiver<InternalEvent>>,
     cancelled: Mutex<HashSet<DownloadId>>,
+    paced_torrents: Mutex<HashSet<TorrentId>>,
+    stream_reads: Mutex<HashMap<(usize, usize), HashMap<u64, u64>>>,
+    next_stream_read_id: AtomicU64,
     torrent: Arc<dyn TorrentPort>,
     history: Arc<dyn HistoryPort>,
     spawner: Arc<dyn TaskSpawner>,
@@ -502,6 +507,9 @@ impl Gateway {
             internal_tx,
             internal_rx: Mutex::new(internal_rx),
             cancelled: Mutex::new(HashSet::new()),
+            paced_torrents: Mutex::new(HashSet::new()),
+            stream_reads: Mutex::new(HashMap::new()),
+            next_stream_read_id: AtomicU64::new(1),
             torrent,
             history,
             spawner,
@@ -751,6 +759,7 @@ mod lease_tests {
             pending_add: false,
             uploaded: 0,
             stream_lease,
+            stream_position: 0,
             stream_path: None,
             subtitles: Vec::new(),
             error: None,

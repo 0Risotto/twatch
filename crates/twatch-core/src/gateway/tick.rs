@@ -1,5 +1,21 @@
 use super::*;
 
+const STREAM_BUFFER_HIGH_WATER: u64 = 64 * 1024 * 1024;
+const STREAM_BUFFER_LOW_WATER: u64 = 24 * 1024 * 1024;
+
+fn stream_pace_decision(ahead: &[u64], paced: bool) -> Option<bool> {
+    if ahead.is_empty() {
+        return None;
+    }
+    if !paced && ahead.iter().all(|bytes| *bytes >= STREAM_BUFFER_HIGH_WATER) {
+        return Some(true);
+    }
+    if paced && ahead.iter().any(|bytes| *bytes <= STREAM_BUFFER_LOW_WATER) {
+        return Some(false);
+    }
+    None
+}
+
 impl Gateway {
     /// Poll the engine.  Call this from a 250 ms ticker (daemon) or a test.
     pub fn tick(&self) {
@@ -78,6 +94,8 @@ impl Gateway {
                 }
             }
         }
+
+        self.update_stream_pacing();
 
         if !unseeded_completed.is_empty() {
             let mut actions = Vec::new();
@@ -378,6 +396,154 @@ impl Gateway {
         }
     }
 
+    fn update_entry_stream_position(
+        &self,
+        torrent_id: TorrentId,
+        file_index: usize,
+        position: u64,
+    ) {
+        let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
+        for entry in downloads.iter_mut() {
+            if entry.kind.is_streaming()
+                && entry.torrent_id == Some(torrent_id)
+                && entry.file_index == file_index
+            {
+                entry.stream_position = position;
+            }
+        }
+    }
+
+    fn effective_stream_position(&self, torrent_id: TorrentId, file_index: usize) -> Option<u64> {
+        let reads = self.stream_reads.lock().unwrap_or_else(|e| e.into_inner());
+        reads
+            .get(&(torrent_id.raw(), file_index))
+            .and_then(|positions| positions.values().copied().max())
+    }
+
+    fn refresh_stream_position(&self, torrent_id: TorrentId, file_index: usize) {
+        let position = self.effective_stream_position(torrent_id, file_index).unwrap_or(0);
+        self.update_entry_stream_position(torrent_id, file_index, position);
+    }
+
+    /// Register an HTTP range reader and return its request id.
+    pub fn begin_stream_read(
+        &self,
+        torrent_id: TorrentId,
+        file_index: usize,
+        position: u64,
+    ) -> u64 {
+        let id = self.next_stream_read_id.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut reads = self.stream_reads.lock().unwrap_or_else(|e| e.into_inner());
+            reads.entry((torrent_id.raw(), file_index)).or_default().insert(id, position);
+        }
+        self.refresh_stream_position(torrent_id, file_index);
+        id
+    }
+
+    /// Record how many bytes an HTTP range reader has consumed.
+    pub fn report_stream_read(
+        &self,
+        torrent_id: TorrentId,
+        file_index: usize,
+        read_id: u64,
+        position: u64,
+    ) {
+        {
+            let mut reads = self.stream_reads.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(entry) = reads.get_mut(&(torrent_id.raw(), file_index)) else {
+                return;
+            };
+            if !entry.contains_key(&read_id) {
+                return;
+            }
+            entry.insert(read_id, position);
+        }
+        self.refresh_stream_position(torrent_id, file_index);
+    }
+
+    /// Remove a finished/aborted HTTP range reader.
+    pub fn end_stream_read(&self, torrent_id: TorrentId, file_index: usize, read_id: u64) {
+        {
+            let mut reads = self.stream_reads.lock().unwrap_or_else(|e| e.into_inner());
+            let key = (torrent_id.raw(), file_index);
+            if let Some(positions) = reads.get_mut(&key) {
+                positions.remove(&read_id);
+                if positions.is_empty() {
+                    reads.remove(&key);
+                }
+            }
+        }
+        self.refresh_stream_position(torrent_id, file_index);
+    }
+
+    /// Pause a torrent when all active streams already have plenty of verified
+    /// data buffered, and resume it again as the player consumes the buffer.
+    fn update_stream_pacing(&self) {
+        let now = Instant::now();
+        let actions: Vec<(TorrentId, bool)> = {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            let mut paced = self.paced_torrents.lock().unwrap_or_else(|e| e.into_inner());
+            let active_ids: HashSet<TorrentId> = downloads
+                .iter()
+                .filter(|entry| {
+                    entry.kind.is_streaming()
+                        && entry.stream_lease_live(now)
+                        && entry.torrent_id.is_some()
+                })
+                .filter_map(|entry| entry.torrent_id)
+                .collect();
+            paced.retain(|torrent_id| active_ids.contains(torrent_id));
+            let mut actions = Vec::new();
+            for torrent_id in active_ids {
+                let shared_with_transfer = downloads.iter().any(|entry| {
+                    entry.torrent_id == Some(torrent_id)
+                        && !entry.kind.is_streaming()
+                        && entry_needs_torrent(entry, now)
+                });
+                if shared_with_transfer {
+                    paced.remove(&torrent_id);
+                    continue;
+                }
+                let ahead: Vec<u64> = downloads
+                    .iter()
+                    .filter(|entry| {
+                        entry.torrent_id == Some(torrent_id)
+                            && entry.kind.is_streaming()
+                            && entry.stream_lease_live(now)
+                    })
+                    .map(|entry| entry.downloaded.saturating_sub(entry.stream_position))
+                    .collect();
+                let is_paced = paced.contains(&torrent_id);
+                if let Some(should_pause) = stream_pace_decision(&ahead, is_paced) {
+                    if should_pause {
+                        paced.insert(torrent_id);
+                    } else {
+                        paced.remove(&torrent_id);
+                    }
+                    actions.push((torrent_id, should_pause));
+                }
+            }
+            actions
+        };
+        for (torrent_id, pause) in actions {
+            let torrent = self.torrent.clone();
+            self.spawner.spawn(Box::pin(async move {
+                let result = if pause {
+                    torrent.pause(&torrent_id).await
+                } else {
+                    torrent.resume(&torrent_id).await
+                };
+                if let Err(error) = result {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not adjust stream buffer pacing: {error:#}"
+                    );
+                }
+            }));
+        }
+    }
+
     /// Recompute and apply the union of files each shared torrent should keep
     /// selected.  Runs in the background because the engine call is async and
     /// `tick` is synchronous.  Each task reads the latest registry when it
@@ -407,5 +573,22 @@ impl Gateway {
 
     pub(super) fn spawn_selection_update(&self, torrent_id: TorrentId) {
         self.spawn_selection_updates([torrent_id]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{STREAM_BUFFER_HIGH_WATER, STREAM_BUFFER_LOW_WATER, stream_pace_decision};
+
+    #[test]
+    fn paces_when_all_streams_are_buffered_and_resumes_at_low_water() {
+        assert_eq!(stream_pace_decision(&[], false), None);
+        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_HIGH_WATER - 1], false), None);
+        assert_eq!(
+            stream_pace_decision(&[STREAM_BUFFER_HIGH_WATER, STREAM_BUFFER_HIGH_WATER], false),
+            Some(true)
+        );
+        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_LOW_WATER + 1], true), None);
+        assert_eq!(stream_pace_decision(&[STREAM_BUFFER_LOW_WATER], true), Some(false));
     }
 }
