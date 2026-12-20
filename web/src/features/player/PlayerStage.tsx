@@ -355,6 +355,7 @@ export function PlayerStage({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
   const [bufferAhead, setBufferAhead] = useState(0)
   const [showBuffering, setShowBuffering] = useState(false)
+  const [hasStarted, setHasStarted] = useState(false)
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
@@ -576,6 +577,14 @@ export function PlayerStage({
     const timer = window.setTimeout(() => setShowBuffering(true), 700)
     return () => window.clearTimeout(timer)
   }, [state.error, state.paused, state.waiting])
+
+  useEffect(() => {
+    setHasStarted(false)
+  }, [track.key])
+
+  useEffect(() => {
+    if (!state.paused && !state.waiting) setHasStarted(true)
+  }, [state.paused, state.waiting])
 
   const toggleFullscreen = () =>
     player.toggleFullscreen(compact ? containerRef.current : document.documentElement)
@@ -872,7 +881,7 @@ export function PlayerStage({
         </div>
       )}
 
-      {showBuffering && (
+      {showBuffering && !hasStarted && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
             className={cn(
@@ -883,7 +892,7 @@ export function PlayerStage({
             <Loader2
               className={cn('animate-spin text-white/85', compact ? 'size-3.5' : 'size-4')}
             />
-            <span>Buffering</span>
+            <span>Loading stream</span>
           </div>
         </div>
       )}
