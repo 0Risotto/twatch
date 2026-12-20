@@ -766,29 +766,29 @@ export function SettingsPage() {
             <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Local
             </p>
-            <div className="grid items-start gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
               <SettingsSection icon={<Server className="size-4" />} title="Engine">
-                <dl className="space-y-3 text-[13px]">
-                  <div className="flex items-center justify-between gap-3">
+                <dl className="grid gap-4 text-[13px] sm:grid-cols-3">
+                  <div className="space-y-1">
                     <dt className="text-[var(--muted)]">Connection</dt>
                     <dd className="font-mono text-[var(--success)]">
                       {connected ? 'live' : 'offline'}
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-1">
                     <dt className="text-[var(--muted)]">Version</dt>
                     <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
                   </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="shrink-0 text-[var(--muted)]">Download dir</dt>
-                    <dd className="break-all text-right font-mono text-[var(--fg)]">
+                  <div className="space-y-1">
+                    <dt className="text-[var(--muted)]">Download dir</dt>
+                    <dd className="break-all font-mono text-[var(--fg)]">
                       {config?.downloadDir ?? '—'}
                     </dd>
                   </div>
                 </dl>
               </SettingsSection>
               <SettingsSection icon={<Database className="size-4" />} title="Local data">
-                <div className="space-y-2">
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                   {[
                     {
                       label: 'Downloads',
@@ -816,7 +816,7 @@ export function SettingsPage() {
                   ].map(item => (
                     <div
                       key={item.target}
-                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2"
+                      className="flex h-full items-center justify-between gap-3 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3 py-2"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-[var(--fg)]">{item.label}</p>
@@ -842,9 +842,9 @@ export function SettingsPage() {
             <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Playback
             </p>
-            <div className="grid items-start gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
               <SettingsSection icon={<Gauge className="size-4" />} title="Streaming buffer">
-                <Field label="Buffer target (MiB)" hint="8–2048 MiB.">
+                <Field label="Buffer target (MiB)" hint="8–2048 MiB." className="max-w-md">
                   <div className="flex items-center gap-2">
                     <TextInput
                       aria-label="Stream buffer target in MiB"
@@ -877,45 +877,47 @@ export function SettingsPage() {
                     label="Seed completed downloads"
                     description="Keep seeding after completion."
                   />
-                  <Field label="Upload limit (KiB/s)" hint="0 = unlimited.">
-                    <div className="flex items-center gap-2">
-                      <TextInput
-                        aria-label="Upload limit in KiB per second"
-                        type="number"
-                        min={0}
-                        step={64}
-                        value={uploadLimit}
-                        onChange={event => setUploadLimit(event.target.value)}
-                      />
-                      <Button
-                        variant="secondary"
-                        loading={savingUploadLimit}
-                        onClick={() => void saveUploadLimit()}
-                      >
-                        Apply
-                      </Button>
-                    </div>
-                  </Field>
-                  <Field label="Stop seeding at ratio" hint="0 = off.">
-                    <div className="flex items-center gap-2">
-                      <TextInput
-                        aria-label="Stop seeding at ratio"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        step={0.1}
-                        value={ratioLimit}
-                        onChange={event => setRatioLimit(event.target.value)}
-                      />
-                      <Button
-                        variant="secondary"
-                        loading={savingRatioLimit}
-                        onClick={() => void saveRatioLimit()}
-                      >
-                        Apply
-                      </Button>
-                    </div>
-                  </Field>
+                  <div className="grid gap-5 md:grid-cols-2">
+                    <Field label="Upload limit (KiB/s)" hint="0 = unlimited.">
+                      <div className="flex items-center gap-2">
+                        <TextInput
+                          aria-label="Upload limit in KiB per second"
+                          type="number"
+                          min={0}
+                          step={64}
+                          value={uploadLimit}
+                          onChange={event => setUploadLimit(event.target.value)}
+                        />
+                        <Button
+                          variant="secondary"
+                          loading={savingUploadLimit}
+                          onClick={() => void saveUploadLimit()}
+                        >
+                          Apply
+                        </Button>
+                      </div>
+                    </Field>
+                    <Field label="Stop seeding at ratio" hint="0 = off.">
+                      <div className="flex items-center gap-2">
+                        <TextInput
+                          aria-label="Stop seeding at ratio"
+                          type="number"
+                          min={0}
+                          max={1000}
+                          step={0.1}
+                          value={ratioLimit}
+                          onChange={event => setRatioLimit(event.target.value)}
+                        />
+                        <Button
+                          variant="secondary"
+                          loading={savingRatioLimit}
+                          onClick={() => void saveRatioLimit()}
+                        >
+                          Apply
+                        </Button>
+                      </div>
+                    </Field>
+                  </div>
                 </div>
               </SettingsSection>
             </div>
@@ -924,7 +926,7 @@ export function SettingsPage() {
             <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Watch parties
             </p>
-            <div className="grid items-start gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
               <SettingsSection
                 icon={<Users className="size-4" />}
                 title="Watch parties"
@@ -938,189 +940,191 @@ export function SettingsPage() {
                   description="Enable, then start sharing below."
                 />
               </SettingsSection>
-              <SettingsSection
-                icon={<Server className="size-4" />}
-                title="Public tunnels"
-                description="Start sharing to create public invite links."
-                action={
-                  <Button variant="ghost" size="sm" onClick={() => void openFolder('tunnels')}>
-                    <FolderOpen className="size-3.5" />
-                    Open folder
-                  </Button>
-                }
-              >
-                <div className="space-y-4">
-                  {(tunnel.data?.adapters.length ?? 0) === 0 ? (
-                    <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs text-[var(--muted)]">
-                      No adapters in{' '}
-                      <span className="break-all">
-                        <Highlight>{tunnel.data?.adaptersDir ?? 'config/tunnels'}</Highlight>
-                      </span>
-                      .
-                    </p>
-                  ) : (
-                    <>
-                      <select
-                        aria-label="Tunnel adapter"
-                        className="input w-full text-xs"
-                        value={selectedAdapter}
-                        onChange={event => {
-                          setSelectedAdapter(event.target.value)
-                          setTunnelFields({})
-                        }}
-                      >
-                        {(tunnel.data?.adapters ?? []).map(adapter => (
-                          <option key={adapter.id} value={adapter.id}>
-                            {adapter.name}
-                          </option>
-                        ))}
-                      </select>
-                      {(() => {
-                        const adapter = tunnel.data?.adapters.find(
-                          item => item.id === selectedAdapter,
-                        )
-                        if (!adapter) return null
-                        return (
-                          <>
-                            {adapter.fields.map(field => (
-                              <Field
-                                key={field.key}
-                                label={`${field.label}${field.required ? ' *' : ''}`}
-                              >
-                                <TextInput
-                                  aria-label={field.label}
-                                  type={field.secret ? 'password' : 'text'}
-                                  autoComplete="off"
-                                  value={tunnelFields[field.key] ?? ''}
-                                  placeholder={
-                                    tunnel.data?.savedAdapter === adapter.id &&
-                                    tunnel.data?.savedKeys.includes(field.key)
-                                      ? 'Saved — leave blank to reuse'
-                                      : (field.placeholder ?? '')
-                                  }
-                                  onChange={event =>
-                                    setTunnelFields(current => ({
-                                      ...current,
-                                      [field.key]: event.target.value,
-                                    }))
-                                  }
-                                />
-                              </Field>
-                            ))}
-                          </>
-                        )
-                      })()}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          variant="primary"
-                          loading={tunnelBusy || tunnel.data?.state === 'starting'}
-                          disabled={!config?.watchPartyEnabled || !selectedAdapter}
-                          onClick={() => void startSelectedTunnel()}
-                        >
-                          {tunnel.data?.savedAdapter === selectedAdapter &&
-                          (tunnel.data?.savedKeys.length ?? 0) > 0 &&
-                          Object.values(tunnelFields).every(value => !value.trim())
-                            ? 'Start with saved config'
-                            : 'Start sharing'}
-                        </Button>
-                        {tunnel.data?.state === 'live' ||
-                        tunnel.data?.state === 'starting' ||
-                        tunnel.data?.state === 'error' ? (
-                          <Button
-                            variant="ghost"
-                            loading={tunnelBusy}
-                            onClick={() => void stopSelectedTunnel()}
-                          >
-                            Stop sharing
-                          </Button>
-                        ) : null}
-                      </div>
-                      <div className="rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3.5 py-3 text-xs">
-                        <p className="flex items-center gap-2 font-mono">
-                          <span
-                            className={cn(
-                              'size-2 rounded-full',
-                              tunnel.data?.state === 'live'
-                                ? 'bg-[var(--success)]'
-                                : tunnel.data?.state === 'error'
-                                  ? 'bg-[var(--danger)]'
-                                  : tunnel.data?.state === 'starting'
-                                    ? 'bg-[var(--warning)] animate-pulse'
-                                    : 'bg-[var(--faint)]',
-                            )}
-                          />
-                          {tunnel.data?.state === 'live' && tunnel.data.publicUrl ? (
-                            <>
-                              Live at{' '}
-                              <a
-                                href={tunnel.data.publicUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="break-all font-mono text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"
-                              >
-                                {tunnel.data.publicUrl}
-                              </a>
-                            </>
-                          ) : tunnel.data?.state === 'starting' ? (
-                            'Starting tunnel…'
-                          ) : tunnel.data?.state === 'error' ? (
-                            (tunnel.data.message ?? 'Tunnel error')
-                          ) : (
-                            'Stopped'
-                          )}
-                        </p>
-                      </div>
-                      {!config?.watchPartyEnabled && (
-                        <p className="text-[11px] text-[var(--muted)]">
-                          Enable watch parties first.
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-              </SettingsSection>
-              <SettingsSection
-                icon={<ExternalLink className="size-4" />}
-                title="Public invite links"
-                description="Fallback URL."
-              >
-                <div className="space-y-4">
-                  <Switch
-                    checked={config?.publicPartyLinksEnabled ?? false}
-                    disabled={savingPublicLinks}
-                    onChange={checked => void savePublicLinks(checked)}
-                    label="Use public invite links"
-                    description="Use fallback base URL."
-                  />
-                  <Field
-                    label="Public base URL"
-                    hint={
+              <div className="grid items-stretch gap-6 lg:grid-cols-2">
+                <SettingsSection
+                  icon={<Server className="size-4" />}
+                  title="Public tunnels"
+                  description="Start sharing to create public invite links."
+                  action={
+                    <Button variant="ghost" size="sm" onClick={() => void openFolder('tunnels')}>
+                      <FolderOpen className="size-3.5" />
+                      Open folder
+                    </Button>
+                  }
+                >
+                  <div className="space-y-4">
+                    {(tunnel.data?.adapters.length ?? 0) === 0 ? (
+                      <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs text-[var(--muted)]">
+                        No adapters in{' '}
+                        <span className="break-all">
+                          <Highlight>{tunnel.data?.adaptersDir ?? 'config/tunnels'}</Highlight>
+                        </span>
+                        .
+                      </p>
+                    ) : (
                       <>
-                        <Highlight>https://host</Highlight> · no path
+                        <select
+                          aria-label="Tunnel adapter"
+                          className="input w-full text-xs"
+                          value={selectedAdapter}
+                          onChange={event => {
+                            setSelectedAdapter(event.target.value)
+                            setTunnelFields({})
+                          }}
+                        >
+                          {(tunnel.data?.adapters ?? []).map(adapter => (
+                            <option key={adapter.id} value={adapter.id}>
+                              {adapter.name}
+                            </option>
+                          ))}
+                        </select>
+                        {(() => {
+                          const adapter = tunnel.data?.adapters.find(
+                            item => item.id === selectedAdapter,
+                          )
+                          if (!adapter) return null
+                          return (
+                            <>
+                              {adapter.fields.map(field => (
+                                <Field
+                                  key={field.key}
+                                  label={`${field.label}${field.required ? ' *' : ''}`}
+                                >
+                                  <TextInput
+                                    aria-label={field.label}
+                                    type={field.secret ? 'password' : 'text'}
+                                    autoComplete="off"
+                                    value={tunnelFields[field.key] ?? ''}
+                                    placeholder={
+                                      tunnel.data?.savedAdapter === adapter.id &&
+                                      tunnel.data?.savedKeys.includes(field.key)
+                                        ? 'Saved — leave blank to reuse'
+                                        : (field.placeholder ?? '')
+                                    }
+                                    onChange={event =>
+                                      setTunnelFields(current => ({
+                                        ...current,
+                                        [field.key]: event.target.value,
+                                      }))
+                                    }
+                                  />
+                                </Field>
+                              ))}
+                            </>
+                          )
+                        })()}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="primary"
+                            loading={tunnelBusy || tunnel.data?.state === 'starting'}
+                            disabled={!config?.watchPartyEnabled || !selectedAdapter}
+                            onClick={() => void startSelectedTunnel()}
+                          >
+                            {tunnel.data?.savedAdapter === selectedAdapter &&
+                            (tunnel.data?.savedKeys.length ?? 0) > 0 &&
+                            Object.values(tunnelFields).every(value => !value.trim())
+                              ? 'Start with saved config'
+                              : 'Start sharing'}
+                          </Button>
+                          {tunnel.data?.state === 'live' ||
+                          tunnel.data?.state === 'starting' ||
+                          tunnel.data?.state === 'error' ? (
+                            <Button
+                              variant="ghost"
+                              loading={tunnelBusy}
+                              onClick={() => void stopSelectedTunnel()}
+                            >
+                              Stop sharing
+                            </Button>
+                          ) : null}
+                        </div>
+                        <div className="rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-3.5 py-3 text-xs">
+                          <p className="flex items-center gap-2 font-mono">
+                            <span
+                              className={cn(
+                                'size-2 rounded-full',
+                                tunnel.data?.state === 'live'
+                                  ? 'bg-[var(--success)]'
+                                  : tunnel.data?.state === 'error'
+                                    ? 'bg-[var(--danger)]'
+                                    : tunnel.data?.state === 'starting'
+                                      ? 'bg-[var(--warning)] animate-pulse'
+                                      : 'bg-[var(--faint)]',
+                              )}
+                            />
+                            {tunnel.data?.state === 'live' && tunnel.data.publicUrl ? (
+                              <>
+                                Live at{' '}
+                                <a
+                                  href={tunnel.data.publicUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="break-all font-mono text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"
+                                >
+                                  {tunnel.data.publicUrl}
+                                </a>
+                              </>
+                            ) : tunnel.data?.state === 'starting' ? (
+                              'Starting tunnel…'
+                            ) : tunnel.data?.state === 'error' ? (
+                              (tunnel.data.message ?? 'Tunnel error')
+                            ) : (
+                              'Stopped'
+                            )}
+                          </p>
+                        </div>
+                        {!config?.watchPartyEnabled && (
+                          <p className="text-[11px] text-[var(--muted)]">
+                            Enable watch parties first.
+                          </p>
+                        )}
                       </>
-                    }
-                  >
-                    <div className="flex items-center gap-2">
-                      <TextInput
-                        aria-label="Public base URL"
-                        value={publicBaseUrl}
-                        onChange={event => setPublicBaseUrl(event.target.value)}
-                        placeholder="https://party.example.com"
-                        className="font-mono text-xs"
-                      />
-                      <Button
-                        variant="secondary"
-                        loading={savingPublicLinks}
-                        onClick={() =>
-                          void savePublicLinks(config?.publicPartyLinksEnabled ?? false)
-                        }
-                      >
-                        Apply
-                      </Button>
-                    </div>
-                  </Field>
-                </div>
-              </SettingsSection>
+                    )}
+                  </div>
+                </SettingsSection>
+                <SettingsSection
+                  icon={<ExternalLink className="size-4" />}
+                  title="Public invite links"
+                  description="Fallback URL."
+                >
+                  <div className="space-y-4">
+                    <Switch
+                      checked={config?.publicPartyLinksEnabled ?? false}
+                      disabled={savingPublicLinks}
+                      onChange={checked => void savePublicLinks(checked)}
+                      label="Use public invite links"
+                      description="Use fallback base URL."
+                    />
+                    <Field
+                      label="Public base URL"
+                      hint={
+                        <>
+                          <Highlight>https://host</Highlight> · no path
+                        </>
+                      }
+                    >
+                      <div className="flex items-center gap-2">
+                        <TextInput
+                          aria-label="Public base URL"
+                          value={publicBaseUrl}
+                          onChange={event => setPublicBaseUrl(event.target.value)}
+                          placeholder="https://party.example.com"
+                          className="font-mono text-xs"
+                        />
+                        <Button
+                          variant="secondary"
+                          loading={savingPublicLinks}
+                          onClick={() =>
+                            void savePublicLinks(config?.publicPartyLinksEnabled ?? false)
+                          }
+                        >
+                          Apply
+                        </Button>
+                      </div>
+                    </Field>
+                  </div>
+                </SettingsSection>
+              </div>
             </div>
           </div>
         </div>
