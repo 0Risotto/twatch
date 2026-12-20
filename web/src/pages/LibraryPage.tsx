@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
   Check,
-  Clock3,
   FolderOpen,
   Image as ImageIcon,
   LibraryBig,
@@ -233,20 +232,7 @@ function LibraryGroupCard({
         ? 1
         : 0
   const lastActivity = group.lastActivityMs ?? group.updatedMs ?? null
-  const statusBadge = activeStream
-    ? streamStatusLabel(activeStream.status, activeStream.progress)
-    : progressValue > 0.005
-      ? `${Math.round(Math.min(1, progressValue) * 100)}%`
-      : historyOnly || group.hasHistory
-        ? 'History'
-        : null
-  const statusTone = activeStream
-    ? 'text-[var(--accent)]'
-    : progressValue >= 0.999
-      ? 'text-[var(--success)]'
-      : progressValue > 0.005
-        ? 'text-[var(--badge-stream)]'
-        : 'text-[var(--muted)]'
+  const progressPercent = Math.round(Math.min(1, Math.max(0, progressValue)) * 100)
 
   const openPrimary = () => {
     if (selectMode) {
@@ -278,17 +264,6 @@ function LibraryGroupCard({
         >
           <LibraryPoster group={group} files={files} />
         </button>
-        {progressValue > 0.005 && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/70">
-            <div
-              className={cn(
-                'h-full',
-                progressValue >= 0.999 ? 'bg-[var(--success)]' : 'bg-[var(--accent)]',
-              )}
-              style={{ width: `${Math.max(2, Math.round(Math.min(1, progressValue) * 100))}%` }}
-            />
-          </div>
-        )}
         {selectMode && (
           <div className="absolute left-2 top-2 rounded-[6px] bg-[var(--surface)]/90 p-1 shadow">
             <SelectionCheckbox
@@ -298,33 +273,6 @@ function LibraryGroupCard({
             />
           </div>
         )}
-        <div className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1">
-          <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)] shadow-sm">
-            {groupKindLabel(group.kind)}
-          </span>
-          {statusBadge ? (
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] shadow-sm',
-                statusTone,
-              )}
-            >
-              {statusBadge === 'History' ? <Clock3 className="size-3" /> : null}
-              {statusBadge}
-            </span>
-          ) : null}
-          {group.linked ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success)] shadow-sm">
-              <Link2 className="size-3" />
-              Linked
-            </span>
-          ) : null}
-          {files.length > 1 ? (
-            <span className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface)]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)] shadow-sm">
-              {files.length} files
-            </span>
-          ) : null}
-        </div>
       </div>
       <div className="mt-3 flex flex-1 flex-col gap-1.5 px-0.5">
         <div className="min-w-0">
@@ -332,10 +280,36 @@ function LibraryGroupCard({
             {group.title}
           </h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[var(--muted)]">
+            <span className="font-semibold text-[var(--accent)]">{groupKindLabel(group.kind)}</span>
             {group.year ? <span>{group.year}</span> : null}
             {group.totalSize > 0 ? <span>{formatBytes(group.totalSize)}</span> : null}
             {lastActivity ? <span>{formatRelative(lastActivity / 1000)}</span> : null}
+            {group.linked ? (
+              <span className="inline-flex items-center gap-1 text-[var(--success)]">
+                <Link2 className="size-3" />
+                Linked
+              </span>
+            ) : null}
+            {files.length > 1 ? <span>{files.length} files</span> : null}
           </div>
+          {progressValue > 0.005 ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
+                <div
+                  className={cn(
+                    'h-full rounded-full',
+                    progressValue >= 0.999 ? 'bg-[var(--success)]' : 'bg-[var(--accent)]',
+                  )}
+                  style={{ width: `${Math.max(2, progressPercent)}%` }}
+                />
+              </div>
+              <span className="shrink-0 font-mono text-[10px] font-semibold tabular text-[var(--muted)]">
+                {activeStream
+                  ? streamStatusLabel(activeStream.status, activeStream.progress)
+                  : `${progressPercent}%`}
+              </span>
+            </div>
+          ) : null}
         </div>
         {group.genres.length > 0 ? (
           <p className="truncate text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
