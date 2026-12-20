@@ -49,6 +49,7 @@ pub(super) fn stream_key(stream_path: &str) -> String {
 pub struct TranscodeParams {
     #[serde(rename = "clientId")]
     client_id: Option<String>,
+    start: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -133,12 +134,17 @@ async fn ensure_download(
     id: u64,
     headers: &HeaderMap,
     client_id: Option<&str>,
+    start_seconds: f64,
 ) -> Result<String, ApiError> {
     let (key, input) = download_input(state, id, headers).await?;
-    state.transcode.ensure(&key, &input, Some(&state.token), client_id).await.map_err(|error| {
-        tracing::warn!("Transcode start failed: {error}");
-        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
-    })?;
+    state
+        .transcode
+        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds)
+        .await
+        .map_err(|error| {
+            tracing::warn!("Transcode start failed: {error}");
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
+        })?;
     state.transcode.remember_download_key(id, &key).await;
     Ok(key)
 }
@@ -148,12 +154,17 @@ async fn ensure_library(
     id: &str,
     headers: &HeaderMap,
     client_id: Option<&str>,
+    start_seconds: f64,
 ) -> Result<String, ApiError> {
     let (key, input) = library_input(state, id, headers).await?;
-    state.transcode.ensure(&key, &input, Some(&state.token), client_id).await.map_err(|error| {
-        tracing::warn!("Library transcode start failed: {error}");
-        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
-    })?;
+    state
+        .transcode
+        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds)
+        .await
+        .map_err(|error| {
+            tracing::warn!("Library transcode start failed: {error}");
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
+        })?;
     Ok(key)
 }
 
@@ -181,7 +192,14 @@ pub async fn download_file(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let key = if file == "index.m3u8" {
-        ensure_download(&state, id, &headers, params.client_id.as_deref()).await?
+        ensure_download(
+            &state,
+            id,
+            &headers,
+            params.client_id.as_deref(),
+            params.start.unwrap_or(0.0),
+        )
+        .await?
     } else {
         download_input(&state, id, &headers)
             .await
@@ -212,7 +230,14 @@ pub async fn library_file(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if file == "index.m3u8" {
-        ensure_library(&state, &id, &headers, params.client_id.as_deref()).await?;
+        ensure_library(
+            &state,
+            &id,
+            &headers,
+            params.client_id.as_deref(),
+            params.start.unwrap_or(0.0),
+        )
+        .await?;
     }
     let key = library_key(&id);
     read_file(&state.transcode, &key, &file).await

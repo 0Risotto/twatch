@@ -118,6 +118,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [restoredPause, setRestoredPause] = useState(false)
   const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
   const [hlsFallback, setHlsFallback] = useState<{ key: string; resumeAt: number } | null>(null)
+  const [hlsOffset, setHlsOffset] = useState(0)
+  const [hlsRestartPaused, setHlsRestartPaused] = useState(false)
+  const hlsOffsetRef = useRef(0)
+  hlsOffsetRef.current = hlsOffset
+  const hlsPauseAfterRestartRef = useRef(false)
   const [nextUpOpen, setNextUpOpen] = useState(false)
   const activeRef = useRef<number | null>(null)
   const autoFullscreenTried = useRef(false)
@@ -150,6 +155,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           : null,
     [activeLibrary, activeLibraryEntries, download],
   )
+  useEffect(() => {
+    hlsOffsetRef.current = 0
+    hlsPauseAfterRestartRef.current = false
+    setHlsOffset(0)
+    setHlsRestartPaused(false)
+  }, [track?.key])
   const directAudio = useDirectAudioProbe(track)
 
   // If the audio-track probe resolves to HLS after direct playback already
@@ -233,14 +244,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   // playback track switches to HLS and the media surface follows.
   const effectiveStreamPath =
     hlsActive && track
-      ? (hlsUrlFor(track, clientId) ?? track.streamPath)
+      ? (hlsUrlFor(track, clientId, hlsOffset) ?? track.streamPath)
       : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
     if (!track) return null
-    const trackWithResume =
+    const baseTrack =
       fallbackResume != null && fallbackResume > 5
         ? { ...track, resumePosition: fallbackResume }
         : track
+    const trackWithResume =
+      hlsActive && hlsOffset > 0.05 ? { ...baseTrack, resumePosition: null } : baseTrack
     if (
       trackWithResume.streamPath === effectiveStreamPath &&
       hlsActive === (trackWithResume.media.playback === 'hls')
@@ -256,8 +269,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         streamPath: effectiveStreamPath,
       },
     }
-  }, [effectiveStreamPath, fallbackResume, hlsActive, track])
+  }, [effectiveStreamPath, fallbackResume, hlsActive, hlsOffset, track])
   const streamUrl = effectiveStreamPath
+
+  useEffect(() => {
+    if (!hlsPauseAfterRestartRef.current) return
+    const media = mediaRef.current
+    if (!media) return
+    hlsPauseAfterRestartRef.current = false
+    media.pause()
+  }, [streamUrl])
+
   const inlineVideo = !hlsActive && track?.media.playback === 'direct' && video
   const transcodePath = hlsActive && video ? streamUrl : null
   const mode: 'full' | 'mini' = location.pathname === '/player' ? 'full' : 'mini'
@@ -625,6 +647,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const player = useMediaPlayer(playbackTrack, mediaRef, {
     artworkUrl: cover?.url,
     duration: hlsDuration,
+    timeOffset: hlsActive ? hlsOffset : 0,
     onEnded: handleEnded,
     onNext: playNext,
     onPrev: playPrev,
@@ -643,6 +666,37 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setHlsFallback({ key: track.key, resumeAt })
     addToast('info', 'Direct playback failed; switching to compatibility mode')
   }, [addToast, clientId, hlsActive, player.clock, player.state.error, track, video])
+
+  const shouldRestartHls = useCallback(
+    (target: number) => {
+      if (!hlsActive || !track) return false
+      const media = mediaRef.current
+      const offset = hlsOffsetRef.current
+      if (target < offset - 0.75) return true
+      const mediaDuration =
+        media && Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0
+      if (mediaDuration <= 0.1) return Math.abs(target - offset) > 0.5
+      return target > offset + mediaDuration + 0.75
+    },
+    [hlsActive, track],
+  )
+
+  const performSeek = useCallback(
+    (target: number) => {
+      if (hlsActive && track && shouldRestartHls(target)) {
+        const paused = Boolean(mediaRef.current?.paused)
+        hlsPauseAfterRestartRef.current = paused
+        setHlsRestartPaused(paused)
+        hlsOffsetRef.current = target
+        setHlsOffset(target)
+        return
+      }
+      rawPlayerRef.current?.seek(target)
+    },
+    [hlsActive, shouldRestartHls, track],
+  )
+  const performSeekRef = useRef(performSeek)
+  performSeekRef.current = performSeek
 
   const requestSeek = useCallback(
     (rawTarget: number) => {
@@ -683,7 +737,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const fallback = window.setTimeout(() => {
         if (!pendingSeeks.current.delete(requestId) || settled) return
         settled = true
-        activePlayer.seek(target)
+        performSeek(target)
       }, 800)
       const cancel = () => {
         if (settled) return
@@ -698,7 +752,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           settled = true
           window.clearTimeout(fallback)
           if (decision.allow) {
-            activePlayer.seek(decision.position ?? target)
+            performSeek(decision.position ?? target)
           } else {
             addToast('warning', decision.reason ?? 'Seek blocked')
           }
@@ -718,11 +772,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         pendingSeeks.current.delete(requestId)
         if (!settled) {
           settled = true
-          activePlayer.seek(target)
+          performSeek(target)
         }
       }
     },
-    [activeId, activeLibrary, addToast, clientId, mediaRef, track],
+    [activeId, activeLibrary, addToast, clientId, mediaRef, performSeek, track],
   )
   requestSeekRef.current = requestSeek
 
@@ -794,7 +848,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           for (const command of frame.commands) {
             switch (command.command) {
               case 'seek':
-                rawPlayerRef.current?.seek(command.position)
+                performSeekRef.current(command.position)
                 break
               case 'play':
                 rawPlayerRef.current?.play()
@@ -1005,7 +1059,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       mode,
       streamUrl,
       dockActive,
-      autoPlay: !restoredPause,
+      autoPlay: !restoredPause && !hlsRestartPaused,
       autoFullscreen,
       toggleAutoFullscreen,
       externalSubtitle,
@@ -1032,6 +1086,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       nextUpOpen,
       dismissNextUp,
       controlledSwitchTo,
+      hlsRestartPaused,
       party,
       removeExternalSubtitle,
       streamUrl,

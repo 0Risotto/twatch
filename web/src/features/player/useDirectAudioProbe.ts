@@ -51,7 +51,11 @@ function metaUrl(track: PlaybackTrack): string | null {
   return null
 }
 
-export function hlsUrlFor(track: PlaybackTrack, clientId?: string): string | null {
+export function hlsUrlFor(
+  track: PlaybackTrack,
+  clientId?: string,
+  startSeconds = 0,
+): string | null {
   if (!track.streamPath) return null
   const base =
     track.source === 'download' && track.download
@@ -60,7 +64,13 @@ export function hlsUrlFor(track: PlaybackTrack, clientId?: string): string | nul
         ? `/api/transcode/library/${encodeURIComponent(track.library.id)}/index.m3u8`
         : null
   if (!base) return null
-  return clientId ? `${base}?clientId=${encodeURIComponent(clientId)}` : base
+  const params = new URLSearchParams()
+  if (clientId) params.set('clientId', clientId)
+  if (Number.isFinite(startSeconds) && startSeconds > 0.05) {
+    params.set('start', startSeconds.toFixed(3))
+  }
+  const query = params.toString()
+  return query ? `${base}?${query}` : base
 }
 
 async function probe(track: PlaybackTrack): Promise<ProbeResult | null> {

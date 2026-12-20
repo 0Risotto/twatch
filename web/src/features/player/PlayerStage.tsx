@@ -853,14 +853,15 @@ export function PlayerStage({
         streamUrl &&
         !state.error &&
         kind !== 'image' &&
-        (showOverlay || (bufferAhead > 0 && bufferAhead < 5)) && (
+        !state.paused &&
+        (state.waiting || (bufferAhead > 0 && bufferAhead < 5)) && (
           <div
             role="status"
             aria-label="Buffer health"
             title="Playback buffer ahead"
             className={cn(
               'pointer-events-none absolute right-4 top-3 z-30 flex items-center gap-2 rounded-full border px-2.5 py-1 font-mono text-[10px] shadow-lg backdrop-blur sm:right-7',
-              bufferAhead < 5
+              state.waiting || bufferAhead < 1
                 ? 'border-[var(--warning)]/40 bg-black/70 text-[var(--warning)]'
                 : 'border-white/15 bg-black/55 text-white/75',
             )}
@@ -868,14 +869,20 @@ export function PlayerStage({
             <span
               className={cn(
                 'size-1.5 rounded-full',
-                bufferAhead < 5 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]',
+                state.waiting || bufferAhead < 1 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]',
               )}
             />
-            <span>{bufferAhead < 1 ? 'Buffering…' : `${Math.round(bufferAhead)}s buffered`}</span>
+            <span>
+              {state.waiting
+                ? 'Buffering…'
+                : bufferAhead < 1
+                  ? 'Low buffer'
+                  : `${Math.round(bufferAhead)}s buffered`}
+            </span>
           </div>
         )}
 
-      {state.waiting && !state.error && (
+      {state.waiting && !state.paused && !state.error && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div
             className={cn(

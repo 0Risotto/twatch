@@ -12,6 +12,7 @@ import {
   Link2,
   ListVideo,
   Loader2,
+  Pencil,
   Play,
   RefreshCw,
   RotateCcw,
@@ -227,7 +228,7 @@ function LibraryGroupCard({
       onToggleGroup(group)
       return
     }
-    if (singleFile) {
+    if (singleFile && !historyOnly) {
       onPrimary(singleFile)
       return
     }
@@ -247,7 +248,7 @@ function LibraryGroupCard({
         <button
           type="button"
           onClick={openPrimary}
-          aria-label={singleFile ? `Play ${group.title}` : `Open ${group.title}`}
+          aria-label={singleFile && !historyOnly ? `Play ${group.title}` : `Open ${group.title}`}
           className="block h-full w-full text-left"
         >
           <LibraryPoster group={group} files={files} />
@@ -314,11 +315,7 @@ function LibraryGroupCard({
             {group.genres.slice(0, 3).join(' · ')}
           </p>
         ) : null}
-        {group.description ? (
-          <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
-            {group.description}
-          </p>
-        ) : singleFile && singleFile.displayTitle !== group.title ? (
+        {singleFile && singleFile.displayTitle !== group.title ? (
           <p className="truncate text-xs text-[var(--muted)]">{singleFile.displayTitle}</p>
         ) : singleFile?.historyProgress != null && singleFile.historyProgress > 0.01 ? (
           <p className="truncate text-xs text-[var(--muted)]">
@@ -395,6 +392,11 @@ export function LibraryPage() {
   const [deleting, setDeleting] = useState(false)
   const [historyBusy, setHistoryBusy] = useState<string | null>(null)
   const [openGroup, setOpenGroup] = useState<LibraryGroupView | null>(null)
+  const [renameTarget, setRenameTarget] = useState<LibraryFileView | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
+  const [clearingHistory, setClearingHistory] = useState(false)
   const downloadSignatureRef = useRef('')
   const library = useQuery({
     queryKey: ['library-groups'],
@@ -622,6 +624,44 @@ export function LibraryPage() {
     }
   }
 
+  const saveHistoryRename = async () => {
+    if (!renameTarget?.historyUrl || !renameValue.trim() || renameBusy) return
+    setRenameBusy(true)
+    try {
+      await api.renameHistory(renameTarget.historyUrl, renameValue.trim())
+      setRenameTarget(null)
+      setOpenGroup(null)
+      refreshHistoryQueries()
+      addToast('success', 'History entry renamed')
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not rename history entry')
+    } finally {
+      setRenameBusy(false)
+    }
+  }
+
+  const clearHistory = async () => {
+    if (clearingHistory) return
+    setClearingHistory(true)
+    try {
+      const report = await api.clearHistory()
+      setClearHistoryOpen(false)
+      refreshHistoryQueries()
+      addToast(
+        'success',
+        report.deleted === 0
+          ? 'History is already clear'
+          : report.deleted === 1
+            ? 'Cleared 1 history entry'
+            : `Cleared ${report.deleted} history entries`,
+      )
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'Could not clear history')
+    } finally {
+      setClearingHistory(false)
+    }
+  }
+
   const rescan = async () => {
     if (scanning) return
     setScanning(true)
@@ -766,7 +806,16 @@ export function LibraryPage() {
       <PageHeader
         title="Library"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={historyGroups === 0}
+              onClick={() => setClearHistoryOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              Clear history
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -968,11 +1017,6 @@ export function LibraryPage() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[var(--fg)]">{openGroup.title}</p>
-                {openGroup.description ? (
-                  <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[var(--muted)]">
-                    {openGroup.description}
-                  </p>
-                ) : null}
                 {openGroup.genres.length > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {openGroup.genres.map(genre => (
@@ -1067,13 +1111,29 @@ export function LibraryPage() {
                         {primaryLabel(file)}
                       </Button>
                       {file.historyUrl ? (
-                        <IconButton
-                          label={file.watched ? 'Mark unwatched' : 'Mark watched'}
-                          size="sm"
-                          onClick={() => void toggleWatched(file)}
-                        >
-                          <Check className="size-3.5" />
-                        </IconButton>
+                        <>
+                          <IconButton
+                            label={
+                              file.watched
+                                ? 'Mark history entry unwatched'
+                                : 'Mark history entry watched'
+                            }
+                            size="sm"
+                            onClick={() => void toggleWatched(file)}
+                          >
+                            <Check className="size-3.5" />
+                          </IconButton>
+                          <IconButton
+                            label="Rename history entry"
+                            size="sm"
+                            onClick={() => {
+                              setRenameTarget(file)
+                              setRenameValue(file.displayTitle)
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                          </IconButton>
+                        </>
                       ) : null}
                       {file.historyUrl ||
                       (file.source === 'local' && (file.resumePosition ?? 0) > 5) ? (
@@ -1117,6 +1177,73 @@ export function LibraryPage() {
             })}
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={renameTarget !== null}
+        onOpenChange={open => {
+          if (!open && !renameBusy) setRenameTarget(null)
+        }}
+        title="Rename history entry"
+        description="Only the display name changes. The torrent URL and files stay untouched."
+        footer={
+          <>
+            <Button variant="ghost" disabled={renameBusy} onClick={() => setRenameTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={renameBusy}
+              disabled={!renameValue.trim()}
+              onClick={() => void saveHistoryRename()}
+            >
+              Save name
+            </Button>
+          </>
+        }
+      >
+        <input
+          value={renameValue}
+          onChange={event => setRenameValue(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') void saveHistoryRename()
+          }}
+          maxLength={120}
+          aria-label="History display name"
+          className="input w-full"
+          autoFocus
+        />
+      </Modal>
+
+      <Modal
+        open={clearHistoryOpen}
+        onOpenChange={open => {
+          if (!open && !clearingHistory) setClearHistoryOpen(false)
+        }}
+        title="Clear watch history?"
+        description="Removes watch-history records and progress links. Local files on disk are untouched."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={clearingHistory}
+              onClick={() => setClearHistoryOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button variant="danger" loading={clearingHistory} onClick={() => void clearHistory()}>
+              <Trash2 className="size-4" />
+              Clear history
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-[var(--muted)]">
+          {historyGroups === 1
+            ? '1 title has watch-history data.'
+            : `${historyGroups} titles have watch-history data.`}{' '}
+          History-only cards disappear; downloaded files stay in Library.
+        </p>
       </Modal>
 
       <Modal

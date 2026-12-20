@@ -51,7 +51,7 @@ const STATUS_TONE: Record<PartyStatus, string> = {
   loading: 'bg-[var(--accent)] animate-pulse',
   ready: 'bg-[var(--success)]',
   unavailable: 'bg-[var(--danger)]',
-  offline: 'bg-white/35',
+  offline: 'bg-[var(--faint)]',
 }
 
 interface WidgetPosition {
@@ -152,20 +152,20 @@ function PartyParticipantRow({
     duration > 0 ? Math.min(100, Math.max(0, (participant.position / duration) * 100)) : 0
   const drift = Math.abs(participant.driftSeconds)
   return (
-    <li className="space-y-1 rounded-[7px] border border-white/8 bg-white/[0.03] px-2 py-1.5">
+    <li className="space-y-1.5 rounded-[9px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2.5 py-2">
       <div className="flex items-center gap-2">
         <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_TONE[participant.status])} />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-white/90">
+        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--fg)]">
           {participantLabel(participant, isSelf)}
         </span>
-        <span className="shrink-0 font-mono text-[10px] tabular text-white/55">
+        <span className="shrink-0 font-mono text-[10px] tabular text-[var(--muted)]">
           {formatTime(participant.position)}
         </span>
       </div>
-      <div className="h-[2px] overflow-hidden rounded-full bg-white/10">
+      <div className="h-[3px] overflow-hidden rounded-full bg-[var(--surface-3)]">
         <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${progress}%` }} />
       </div>
-      <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-white/40">
+      <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-[var(--faint)]">
         <span>{partyStatusLabel(participant.status)}</span>
         <span>
           {participant.localReady
@@ -461,7 +461,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
       }}
       onBlurCapture={() => scheduleAutoCollapse()}
       className={cn(
-        'fixed z-40 flex flex-col items-end gap-2 text-white',
+        'fixed z-40 flex flex-col items-end gap-2 text-[var(--fg)]',
         room && idle && !expanded && 'opacity-55',
         room && !pending && !expanded && 'transition-[opacity,transform] duration-300',
         room && pending && 'pointer-events-auto',
@@ -471,7 +471,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
         <div
           role="status"
           aria-label="Pending watch party change"
-          className="w-[min(300px,calc(100vw-2rem))] rounded-[10px] border border-[var(--warning)]/40 bg-black/90 px-3 py-2.5 shadow-2xl backdrop-blur"
+          className="w-[min(300px,calc(100vw-2rem))] rounded-[12px] border border-[var(--warning)]/45 bg-[var(--surface)] px-3 py-2.5 text-[var(--fg)] shadow-[var(--shadow-lg)]"
         >
           <div className="flex items-start gap-2">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-[var(--warning)]" />
@@ -479,7 +479,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               <p className="text-[11px] font-medium leading-snug">
                 {pending.requestedByName} wants to {party.describeAction(pending.action)}
               </p>
-              <p className="mt-0.5 text-[10px] text-white/55">
+              <p className="mt-0.5 text-[10px] text-[var(--muted)]">
                 {pending.waitingFor.length > 0
                   ? `Waiting for ${pending.waitingFor
                       .map(item =>
@@ -497,7 +497,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               <button
                 type="button"
                 onClick={party.forcePending}
-                className="rounded-[6px] border border-[var(--warning)]/40 px-2 py-1 text-[10px] font-semibold text-[var(--warning)] hover:bg-[var(--warning)]/10"
+                className="rounded-[7px] border border-[var(--warning)]/45 bg-[var(--warning-soft)] px-2 py-1 text-[10px] font-semibold text-[var(--warning)] transition-colors hover:border-[var(--warning)]"
               >
                 Force
               </button>
@@ -506,7 +506,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               <button
                 type="button"
                 onClick={party.cancelPending}
-                className="rounded-[6px] border border-white/15 px-2 py-1 text-[10px] text-white/75 hover:bg-white/10"
+                className="rounded-[7px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-1 text-[10px] font-medium text-[var(--muted-strong)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
               >
                 Cancel
               </button>
@@ -519,22 +519,22 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
         <section
           role="region"
           aria-label="Watch party room"
-          className="w-[264px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[11px] border border-white/15 bg-black/92 shadow-2xl backdrop-blur"
+          className="w-[280px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--fg)] shadow-[var(--shadow-lg)]"
         >
           <div
-            className="flex cursor-grab touch-none items-center gap-2 border-b border-white/10 px-2.5 py-2 active:cursor-grabbing"
+            className="flex cursor-grab touch-none items-center gap-2 border-b border-[var(--border-soft)] bg-[var(--surface-2)]/60 px-3 py-2.5 active:cursor-grabbing"
             onPointerDown={beginDrag}
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             title="Drag watch party widget"
           >
-            <GripHorizontal className="size-3.5 shrink-0 text-white/30" />
+            <GripHorizontal className="size-3.5 shrink-0 text-[var(--faint)]" />
             <div className="min-w-0 flex-1">
-              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-white/40">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">
                 Party · {room.code.slice(0, 4)}-{room.code.slice(4)}
               </p>
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-white/90">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--fg)]">
                 <span
                   className={cn(
                     'size-1.5 rounded-full',
@@ -548,21 +548,21 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               type="button"
               aria-label="Collapse watch party widget"
               onClick={() => setExpanded(false)}
-              className="grid size-6 place-items-center rounded-[5px] text-white/55 hover:bg-white/10 hover:text-white"
+              className="grid size-7 place-items-center rounded-[8px] text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--fg)]"
             >
               <ChevronDown className="size-3.5" />
             </button>
           </div>
 
           {!hasMedia && (
-            <div className="border-b border-white/10 px-3 py-3 text-xs leading-relaxed text-white/65">
+            <div className="border-b border-[var(--border-soft)] px-3.5 py-3 text-xs leading-relaxed text-[var(--muted)]">
               {party.isOwner
                 ? 'Start playing any video or audio — this room will pick it up automatically and sync everyone.'
                 : 'Waiting for the host to play something. Make sure you have the invite link pasted into twatch.'}
             </div>
           )}
           {party.isGuest && party.localState?.localMedia && (
-            <div className="border-b border-white/10 px-3 py-2 text-[10px] leading-relaxed text-white/65">
+            <div className="border-b border-[var(--border-soft)] px-3.5 py-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
               {party.localState.localMedia.status === 'ready' &&
               party.localState.localMedia.libraryEntry ? (
                 <span className="text-[var(--success)]">Playing from your local file ✓</span>
@@ -579,7 +579,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
                   <button
                     type="button"
                     onClick={() => void party.rescanLocal()}
-                    className="shrink-0 rounded-[5px] border border-white/15 px-1.5 py-0.5 text-[9px] text-white/75 hover:bg-white/10"
+                    className="shrink-0 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] px-1.5 py-0.5 text-[9px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
                   >
                     Rescan
                   </button>
@@ -588,7 +588,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
             </div>
           )}
 
-          <div className="space-y-2 p-2.5">
+          <div className="space-y-2.5 p-3">
             {party.isOwner && !hasMedia && (
               <Button
                 variant="primary"
@@ -614,8 +614,8 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
             {!party.connected && (
               <p className="text-[10px] text-[var(--warning)]">Connecting to party updates…</p>
             )}
-            <div className="flex items-center justify-between gap-1 border-t border-white/10 pt-2">
-              <span className="text-[9px] uppercase tracking-[0.08em] text-white/35">
+            <div className="flex items-center justify-between gap-1 border-t border-[var(--border-soft)] pt-2.5">
+              <span className="text-[9px] uppercase tracking-[0.08em] text-[var(--faint)]">
                 {hasMedia ? 'Everyone can control' : 'Share the invite while you choose'}
               </span>
               <div className="flex items-center gap-0.5">
@@ -675,11 +675,11 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
           onPointerCancel={endDrag}
           onFocus={wake}
           className={cn(
-            'flex touch-none items-center gap-1.5 rounded-full border border-white/15 bg-black/80 px-2.5 py-1.5 text-[11px] font-medium shadow-xl backdrop-blur transition-colors hover:bg-black/95',
-            expanded && 'border-[var(--accent)]/40',
+            'flex touch-none items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--fg)] shadow-[var(--shadow-md)] transition-colors hover:bg-[var(--surface-2)]',
+            expanded && 'border-[var(--accent)]',
           )}
         >
-          <GripHorizontal className="size-3 text-white/30" />
+          <GripHorizontal className="size-3 text-[var(--faint)]" />
           <Radio className="size-3.5 text-[var(--accent)]" />
           <span>{room.participants.length}</span>
           <span
@@ -688,9 +688,9 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               party.connected ? 'bg-[var(--success)]' : 'bg-[var(--warning)] animate-pulse',
             )}
           />
-          {!hasMedia && <span className="text-white/55">waiting</span>}
+          {!hasMedia && <span className="text-[var(--muted)]">waiting</span>}
           {pending && (
-            <span className="ml-0.5 flex items-center gap-1 rounded-full bg-[var(--warning)]/15 px-1.5 py-0.5 text-[9px] text-[var(--warning)]">
+            <span className="ml-0.5 flex items-center gap-1 rounded-full border border-[var(--warning)]/30 bg-[var(--warning-soft)] px-1.5 py-0.5 text-[9px] text-[var(--warning)]">
               <TriangleAlert className="size-2.5" />
               waiting
             </span>
@@ -714,9 +714,9 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
               setDialogOpen(true)
             }
           }}
-          className="flex cursor-grab touch-none items-center gap-2 rounded-full border border-white/15 bg-black/80 px-3 py-2 text-[12px] font-medium text-white/90 shadow-xl backdrop-blur transition-colors hover:bg-black/95 active:cursor-grabbing"
+          className="flex cursor-grab touch-none items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-[12px] font-medium text-[var(--fg)] shadow-[var(--shadow-md)] transition-colors hover:bg-[var(--surface-2)] active:cursor-grabbing"
         >
-          <GripHorizontal className="size-3 text-white/30" />
+          <GripHorizontal className="size-3 text-[var(--faint)]" />
           <Users className="size-4 text-[var(--accent)]" />
           <span>Watch party</span>
         </button>

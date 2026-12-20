@@ -66,6 +66,9 @@ describe('useDirectAudioProbe', () => {
     expect(hlsUrlFor(track, 'client-1')).toBe(
       '/api/transcode/download/101/index.m3u8?clientId=client-1',
     )
+    expect(hlsUrlFor(track, 'client-1', 42.5)).toBe(
+      '/api/transcode/download/101/index.m3u8?clientId=client-1&start=42.500',
+    )
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/transcode/download/101/meta',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),

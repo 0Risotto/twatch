@@ -361,6 +361,38 @@ impl TunnelManager {
         }
     }
 
+    /// Start the saved tunnel configuration if it exists, otherwise fall back
+    /// to the first adapter that needs no configuration (such as quick tunnel).
+    /// This keeps named-tunnel users on their stable public URL for one-click
+    /// party invites without visiting Settings.
+    pub async fn ensure_running(&self) -> Result<(), String> {
+        if self.live_url().is_some() {
+            return Ok(());
+        }
+        let saved_adapter = {
+            let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.saved_adapter.clone()
+        };
+        if let Some(adapter) = saved_adapter {
+            let adapters = self.scan().await;
+            if adapters.iter().any(|info| info.id == adapter) {
+                match self.start(&adapter, HashMap::new()).await {
+                    Ok(_) => return Ok(()),
+                    Err(error) => {
+                        tracing::warn!(adapter = %adapter, "Saved tunnel failed: {error}");
+                    }
+                }
+            }
+        }
+        let adapters = self.scan().await;
+        if let Some(adapter) =
+            adapters.into_iter().find(|adapter| adapter.fields.iter().all(|field| !field.required))
+        {
+            self.start(&adapter.id, HashMap::new()).await?;
+        }
+        Ok(())
+    }
+
     pub async fn stop(&self) {
         {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());

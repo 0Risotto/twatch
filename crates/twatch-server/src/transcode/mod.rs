@@ -201,6 +201,7 @@ struct Session {
     dir: PathBuf,
     child: Child,
     duration: Option<f64>,
+    start_seconds: f64,
     last_access: Instant,
     leases: HashMap<String, Instant>,
 }
@@ -338,7 +339,7 @@ impl TranscodeService {
         }
     }
 
-    /// Start or reuse a transcode session and wait for the first HLS segment.
+    /// Start or reuse a transcode session from the beginning.
     pub async fn ensure(
         &self,
         key: &str,
@@ -346,9 +347,26 @@ impl TranscodeService {
         token: Option<&str>,
         client_id: Option<&str>,
     ) -> Result<PathBuf, String> {
+        self.ensure_at(key, input_url, token, client_id, 0.0).await
+    }
+
+    /// Start or reuse a transcode session beginning at `start_seconds`.
+    /// Seeking restarts the session at the requested offset so completely
+    /// downloaded/local files can jump anywhere without waiting for a
+    /// sequential transcode to reach that timestamp.
+    pub async fn ensure_at(
+        &self,
+        key: &str,
+        input_url: &str,
+        token: Option<&str>,
+        client_id: Option<&str>,
+        start_seconds: f64,
+    ) -> Result<PathBuf, String> {
         if !valid_key(key) {
             return Err("Invalid transcode key".into());
         }
+        let start_seconds =
+            if start_seconds.is_finite() && start_seconds > 0.0 { start_seconds } else { 0.0 };
         let key_lock = self.key_lock(key).await;
         let _key_guard = key_lock.lock().await;
         let dir = self.root.join(key);
@@ -367,12 +385,13 @@ impl TranscodeService {
             terminate_session(session).await;
         }
 
-        let existing_dir = {
+        let existing = {
             let sessions = self.sessions.lock().await;
-            sessions.get(key).map(|session| session.dir.clone())
+            sessions.get(key).map(|session| (session.dir.clone(), session.start_seconds))
         };
-        if let Some(existing_dir) = existing_dir {
-            if playlist_ready(&existing_dir).await {
+        if let Some((existing_dir, existing_start)) = existing {
+            if (existing_start - start_seconds).abs() < 0.05 && playlist_ready(&existing_dir).await
+            {
                 let mut sessions = self.sessions.lock().await;
                 if let Some(session) = sessions.get_mut(key) {
                     session.last_access = Instant::now();
@@ -444,6 +463,9 @@ impl TranscodeService {
         command.args(["-analyzeduration", "2000000", "-probesize", "2000000"]);
         if let Some(header) = &auth_header {
             command.args(["-headers", header]);
+        }
+        if start_seconds > 0.001 {
+            command.arg("-ss").arg(format!("{start_seconds:.3}"));
         }
         command.arg("-i").arg(input_url);
         if audio_only {
@@ -569,6 +591,7 @@ impl TranscodeService {
                     dir: dir.clone(),
                     child,
                     duration: probe.duration,
+                    start_seconds,
                     last_access: Instant::now(),
                     leases,
                 },
@@ -917,6 +940,48 @@ mod tests {
         assert!(service.read("fixture", "seg00000.ts").await.is_some());
 
         service.stop("fixture").await;
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    #[tokio::test]
+    async fn restarts_transcode_at_requested_offset() {
+        if !ffmpeg_available().await {
+            return;
+        }
+        let scratch = scratch_dir();
+        std::fs::create_dir_all(&scratch).expect("create scratch");
+        let source = scratch.join("seek-sample.mka");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-t",
+                "4",
+                "-c:a",
+                "flac",
+            ])
+            .arg(&source)
+            .status()
+            .await
+            .expect("run ffmpeg fixture");
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return;
+        }
+
+        let service = TranscodeService::new(scratch.join("hls"));
+        let input = source.to_str().expect("utf8 path");
+        service.ensure_at("seek", input, None, None, 0.0).await.expect("start from 0");
+        service.ensure_at("seek", input, None, None, 2.0).await.expect("restart at offset");
+        let playlist = service.read("seek", "index.m3u8").await.expect("seek playlist");
+        assert!(String::from_utf8_lossy(&playlist).contains("#EXTINF"));
+        assert!(service.read("seek", "seg00000.ts").await.is_some());
+        service.stop("seek").await;
         let _ = std::fs::remove_dir_all(scratch);
     }
 

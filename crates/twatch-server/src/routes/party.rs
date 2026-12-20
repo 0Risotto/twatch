@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::Json;
@@ -195,15 +194,11 @@ pub async fn invite_party(
     }
     let token = state.create_guest_grant(&code);
     let path = format!("/join/{code}?invite={token}");
-    if state.tunnel.live_url().is_none() {
-        let adapters = state.tunnel.scan().await;
-        if let Some(adapter) =
-            adapters.into_iter().find(|adapter| adapter.fields.iter().all(|field| !field.required))
-            && let Err(error) = state.tunnel.start(&adapter.id, HashMap::new()).await
-            && state.public_base_url().is_none()
-        {
-            return Err(ApiError::bad_request(error));
-        }
+    if state.tunnel.live_url().is_none()
+        && let Err(error) = state.tunnel.ensure_running().await
+        && state.public_base_url().is_none()
+    {
+        return Err(ApiError::bad_request(error));
     }
     let url = state.public_base_url().map(|base| format!("{base}{path}"));
     Ok(Json(PartyInviteResponse { token, path, url }))

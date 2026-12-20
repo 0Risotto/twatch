@@ -337,7 +337,14 @@ no longer scanned; only the downloads root is indexed.
 Completed torrent streams and library files use direct range-capable local
 streaming, so fully downloaded media can seek anywhere without piece waits.
 While a Watch stream is still downloading, the player highlights the downloaded
-portion and limits seeking to that available range.
+portion and limits seeking to that available range. HLS transcode endpoints
+accept `?start=<seconds>` to restart ffmpeg at a seek offset; lease/release/stop
+continue to address the same download/library key.
+
+The tunnel manager saves adapter fields in `tunnel-config.json`. When creating a
+party invite without a live tunnel it first restarts the saved adapter
+configuration (so a configured named connector keeps its stable public
+hostname), then falls back to a fieldless adapter such as a quick tunnel.
 
 Library entries include a parsed title/year and `resumePosition`; files whose
 catalog origin was recorded also include `catalogLink` with the source item and

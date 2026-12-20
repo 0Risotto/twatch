@@ -139,6 +139,38 @@ describe('useMediaPlayer bug fixes', () => {
     expect(result.current.state.errorDetails).toBeNull()
   })
 
+  it('maps media time through an HLS offset for display, seeking, and persistence', async () => {
+    const media = videoElement(60)
+    media.currentTime = 10
+    const ref = { current: media as HTMLMediaElement | null }
+    const download = makeDownload({
+      id: 21,
+      label: 'movie.mkv',
+      fileNames: ['movie.mkv'],
+      streamPath: '/api/transcode/download/21/index.m3u8?start=120.000',
+      resumePosition: null,
+    })
+    const track = downloadTrack(download)
+    const { result } = renderHook(() =>
+      useMediaPlayer(track, ref, { duration: 180, timeOffset: 120 }),
+    )
+
+    act(() => {
+      media.dispatchEvent(new Event('timeupdate'))
+      media.dispatchEvent(new Event('playing'))
+    })
+    expect(result.current.clock.getSnapshot().currentTime).toBe(130)
+
+    act(() => result.current.seek(150))
+    expect(media.currentTime).toBe(30)
+    expect(result.current.clock.getSnapshot().currentTime).toBe(150)
+
+    act(() => result.current.saveProgress(true))
+    await waitFor(() =>
+      expect(api.saveProgress).toHaveBeenCalledWith('magnet:test', 'movie.mkv', 150, 180),
+    )
+  })
+
   it('restores audible volume when unmuting from zero', () => {
     const media = videoElement(100)
     const ref = { current: media as HTMLMediaElement | null }
