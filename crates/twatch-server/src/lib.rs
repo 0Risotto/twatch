@@ -114,6 +114,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/tunnel/status", get(routes::tunnel_status))
         .route("/api/tunnel/start", post(routes::start_tunnel))
         .route("/api/tunnel/stop", post(routes::stop_tunnel))
+        .route("/api/system/open-folder", post(routes::open_folder_handler))
         .layer(middleware::from_fn_with_state(state.clone(), auth::require_token));
 
     Router::new()

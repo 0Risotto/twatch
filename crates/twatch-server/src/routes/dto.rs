@@ -245,3 +245,9 @@ pub struct TunnelStartRequest {
     #[serde(default)]
     pub fields: std::collections::HashMap<String, String>,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenFolderRequest {
+    pub target: String,
+}

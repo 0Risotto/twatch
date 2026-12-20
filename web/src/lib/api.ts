@@ -241,6 +241,9 @@ export const api = {
   partyState: () => request<PartyLocalState>('/api/party/state'),
   rescanPartyLocal: () => post<PartyLocalState>('/api/party/rescan-local'),
 
+  openFolder: (target: 'downloads' | 'config' | 'plugins' | 'tunnels' | 'session') =>
+    post<{ ok: boolean }>('/api/system/open-folder', { target }),
+
   tunnelStatus: () => request<TunnelStatus>('/api/tunnel/status'),
   startTunnel: (body: { adapter: string; fields: Record<string, string> }) =>
     post<TunnelStatus>('/api/tunnel/start', body),

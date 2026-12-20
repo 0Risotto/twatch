@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { api } from '@/lib/api'
+
 import { useAppStore } from '@/store/app'
 
 import { SettingsPage } from './SettingsPage'
@@ -31,6 +33,7 @@ vi.mock('@/lib/api', () => ({
     }),
     startTunnel: vi.fn(),
     stopTunnel: vi.fn(),
+    openFolder: vi.fn().mockResolvedValue({ ok: true }),
   },
 }))
 
@@ -70,6 +73,8 @@ describe('Settings layout', () => {
     useAppStore.setState({
       config: {
         theme: 'mono-dark',
+        configDir: '/config/twatch',
+        sessionDir: '/cache/twatch/session',
         downloadDir: '/downloads/twatch',
         pluginsDir: '/config/twatch/plugins',
         seedAfterCompletion: true,
@@ -90,13 +95,18 @@ describe('Settings layout', () => {
     expect(titles).toEqual([
       'Engine',
       'Local data',
-      'Public invite links',
-      'Public tunnels',
       'Streaming buffer',
       'Torrent uploads',
       'Watch parties',
+      'Public tunnels',
+      'Public invite links',
     ])
+    expect(screen.getByText('Playback')).toBeInTheDocument()
+    expect(screen.getByText('Watch parties', { selector: 'p' })).toBeInTheDocument()
     expect(screen.queryByText(/Local Rust daemon/)).not.toBeInTheDocument()
     expect(screen.queryByText(/loopback-first/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Open$/ })[0])
+    await screen.findByText('Engine')
+    expect(api.openFolder).toHaveBeenCalledWith('downloads')
   })
 })

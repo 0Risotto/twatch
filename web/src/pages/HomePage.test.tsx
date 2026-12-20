@@ -530,6 +530,8 @@ describe('HomePage', () => {
     useAppStore.setState({
       config: {
         theme: 'mono-dark',
+        configDir: '/config/twatch',
+        sessionDir: '/cache/twatch/session',
         downloadDir: '/downloads/twatch',
         pluginsDir: '/config/twatch/plugins',
         seedAfterCompletion: true,

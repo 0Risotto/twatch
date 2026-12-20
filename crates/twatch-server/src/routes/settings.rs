@@ -1,10 +1,13 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
 use axum::Json;
 use axum::extract::State;
 
 use twatch_core::gateway::ConfigView;
 use twatch_core::theme::{self, ThemeSpec};
 
-use super::dto::ConfigPatch;
+use super::dto::{ConfigPatch, OkResponse, OpenFolderRequest};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::tunnel::validate_public_url;
@@ -62,4 +65,56 @@ pub async fn patch_config(
         state.gateway.update_public_links(Some(enabled), Some(trimmed))?;
     }
     Ok(Json(state.gateway.config_view()))
+}
+
+fn folder_target(state: &AppState, target: &str) -> Result<PathBuf, ApiError> {
+    let config = state.gateway.config();
+    let path = match target {
+        "downloads" => config.download_dir,
+        "config" => config.config_dir.clone(),
+        "plugins" => config.config_dir.join("plugins"),
+        "tunnels" => config.config_dir.join("tunnels"),
+        "session" => config.session_path,
+        _ => return Err(ApiError::bad_request("Unknown folder target")),
+    };
+    std::fs::create_dir_all(&path)
+        .map_err(|error| ApiError::bad_request(format!("Could not create folder: {error}")))?;
+    Ok(path)
+}
+
+fn open_folder(path: &Path) -> Result<(), ApiError> {
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("explorer", &[])];
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("open", &[])];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let candidates: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"])];
+
+    let mut last_error = None;
+    for (program, args) in candidates {
+        let result = Command::new(program)
+            .args(*args)
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match result {
+            Ok(_) => return Ok(()),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(ApiError::bad_request(format!(
+        "Could not open the file explorer: {}",
+        last_error.map(|error| error.to_string()).unwrap_or_else(|| "no opener available".into())
+    )))
+}
+
+pub async fn open_folder_handler(
+    State(state): State<AppState>,
+    Json(request): Json<OpenFolderRequest>,
+) -> Result<Json<OkResponse>, ApiError> {
+    let path = folder_target(&state, request.target.trim())?;
+    open_folder(&path)?;
+    Ok(Json(OkResponse { ok: true }))
 }

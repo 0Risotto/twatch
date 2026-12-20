@@ -1452,6 +1452,19 @@ async fn party_public_host_is_metadata_only_and_guest_scoped() {
         assert_eq!(denied.status(), StatusCode::FORBIDDEN, "path {path} should be denied");
     }
 
+    let denied_folder = app
+        .clone()
+        .oneshot(party_request(
+            "POST",
+            "/api/system/open-folder",
+            Some("party.test"),
+            Some(&invite_token),
+            Some(serde_json::json!({ "target": "downloads" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied_folder.status(), StatusCode::FORBIDDEN);
+
     // Same token cannot access a different room.
     let wrong_room = app
         .clone()
@@ -1501,6 +1514,20 @@ async fn party_public_host_is_metadata_only_and_guest_scoped() {
     let serialized = attached.to_string();
     assert!(!serialized.contains(media_dir.to_string_lossy().as_ref()));
     assert!(!serialized.contains("Local.Movie.mp4/stream"));
+}
+
+#[tokio::test]
+async fn open_folder_rejects_unknown_targets() {
+    let app = app();
+    let response = app
+        .oneshot(json_request(
+            "POST",
+            "/api/system/open-folder",
+            serde_json::json!({ "target": "../etc" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

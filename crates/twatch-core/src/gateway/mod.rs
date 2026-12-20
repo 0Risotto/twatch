@@ -566,6 +566,8 @@ impl Gateway {
         let config = self.config();
         ConfigView {
             theme: config.web_theme,
+            config_dir: config.config_dir.display().to_string(),
+            session_dir: config.session_path.display().to_string(),
             download_dir: config.download_dir.display().to_string(),
             plugins_dir: config.config_dir.join("plugins").display().to_string(),
             seed_after_completion: config.seed_after_completion,

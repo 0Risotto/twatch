@@ -375,9 +375,8 @@ impl TunnelManager {
             if let Some(pid) = child.id() {
                 // Adapters spawn their own connector child. Both inherit the
                 // adapter's process group, so terminate the whole group first.
-                let _ = std::process::Command::new("kill")
-                    .args(["-TERM", &format!("-{pid}")])
-                    .status();
+                let _ =
+                    std::process::Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
                 if tokio::time::timeout(Duration::from_secs(5), child.wait()).await.is_ok() {
                     return;
                 }

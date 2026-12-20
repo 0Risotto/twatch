@@ -11,6 +11,8 @@ const bootstrap: BootstrapSnapshot = {
   version: '0.2.6',
   config: {
     theme: 'mono-dark',
+    configDir: '/config/twatch',
+    sessionDir: '/cache/twatch/session',
     downloadDir: '/downloads/twatch',
     pluginsDir: '/config/twatch/plugins',
     seedAfterCompletion: true,

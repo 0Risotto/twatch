@@ -200,6 +200,8 @@ pub struct DownloadSnapshot {
 #[ts(export)]
 pub struct ConfigView {
     pub theme: String,
+    pub config_dir: String,
+    pub session_dir: String,
     pub download_dir: String,
     pub plugins_dir: String,
     pub seed_after_completion: bool,

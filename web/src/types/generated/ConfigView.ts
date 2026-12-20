@@ -3,4 +3,4 @@
 /**
  * Config fields that are safe to send to the browser.
  */
-export type ConfigView = { theme: string, downloadDir: string, pluginsDir: string, seedAfterCompletion: boolean, uploadLimitKib: number, streamBufferMib: number, seedRatioLimit: number, watchPartyEnabled: boolean, publicPartyLinksEnabled: boolean, publicBaseUrl: string, };
+export type ConfigView = { theme: string, configDir: string, sessionDir: string, downloadDir: string, pluginsDir: string, seedAfterCompletion: boolean, uploadLimitKib: number, streamBufferMib: number, seedRatioLimit: number, watchPartyEnabled: boolean, publicPartyLinksEnabled: boolean, publicBaseUrl: string, };
