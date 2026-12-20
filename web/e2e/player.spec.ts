@@ -6,7 +6,12 @@ const TOKEN = 'e2e-token'
 
 async function libraryEntry(page: Page, name: string) {
   await page.goto('/library')
-  await page.getByRole('button', { name: /rescan/i }).click()
+  await Promise.all([
+    page.waitForResponse(
+      response => response.url().includes('/api/library/rescan') && response.ok(),
+    ),
+    page.getByRole('button', { name: /rescan/i }).click(),
+  ])
   const response = await page.request.get('/api/library')
   expect(response.status()).toBe(200)
   const entries = (await response.json()) as Array<{ id: string; name: string }>
