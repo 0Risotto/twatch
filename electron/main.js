@@ -7,6 +7,19 @@ const path = require('node:path');
 
 app.setName('twatch');
 
+// Chromium's Wayland Ozone backend rejects Vulkan presentation on Linux.
+// Fall back to GL/EGL unless the user explicitly opts back into Vulkan.
+if (process.platform === 'linux' && process.env.TWATCH_ENABLE_VULKAN !== '1') {
+  const disabled = new Set(
+    (app.commandLine.getSwitchValue('disable-features') || '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean),
+  );
+  disabled.add('Vulkan');
+  app.commandLine.appendSwitch('disable-features', [...disabled].join(','));
+}
+
 let mainWindow = null;
 let daemon = null;
 let daemonLog = null;

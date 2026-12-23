@@ -10,9 +10,11 @@
   ffmpeg,
   xdg-utils,
   go,
+  aws-lc,
+  sqlite,
 }:
 let
-  version = "0.4.1";
+  version = "0.4.2";
 
   sourceFilter =
     path: type:
@@ -65,6 +67,11 @@ rustPlatform.buildRustPackage {
     pkg-config
     makeWrapper
     go
+  ];
+
+  buildInputs = [
+    aws-lc
+    sqlite
   ];
 
   preBuild = ''
