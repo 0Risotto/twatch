@@ -116,6 +116,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const [restoredPause, setRestoredPause] = useState(false)
   const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
+  const [chromeVisible, setChromeVisible] = useState(true)
   const [hlsFallback, setHlsFallback] = useState<{ key: string } | null>(null)
   const [hlsOffset, setHlsOffset] = useState(0)
   const [hlsRestartPaused, setHlsRestartPaused] = useState(false)
@@ -1174,6 +1175,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     })
   }, [autoFullscreen, dockActive, location.pathname])
 
+  useEffect(() => {
+    if (mode !== 'full' || !dockActive) setChromeVisible(true)
+  }, [dockActive, mode])
+
   const value = useMemo<PlaybackContextValue>(
     () => ({
       track: playbackTrack,
@@ -1201,6 +1206,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       autoPlay: !restoredPause && !hlsRestartPaused,
       autoFullscreen,
       toggleAutoFullscreen,
+      chromeVisible,
+      setChromeVisible,
       externalSubtitle,
       setExternalSubtitle,
       loadExternalSubtitle,
@@ -1211,6 +1218,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       activateLibrary,
       subtitleCanvasRef,
       autoFullscreen,
+      chromeVisible,
       cover,
       deactivate,
       dockActive,
@@ -1243,7 +1251,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     <PlaybackContext.Provider value={value}>
       {children}
       <PlayerDock slot={slot} playback={value} />
-      <PartyOverlay party={party} duration={player.state.duration} />
+      <PartyOverlay
+        party={party}
+        duration={player.state.duration}
+        chromeHidden={mode === 'full' && !chromeVisible}
+      />
     </PlaybackContext.Provider>
   )
 }

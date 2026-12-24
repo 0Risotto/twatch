@@ -57,7 +57,7 @@ vi.mock('jassub/dist/jassub-worker-modern.wasm?url', () => ({
 vi.mock('jassub/dist/default.woff2?url', () => ({ default: '/assets/default.woff2' }))
 
 import { downloadTrack } from './playbackTrack'
-import { useSubtitleTracks } from './useSubtitleTracks'
+import { subtitleFontPixels, useSubtitleTracks } from './useSubtitleTracks'
 
 import { withMedia } from '@/test/fixtures'
 
@@ -347,9 +347,37 @@ describe('useSubtitleTracks ASS rendering', () => {
     act(() => result.current.adjustDelay(0.5))
 
     await waitFor(() => expect(cues[0].startTime).toBe(1.5))
-    expect(cues[0].line).toBe(78)
+    expect(cues[0].line).toBe(86)
+    expect((cues[0] as { lineAlign?: string }).lineAlign).toBe('end')
     expect(cues[0].snapToLines).toBe(false)
     expect(cues[1].line).toBe(10)
+  })
+
+  it('scales native subtitle text with the stage height', async () => {
+    expect(subtitleFontPixels('sm', 1080)).toBe(35)
+    expect(subtitleFontPixels('md', 1080)).toBe(48)
+    expect(subtitleFontPixels('lg', 1080)).toBe(63)
+
+    const { mediaRef, containerRef, canvasRef } = refs()
+    Object.defineProperty(containerRef.current, 'clientHeight', { value: 1080 })
+    const { result } = renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+
+    await waitFor(() =>
+      expect(containerRef.current.style.getPropertyValue('--subtitle-size')).toBe('48px'),
+    )
+    expect(mediaRef.current?.style.getPropertyValue('--subtitle-size')).toBe('48px')
+    expect(document.querySelector('style[data-twatch-subtitle-cue]')?.textContent).toContain(
+      'font-size: 48px',
+    )
+    act(() => result.current.setSize('lg'))
+    await waitFor(() =>
+      expect(containerRef.current.style.getPropertyValue('--subtitle-size')).toBe('63px'),
+    )
+    expect(document.querySelector('style[data-twatch-subtitle-cue]')?.textContent).toContain(
+      'font-size: 63px',
+    )
   })
 
   it('applies and remembers subtitle background and outline preferences', async () => {
@@ -456,10 +484,70 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(instance.options.subContent).toBe(external.content)
     expect(instance.options.subUrl).toBeUndefined()
     expect(instance.styleOverride).toHaveBeenCalledWith(
-      expect.objectContaining({ BorderStyle: 3, MarginV: 108, Outline: 2, Shadow: 0 }),
+      expect.objectContaining({
+        FontSize: 42,
+        BorderStyle: 3,
+        Outline: 4,
+        Bold: -1,
+        Italic: 0,
+        Underline: 0,
+        StrikeOut: 0,
+        Shadow: 0,
+        PrimaryColour: 0xffffff00,
+        OutlineColour: 0x00000061,
+        BackColour: 0x00000061,
+      }),
     )
     expect(result.current.nativeTracks).toHaveLength(1)
     expect(result.current.nativeTracks[0].url).toContain('data:text/vtt')
     expect(result.current.nativeTracks[0].label).toContain('external')
+
+    act(() => {
+      result.current.setBackground('solid')
+      result.current.setSize('lg')
+    })
+    await waitFor(() => {
+      const calls = instance.styleOverride.mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({
+          BorderStyle: 3,
+          FontSize: 56,
+          OutlineColour: 0x00000014,
+          BackColour: 0x00000014,
+        }),
+      )
+    })
+
+    act(() => {
+      result.current.setBackground('none')
+      result.current.setOutline(false)
+      result.current.setSize('sm')
+    })
+    await waitFor(() => {
+      const calls = instance.styleOverride.mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({
+          BorderStyle: 1,
+          FontSize: 31,
+          Outline: 0,
+          OutlineColour: 0x00000000,
+          BackColour: 0x000000ff,
+        }),
+      )
+    })
+  })
+
+  it('leaves ASS canvas sizing and positioning to JASSUB', async () => {
+    mockState.instances.length = 0
+    const { mediaRef, containerRef, canvasRef } = refs()
+    renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    expect(canvasRef.current.style.width).toBe('')
+    expect(canvasRef.current.style.height).toBe('')
+    expect(canvasRef.current.style.left).toBe('')
+    expect(canvasRef.current.style.top).toBe('')
   })
 })

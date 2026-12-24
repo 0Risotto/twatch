@@ -465,10 +465,11 @@
 
 .player-stage video::cue {
   font-family: var(--font-sans);
-  font-size: var(--subtitle-size, 21px);
+  font-size: var(--subtitle-size, 44px);
+  font-weight: 600;
   line-height: 1.35;
   color: #fff;
-  background: var(--subtitle-bg, rgba(0, 0, 0, 0.62));
+  background-color: var(--subtitle-bg, rgba(0, 0, 0, 0.62));
   text-shadow: var(--subtitle-shadow, 0 1px 3px rgba(0, 0, 0, 0.9));
 }
 

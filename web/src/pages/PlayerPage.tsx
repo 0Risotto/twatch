@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useQuery } from '@tanstack/react-query'
@@ -6,6 +6,7 @@ import { ArrowLeft, Eye } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { fileKind } from '@/lib/fileIcons'
 
 import { useAppStore } from '@/store/app'
@@ -33,6 +34,7 @@ export function PlayerPage() {
     deactivate,
     registerSlot,
     streamUrl: playbackStreamUrl,
+    chromeVisible,
   } = usePlayback()
 
   const requestedId = Number(params.get('download')) || null
@@ -135,6 +137,14 @@ export function PlayerPage() {
   const dockActive = Boolean(displayTrack && streamUrl && (video || audio) && !error)
   const heading = usePlayerHeading(displayTrack)
 
+  const chromeRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (chromeVisible) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && chromeRef.current?.contains(active)) active.blur()
+  }, [chromeVisible])
+
   const goBack = () => {
     const from = (location.state as { from?: string } | null)?.from
     const leave = () => {
@@ -194,12 +204,25 @@ export function PlayerPage() {
         onCopy={() => void copyStream()}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 sm:p-7">
+      <div
+        ref={chromeRef}
+        data-player-chrome
+        aria-hidden={!chromeVisible}
+        inert={!chromeVisible}
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent p-5 transition-opacity duration-200 sm:p-7',
+          chromeVisible ? 'opacity-100' : 'opacity-0',
+        )}
+      >
         <button
           type="button"
           onClick={goBack}
           aria-label="Back"
-          className="pointer-events-auto grid size-11 shrink-0 place-items-center text-white transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:size-12"
+          tabIndex={chromeVisible ? 0 : -1}
+          className={cn(
+            'grid size-11 shrink-0 place-items-center text-white transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:size-12',
+            chromeVisible ? 'pointer-events-auto' : 'pointer-events-none',
+          )}
         >
           <ArrowLeft className="size-7 stroke-[2.5] sm:size-8" />
         </button>
@@ -214,11 +237,17 @@ export function PlayerPage() {
           )}
         </div>
         {streamUrl && !previewable && (
-          <div className="pointer-events-auto ml-auto flex items-center gap-2">
+          <div
+            className={cn(
+              'ml-auto flex items-center gap-2',
+              chromeVisible ? 'pointer-events-auto' : 'pointer-events-none',
+            )}
+          >
             <a
               href={streamUrl}
               target="_blank"
               rel="noreferrer"
+              tabIndex={chromeVisible ? 0 : -1}
               className="flex h-10 items-center gap-2 rounded-full border border-white/15 bg-black/45 px-4 text-[13px] text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
             >
               <Eye className="size-4" />

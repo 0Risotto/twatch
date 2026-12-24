@@ -299,6 +299,7 @@ interface PlayerStageProps {
   autoPlay?: boolean
   onExpand?: () => void
   onClose?: () => void
+  onOverlayVisibilityChange?: (visible: boolean) => void
 }
 
 export function PlayerStage({
@@ -330,6 +331,7 @@ export function PlayerStage({
   autoPlay = true,
   onExpand,
   onClose,
+  onOverlayVisibilityChange,
 }: PlayerStageProps) {
   const { state } = player
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -437,21 +439,42 @@ export function PlayerStage({
       window.clearTimeout(hideTimer.current)
       hideTimer.current = window.setTimeout(function hide() {
         if (pausedRef.current || menuOpenRef.current) return
-        const controls = containerRef.current?.querySelector('.player-controls')
-        if (controls?.matches(':hover')) {
+        const controls = document.querySelector(
+          '.player-controls:hover, [data-player-controls]:hover, [data-player-chrome]:hover',
+        )
+        if (controls) {
           hideTimer.current = window.setTimeout(hide, 1_200)
           return
         }
         setControlsVisible(false)
       }, 2_600)
     },
-    [compact, containerRef],
+    [compact],
   )
 
   useEffect(() => {
     showControls(true)
     return () => window.clearTimeout(hideTimer.current)
   }, [menuOpen, showControls, state.paused])
+
+  // Pointer and keyboard activity anywhere in the full-page player should
+  // reveal the controls, including over the top title and watch-party rail
+  // (which are portalled outside the player stage).
+  useEffect(() => {
+    if (compact) return
+    const reveal = () => showControls()
+    const revealNow = () => showControls(true)
+    window.addEventListener('pointermove', reveal, { passive: true })
+    window.addEventListener('pointerdown', revealNow, { passive: true })
+    window.addEventListener('touchstart', revealNow, { passive: true })
+    window.addEventListener('keydown', reveal)
+    return () => {
+      window.removeEventListener('pointermove', reveal)
+      window.removeEventListener('pointerdown', revealNow)
+      window.removeEventListener('touchstart', revealNow)
+      window.removeEventListener('keydown', reveal)
+    }
+  }, [compact, showControls])
 
   useEffect(() => {
     if (!player.state.resumed) {
@@ -567,6 +590,11 @@ export function PlayerStage({
   const toggleFullscreen = () =>
     player.toggleFullscreen(compact ? containerRef.current : document.documentElement)
   const showOverlay = compact || controlsVisible || state.paused || playlistOpen || menuOpen
+
+  useEffect(() => {
+    onOverlayVisibilityChange?.(showOverlay)
+  }, [onOverlayVisibilityChange, showOverlay])
+
   const chapters = useMediaChapters(track)
   const touchGestures = usePlayerTouchGestures({
     enabled:
@@ -657,11 +685,13 @@ export function PlayerStage({
       )}
 
       {kind === 'video' && streamUrl && !state.error && (
-        <canvas
-          ref={subtitleCanvasRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-        />
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <canvas
+            ref={subtitleCanvasRef}
+            aria-hidden="true"
+            className="pointer-events-none block"
+          />
+        </div>
       )}
 
       {!compact && streamUrl && !state.error && queue.length > 1 && showOverlay && (

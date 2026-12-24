@@ -106,7 +106,15 @@ function partyStatusLabel(status: PartyStatus): string {
   return STATUS_LABEL[status]
 }
 
-export function PartyOverlay({ party, duration }: { party: PartyController; duration: number }) {
+export function PartyOverlay({
+  party,
+  duration,
+  chromeHidden = false,
+}: {
+  party: PartyController
+  duration: number
+  chromeHidden?: boolean
+}) {
   const dialogOpen = useUiStore(state => state.partyDialogOpen)
   const setDialogOpen = useUiStore(state => state.setPartyDialogOpen)
   const addToast = useAppStore(state => state.addToast)
@@ -122,6 +130,7 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   const pending = party.pending
   const self = party.self
   const hasMedia = room?.media != null
+  const hidden = Boolean(chromeHidden) && !expanded && !dialogOpen && !pending
 
   useEffect(() => {
     if (room?.code) setDialogOpen(false)
@@ -385,8 +394,21 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
   )
 
   const widget = (
-    <div className="pointer-events-none fixed right-0 top-1/2 z-40 flex max-h-[calc(100dvh-1.5rem)] -translate-y-1/2 items-center text-[var(--fg)]">
-      <div className="pointer-events-auto flex min-h-0 flex-col items-end gap-2">
+    <div
+      data-player-chrome
+      aria-hidden={hidden || undefined}
+      inert={hidden}
+      className={cn(
+        'pointer-events-none fixed right-0 top-1/2 z-40 flex max-h-[calc(100dvh-1.5rem)] -translate-y-1/2 items-center text-[var(--fg)] transition-[opacity,translate] duration-200',
+        hidden ? 'translate-x-full opacity-0' : 'translate-x-0 opacity-100',
+      )}
+    >
+      <div
+        className={cn(
+          'flex min-h-0 flex-col items-end gap-2',
+          hidden ? 'pointer-events-none' : 'pointer-events-auto',
+        )}
+      >
         {pendingPrompt}
         {panel}
       </div>
@@ -397,7 +419,8 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
           aria-expanded={expanded}
           onClick={() => setExpanded(current => !current)}
           className={cn(
-            'group relative pointer-events-auto flex shrink-0 flex-col items-center gap-1 rounded-l-[14px] border border-r-0 border-[var(--border-strong)] bg-[var(--surface)] px-2 py-2.5 text-[11px] font-medium text-[var(--fg)] shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[var(--surface-2)]',
+            'group relative flex shrink-0 flex-col items-center gap-1 rounded-l-[14px] border border-r-0 border-[var(--border-strong)] bg-[var(--surface)] px-2 py-2.5 text-[11px] font-medium text-[var(--fg)] shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[var(--surface-2)]',
+            hidden ? 'pointer-events-none' : 'pointer-events-auto',
             expanded ? 'border-[var(--accent)] opacity-100' : 'opacity-80 hover:opacity-100',
           )}
         >
@@ -430,7 +453,10 @@ export function PartyOverlay({ party, duration }: { party: PartyController; dura
           type="button"
           aria-label="Watch party"
           onClick={() => setDialogOpen(true)}
-          className="group relative pointer-events-auto flex shrink-0 items-center gap-2 rounded-l-[14px] border border-r-0 border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-3 text-[12px] font-medium text-[var(--fg)] opacity-90 shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[var(--surface-2)] hover:opacity-100"
+          className={cn(
+            'group relative flex shrink-0 items-center gap-2 rounded-l-[14px] border border-r-0 border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-3 text-[12px] font-medium text-[var(--fg)] opacity-90 shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[var(--surface-2)] hover:opacity-100',
+            hidden ? 'pointer-events-none' : 'pointer-events-auto',
+          )}
         >
           <Users className="size-4 text-[var(--accent)]" />
           <ChevronLeft className="size-3.5 text-[var(--muted)] transition-transform group-hover:-translate-x-0.5 group-hover:text-[var(--fg)]" />

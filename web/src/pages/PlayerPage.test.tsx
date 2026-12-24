@@ -75,9 +75,42 @@ describe('PlayerPage media modes', () => {
   it('renders video for a movie file', () => {
     const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
     expect(container.querySelector('video')).not.toBeNull()
+    const subtitleCanvas = container.querySelector('canvas[aria-hidden="true"]')
+    expect(subtitleCanvas?.parentElement).toHaveClass('flex', 'items-center', 'justify-center')
     expect(screen.getByRole('button', { name: 'Back 10 seconds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Forward 10 seconds' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Copy stream URL' })).not.toBeInTheDocument()
+  })
+
+  it('hides the title header and watch-party rail while idle and reveals them on mouse movement', () => {
+    vi.useFakeTimers()
+    try {
+      const { container } = renderWith({ ...base, label: 'movie.mp4', fileNames: ['movie.mp4'] })
+      const video = container.querySelector('video') as HTMLVideoElement
+      const title = screen.getByRole('heading', { level: 1 })
+      const party = screen.getByRole('button', { name: 'Watch party' })
+      expect(title.closest('[aria-hidden="true"]')).toBeNull()
+      expect(party.closest('[inert]')).toBeNull()
+
+      act(() => {
+        video.dispatchEvent(new Event('play'))
+      })
+      act(() => {
+        vi.advanceTimersByTime(3_000)
+      })
+      expect(title.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(title.closest('[inert]')).not.toBeNull()
+      expect(party.closest('[inert]')).not.toBeNull()
+
+      act(() => {
+        window.dispatchEvent(new Event('pointermove'))
+      })
+      expect(title.closest('[aria-hidden="true"]')).toBeNull()
+      expect(title.closest('[inert]')).toBeNull()
+      expect(party.closest('[inert]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('routes an MKV through the local transcode player', () => {

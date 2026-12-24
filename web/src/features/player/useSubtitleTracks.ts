@@ -27,6 +27,35 @@ import { trackPreferenceKey } from './playbackTrack'
 export type SubtitleSize = 'sm' | 'md' | 'lg'
 export type SubtitleBackground = 'soft' | 'solid' | 'none'
 
+// Subtitle text is scaled from the rendered stage height so captions stay
+// readable both in a window and in fullscreen instead of staying pinned to a
+// small fixed pixel size.
+const SUBTITLE_SIZE_RATIOS: Record<SubtitleSize, number> = {
+  sm: 0.032,
+  md: 0.044,
+  lg: 0.058,
+}
+const SUBTITLE_FALLBACK_PX: Record<SubtitleSize, number> = { sm: 32, md: 44, lg: 58 }
+
+export function subtitleFontPixels(size: SubtitleSize, stageHeight: number): number {
+  if (!Number.isFinite(stageHeight) || stageHeight <= 0) return SUBTITLE_FALLBACK_PX[size]
+  return Math.max(22, Math.round(stageHeight * SUBTITLE_SIZE_RATIOS[size]))
+}
+
+// libass rescales selective override values from PlayResY=288 and JASSUB
+// applies a 0.3 font scale, so the effective rendered size is
+// FontSize * frameHeight / 960. Match the native caption ratios
+// (3.2% / 4.4% / 5.8%) so switching between native and ASS tracks keeps the
+// same apparent S/M/L sizing.
+const ASS_FONT_SIZES: Record<SubtitleSize, number> = { sm: 31, md: 42, lg: 56 }
+// libass stores colours as 0xRRGGBBAA with alpha 00 = opaque, FF = transparent.
+const ASS_TEXT_COLOUR = 0xffffff00
+const ASS_BOX_COLOURS: Record<SubtitleBackground, number> = {
+  soft: 0x00000061,
+  solid: 0x00000014,
+  none: 0x00000000,
+}
+
 export interface ExternalSubtitle {
   name: string
   content: string
@@ -378,9 +407,11 @@ export function useSubtitleTracks(
         }
         const positionable = cue as VTTCue
         if (positionable.line === 'auto') {
-          // Lift browser-default bottom cues above the player controls and edge.
+          // Anchor the bottom of native cue boxes above the controls so
+          // multi-line captions cannot run off the bottom of the video.
           positionable.snapToLines = false
-          positionable.line = 78
+          positionable.line = 86
+          positionable.lineAlign = 'end'
         }
       }
     }
@@ -408,20 +439,30 @@ export function useSubtitleTracks(
   const applyAssStyleRef = useRef<(instance: JASSUBType | null) => void>(() => undefined)
   applyAssStyleRef.current = instance => {
     if (!instance) return
-    const fontSize = size === 'sm' ? 44 : size === 'lg' ? 72 : 58
-    const marginV = size === 'sm' ? 88 : size === 'lg' ? 128 : 108
-    const borderStyle = background === 'none' ? 1 : 3
-    const backColour =
-      background === 'solid' ? 0x000000e6 : background === 'soft' ? 0x00000099 : 0x00000000
+    const boxed = background !== 'none'
+    // JASSUB's selective style override replaces every colour field, so
+    // omitted values become opaque black. Pass the complete palette explicitly
+    // (white text, black outline or background box) and respect libass's
+    // RGBA byte order where alpha 00 is opaque.
+    const boxColour = ASS_BOX_COLOURS[background]
     try {
       ;(
         instance as unknown as { styleOverride: (style: Record<string, unknown>) => void }
       ).styleOverride({
-        FontSize: fontSize,
-        MarginV: marginV,
-        BorderStyle: borderStyle,
-        BackColour: backColour,
-        Outline: outline ? 2 : 0,
+        FontSize: ASS_FONT_SIZES[size],
+        PrimaryColour: ASS_TEXT_COLOUR,
+        SecondaryColour: ASS_TEXT_COLOUR,
+        OutlineColour: boxed ? boxColour : 0x00000000,
+        BackColour: boxed ? boxColour : 0x000000ff,
+        BorderStyle: boxed ? 3 : 1,
+        Outline: boxed ? (outline ? 4 : 2) : outline ? 2 : 0,
+        // JASSUB's selective style override also replaces attributes. Be
+        // explicit so the zero-initialized override does not silently strip
+        // weight/styling from every ASS track.
+        Bold: -1,
+        Italic: 0,
+        Underline: 0,
+        StrikeOut: 0,
         Shadow: 0,
       })
     } catch {
@@ -586,11 +627,12 @@ export function useSubtitleTracks(
     }
   }, [applyDelay, mediaRef, streamPath, syncNativeModes, torrentId, trackKey])
 
-  // Apply subtitle size, background, and outline through CSS variables.
+  // Apply subtitle size, background, and outline through CSS variables. Set
+  // them on the video element as well so the ::cue pseudo-element inherits
+  // them reliably, and recompute the pixel size when the stage resizes.
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
-    const pixels = size === 'sm' ? 16 : size === 'lg' ? 26 : 21
     const backgroundValue =
       background === 'soft'
         ? 'rgba(0, 0, 0, 0.62)'
@@ -600,10 +642,36 @@ export function useSubtitleTracks(
     const shadowValue = outline
       ? '0 1px 3px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9)'
       : 'none'
-    container.style.setProperty('--subtitle-size', `${pixels}px`)
-    container.style.setProperty('--subtitle-bg', backgroundValue)
-    container.style.setProperty('--subtitle-shadow', shadowValue)
-  }, [background, containerRef, outline, size, streamPath])
+    const cueStyle = document.createElement('style')
+    cueStyle.dataset.twatchSubtitleCue = 'true'
+    document.head.appendChild(cueStyle)
+    const apply = () => {
+      const media = mediaRef.current
+      const stageHeight = container.clientHeight || media?.clientHeight || 0
+      const pixels = subtitleFontPixels(size, stageHeight)
+      const targets: HTMLElement[] = [container]
+      if (media instanceof HTMLElement) targets.push(media)
+      for (const target of targets) {
+        target.style.setProperty('--subtitle-size', `${pixels}px`)
+        target.style.setProperty('--subtitle-bg', backgroundValue)
+        target.style.setProperty('--subtitle-shadow', shadowValue)
+      }
+      // Explicit cue rules do not depend on custom-property inheritance into
+      // Chromium's cue shadow tree, so changing S/M/L always takes effect.
+      cueStyle.textContent = `.player-stage video::cue { font-size: ${pixels}px !important; background-color: ${backgroundValue} !important; text-shadow: ${shadowValue} !important; }`
+    }
+    apply()
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => apply())
+    observer?.observe(container)
+    if (mediaRef.current instanceof HTMLElement) observer?.observe(mediaRef.current)
+    window.addEventListener('resize', apply)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', apply)
+      cueStyle.remove()
+    }
+  }, [background, containerRef, mediaRef, outline, size, streamPath])
 
   // Persist the preference for this series or file.
   useEffect(() => {

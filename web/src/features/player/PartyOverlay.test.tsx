@@ -164,6 +164,47 @@ describe('PartyOverlay side rail', () => {
     )
   })
 
+  it('hides the collapsed side rail when the player chrome is idle', () => {
+    const { rerender } = render(
+      <PartyOverlay party={makeController()} duration={600} chromeHidden />,
+    )
+
+    const handle = screen.getByRole('button', { name: 'Watch party', hidden: true })
+    expect(handle).toHaveClass('pointer-events-none')
+    expect(handle.closest('[inert]')).not.toBeNull()
+    expect(handle.closest('[aria-hidden="true"]')).not.toBeNull()
+
+    rerender(<PartyOverlay party={makeController()} duration={600} chromeHidden={false} />)
+    expect(handle).toHaveClass('pointer-events-auto')
+    expect(handle.closest('[inert]')).toBeNull()
+  })
+
+  it('keeps an expanded or pending party panel visible while chrome is hidden', async () => {
+    const { rerender } = render(
+      <PartyOverlay party={makeController({ room: makeRoom() })} duration={600} />,
+    )
+    const open = screen.getByRole('button', { name: 'Open watch party' })
+    fireEvent.click(open)
+    expect(await screen.findByRole('region', { name: 'Watch party room' })).toBeInTheDocument()
+
+    rerender(
+      <PartyOverlay party={makeController({ room: makeRoom() })} duration={600} chromeHidden />,
+    )
+    expect(open.closest('[inert]')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Watch party room' })).toBeInTheDocument()
+
+    rerender(
+      <PartyOverlay
+        party={makeController({ room: makeRoom({ pending: makePending() }) })}
+        duration={600}
+        chromeHidden
+      />,
+    )
+    expect(
+      await screen.findByRole('status', { name: 'Pending watch party change' }),
+    ).toBeInTheDocument()
+  })
+
   it('auto-opens pending party changes and keeps the prompt actions accessible', async () => {
     const party = makeController({ room: makeRoom({ pending: makePending() }) })
     render(<PartyOverlay party={party} duration={600} />)

@@ -309,6 +309,7 @@ export function PlayerDock({
         autoPlay={autoPlay}
         onExpand={() => navigate(playerPath)}
         onClose={deactivate}
+        onOverlayVisibilityChange={mode === 'full' ? playback.setChromeVisible : undefined}
       />
       {mode === 'mini' && (
         <div

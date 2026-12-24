@@ -40,6 +40,8 @@ export interface PlaybackContextValue {
   autoPlay: boolean
   autoFullscreen: boolean
   toggleAutoFullscreen: () => void
+  chromeVisible: boolean
+  setChromeVisible: (visible: boolean) => void
   externalSubtitle: ExternalSubtitle | null
   setExternalSubtitle: (subtitle: ExternalSubtitle | null) => void
   loadExternalSubtitle: (file: File) => void
