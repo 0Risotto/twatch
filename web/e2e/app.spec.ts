@@ -60,16 +60,16 @@ test('shows bundled release notes from Settings about', async ({ page }) => {
   await expect(
     page.getByText('Automatic updates are available in the packaged desktop app.'),
   ).toBeVisible()
-  const current = page.getByRole('button', { name: /v0\.4\.5/ })
+  const current = page.getByRole('button', { name: /v0\.4\.6/ })
   await expect(current).toHaveAttribute('aria-expanded', 'true')
   await expect(
-    page.getByText(/This release fixes subtitle synchronization and rendering/),
+    page.getByText(/This release makes watch parties reliable for HLS and transcoded media/),
   ).toBeVisible()
-  const previous = page.getByRole('button', { name: /v0\.4\.4/ })
+  const previous = page.getByRole('button', { name: /v0\.4\.5/ })
   await expect(previous).toHaveAttribute('aria-expanded', 'false')
   await previous.click()
   await expect(
-    page.getByText(/This release adds self-updates to packaged desktop builds/),
+    page.getByText(/This release fixes subtitle synchronization and rendering/),
   ).toBeVisible()
 })
 
