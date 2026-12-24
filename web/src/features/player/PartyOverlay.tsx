@@ -217,6 +217,31 @@ export function PartyOverlay({
     pending && self && (self.isOwner || pending.requestedBy === self.clientId),
   )
   const canForce = Boolean(pending && self?.isOwner)
+  const waitingLabel = pending
+    ? pending.waitingFor
+        .map(item =>
+          item.downloadProgress > 0 && item.downloadProgress < 0.999
+            ? `${item.name} (${Math.round(item.downloadProgress * 100)}%)`
+            : item.name,
+        )
+        .join(', ')
+    : ''
+  const pendingTitle = pending
+    ? pending.automatic
+      ? waitingLabel
+        ? `Paused — waiting for ${waitingLabel}`
+        : 'Everyone is ready — resuming…'
+      : `${pending.requestedByName} wants to ${party.describeAction(pending.action)}`
+    : ''
+  const pendingDetail = pending
+    ? pending.automatic
+      ? waitingLabel
+        ? 'Playback resumes automatically when everyone is ready.'
+        : 'Resuming playback…'
+      : waitingLabel
+        ? `Waiting for ${waitingLabel}`
+        : 'Everyone is ready — applying…'
+    : ''
 
   const pendingPrompt = room && pending && (
     <div
@@ -227,20 +252,8 @@ export function PartyOverlay({
       <div className="flex items-start gap-2">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-[var(--warning)]" />
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium leading-snug">
-            {pending.requestedByName} wants to {party.describeAction(pending.action)}
-          </p>
-          <p className="mt-0.5 text-[10px] text-[var(--muted)]">
-            {pending.waitingFor.length > 0
-              ? `Waiting for ${pending.waitingFor
-                  .map(item =>
-                    item.downloadProgress > 0 && item.downloadProgress < 0.999
-                      ? `${item.name} (${Math.round(item.downloadProgress * 100)}%)`
-                      : item.name,
-                  )
-                  .join(', ')}`
-              : 'Everyone is ready — applying…'}
-          </p>
+          <p className="text-[11px] font-medium leading-snug">{pendingTitle}</p>
+          <p className="mt-0.5 text-[10px] text-[var(--muted)]">{pendingDetail}</p>
         </div>
       </div>
       <div className="mt-2 flex items-center justify-end gap-1.5">
@@ -250,7 +263,7 @@ export function PartyOverlay({
             onClick={party.forcePending}
             className="rounded-[7px] border border-[var(--warning)]/45 bg-[var(--warning-soft)] px-2 py-1 text-[10px] font-semibold text-[var(--warning)] transition-colors hover:border-[var(--warning)]"
           >
-            Force
+            {pending.automatic ? 'Resume now' : 'Force'}
           </button>
         )}
         {canCancel && (
@@ -259,7 +272,7 @@ export function PartyOverlay({
             onClick={party.cancelPending}
             className="rounded-[7px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-2 py-1 text-[10px] font-medium text-[var(--muted-strong)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
           >
-            Cancel
+            {pending.automatic ? 'Stay paused' : 'Cancel'}
           </button>
         )}
       </div>

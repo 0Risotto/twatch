@@ -59,6 +59,7 @@ function makePending(): PartyPendingAction {
     requestedBy: 'guest-2',
     requestedByName: 'Sam',
     action: { kind: 'seek', position: 30 },
+    automatic: false,
     createdAtMs: 0,
     expiresAtMs: 60_000,
     waitingFor: [
@@ -203,6 +204,38 @@ describe('PartyOverlay side rail', () => {
     expect(
       await screen.findByRole('status', { name: 'Pending watch party change' }),
     ).toBeInTheDocument()
+  })
+
+  it('shows an automatic buffer hold and lets the host resume or stay paused', async () => {
+    const pending: PartyPendingAction = {
+      ...makePending(),
+      id: 'hold-1',
+      requestedBy: 'owner-1',
+      requestedByName: 'Watch party',
+      action: { kind: 'play' },
+      automatic: true,
+      waitingFor: [
+        {
+          clientId: 'guest-2',
+          name: 'Sam',
+          status: 'buffering',
+          driftSeconds: -1,
+          localReady: true,
+          downloadProgress: 1,
+        },
+      ],
+    }
+    const party = makeController({ room: makeRoom({ pending }) })
+    render(<PartyOverlay party={party} duration={600} />)
+
+    const prompt = await screen.findByRole('status', { name: 'Pending watch party change' })
+    expect(prompt.textContent).toContain('Paused — waiting for Sam')
+    expect(prompt.textContent).toContain('resumes automatically')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume now' }))
+    expect(party.forcePending).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Stay paused' }))
+    expect(party.cancelPending).toHaveBeenCalledTimes(1)
   })
 
   it('auto-opens pending party changes and keeps the prompt actions accessible', async () => {

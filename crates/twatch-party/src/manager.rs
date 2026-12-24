@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 use crate::types::{
-    ACTION_LEAD_MS, ACTION_TTL_MS, COMMAND_WINDOW_MS, MAX_COMMANDS_PER_WINDOW, MAX_MEMBERS,
-    MAX_RATE, MAX_ROOMS, MEMBER_OFFLINE_MS, MEMBER_STALE_MS, MIN_RATE, PartyAction, PartyError,
-    PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput, PartyParticipant, PartyPendingAction,
-    PartyPlayback, PartyRoomSnapshot, PartyStatus, PartyWaiting, READY_TOLERANCE_SECS, ROOM_TTL_MS,
-    normalize_code, now_ms, validate_action,
+    ACTION_LEAD_MS, ACTION_TTL_MS, BUFFER_HOLD_GRACE_MS, COMMAND_WINDOW_MS,
+    MAX_COMMANDS_PER_WINDOW, MAX_MEMBERS, MAX_RATE, MAX_ROOMS, MEMBER_OFFLINE_MS, MEMBER_STALE_MS,
+    MIN_RATE, PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput,
+    PartyParticipant, PartyPendingAction, PartyPlayback, PartyRoomSnapshot, PartyStatus,
+    PartyWaiting, READY_TOLERANCE_SECS, ROOM_TTL_MS, normalize_code, now_ms, validate_action,
 };
 
 const BROADCAST_CAPACITY: usize = 128;
@@ -35,6 +35,7 @@ struct PendingState {
     requested_by: String,
     requested_by_name: String,
     action: PartyAction,
+    automatic: bool,
     created_at_ms: u64,
     expires_at_ms: u64,
 }
@@ -46,6 +47,10 @@ struct RoomState {
     playback: PartyPlayback,
     members: HashMap<String, Member>,
     pending: Option<PendingState>,
+    /// Timestamp when a buffering participant was first noticed during playback.
+    buffer_hold_since: Option<u64>,
+    /// Set after the owner forces past a hold until everyone becomes ready again.
+    hold_suppressed: bool,
     created_at_ms: u64,
 }
 
@@ -159,6 +164,8 @@ impl PartyManager {
             },
             members,
             pending: None,
+            buffer_hold_since: None,
+            hold_suppressed: false,
             created_at_ms: now,
         };
         let room = Arc::new(Room::new(state));
@@ -197,6 +204,9 @@ impl PartyManager {
             return Ok(snapshot(&state, now));
         }
         state.media = Some(media);
+        state.pending = None;
+        state.buffer_hold_since = None;
+        state.hold_suppressed = false;
         state.playback = PartyPlayback {
             revision: state.playback.revision.saturating_add(1),
             queue_index,
@@ -313,6 +323,7 @@ impl PartyManager {
                     close = true;
                 } else {
                     resolve_pending(&mut state, now);
+                    maintain_buffer_hold(&mut state, now);
                     room.publish(&state, now);
                 }
             }
@@ -367,6 +378,7 @@ impl PartyManager {
         member.revision = heartbeat.revision;
         member.updated_at_ms = now;
         resolve_pending(&mut state, now);
+        maintain_buffer_hold(&mut state, now);
         let snapshot = snapshot(&state, now);
         room.publish(&state, now);
         Ok(snapshot)
@@ -414,16 +426,33 @@ impl PartyManager {
                     return Err(PartyError::NotOwner);
                 }
                 state.pending = None;
+                state.buffer_hold_since = None;
             }
             PartyAction::ForcePending => {
                 if state.owner_id != client_id {
                     return Err(PartyError::NotOwner);
                 }
                 if let Some(pending) = state.pending.take() {
+                    state.buffer_hold_since = None;
                     apply_action(&mut state, pending.action, now)?;
+                    state.hold_suppressed = true;
                 }
             }
             action => {
+                if state.pending.as_ref().is_some_and(|pending| pending.automatic) {
+                    match &action {
+                        // The room is already waiting to auto-resume after a buffer hold.
+                        PartyAction::Play => return Ok(snapshot(&state, now)),
+                        PartyAction::Pause => {
+                            state.pending = None;
+                            state.buffer_hold_since = None;
+                        }
+                        _ => {
+                            state.pending = None;
+                            state.buffer_hold_since = None;
+                        }
+                    }
+                }
                 if state.pending.is_some() {
                     return Err(PartyError::PendingActionExists);
                 }
@@ -446,6 +475,7 @@ impl PartyManager {
                             requested_by: client_id.to_owned(),
                             requested_by_name: name,
                             action,
+                            automatic: false,
                             created_at_ms: now,
                             expires_at_ms: now.saturating_add(ACTION_TTL_MS),
                         });
@@ -490,6 +520,7 @@ impl PartyManager {
                 state.members.remove(&client_id);
             }
             resolve_pending(&mut state, now);
+            maintain_buffer_hold(&mut state, now);
             let after = snapshot(&state, now);
             if after.pending != before.pending
                 || after.participants != before.participants
@@ -581,18 +612,18 @@ fn ensure_action_target(state: &RoomState, action: &PartyAction) -> Result<(), P
 
 fn barrier_required(playback: &PartyPlayback, action: &PartyAction, now: u64) -> bool {
     match action {
+        PartyAction::Play => playback.paused,
+        PartyAction::Pause | PartyAction::CancelPending | PartyAction::ForcePending => false,
         PartyAction::Seek { position } => (playback.position_at(now) - *position).abs() > 1.0,
         PartyAction::SetRate { rate } => (playback.rate - *rate).abs() > 0.001,
         PartyAction::Next | PartyAction::Prev | PartyAction::Select { .. } => true,
-        PartyAction::Play
-        | PartyAction::Pause
-        | PartyAction::CancelPending
-        | PartyAction::ForcePending => false,
     }
 }
 
 fn apply_action(state: &mut RoomState, action: PartyAction, now: u64) -> Result<(), PartyError> {
     ensure_action_target(state, &action)?;
+    state.buffer_hold_since = None;
+    state.hold_suppressed = false;
     let execute_at = now.saturating_add(ACTION_LEAD_MS);
     let current_position = state.playback.position_at(execute_at);
     state.playback.position = current_position;
@@ -634,12 +665,56 @@ fn apply_action(state: &mut RoomState, action: PartyAction, now: u64) -> Result<
     Ok(())
 }
 
+fn maintain_buffer_hold(state: &mut RoomState, now: u64) {
+    let waiting_empty = waiting_for(state, now).is_empty();
+    if state.hold_suppressed {
+        if waiting_empty {
+            state.hold_suppressed = false;
+        }
+        state.buffer_hold_since = None;
+        return;
+    }
+    if state.pending.is_some() || state.media.is_none() || state.playback.paused {
+        state.buffer_hold_since = None;
+        return;
+    }
+    if waiting_empty {
+        state.buffer_hold_since = None;
+        return;
+    }
+    let since = *state.buffer_hold_since.get_or_insert(now);
+    if now.saturating_sub(since) < BUFFER_HOLD_GRACE_MS {
+        return;
+    }
+
+    // Freeze the shared timeline and wait for the slow participant. The
+    // automatic pending Play resumes everyone once readiness returns, and the
+    // owner can still Force or Cancel it.
+    let execute_at = now.saturating_add(ACTION_LEAD_MS);
+    state.playback.position = state.playback.position_at(execute_at);
+    state.playback.paused = true;
+    state.playback.updated_at_ms = execute_at;
+    state.playback.execute_at_ms = execute_at;
+    state.playback.revision = state.playback.revision.saturating_add(1);
+    state.pending = Some(PendingState {
+        id: format!("hold-{now}-{}", state.playback.revision),
+        requested_by: state.owner_id.clone(),
+        requested_by_name: "Watch party".into(),
+        action: PartyAction::Play,
+        automatic: true,
+        created_at_ms: now,
+        expires_at_ms: now.saturating_add(ACTION_TTL_MS),
+    });
+    state.buffer_hold_since = None;
+}
+
 fn resolve_pending(state: &mut RoomState, now: u64) {
     let Some(pending) = state.pending.as_ref() else {
         return;
     };
     if now >= pending.expires_at_ms {
         state.pending = None;
+        state.buffer_hold_since = None;
         return;
     }
     let any_active = state.members.values().any(|member| member_status(member, now).is_active());
@@ -745,6 +820,7 @@ fn snapshot(state: &RoomState, now: u64) -> PartyRoomSnapshot {
         requested_by: pending.requested_by.clone(),
         requested_by_name: pending.requested_by_name.clone(),
         action: pending.action.clone(),
+        automatic: pending.automatic,
         created_at_ms: pending.created_at_ms,
         expires_at_ms: pending.expires_at_ms,
         waiting_for: waiting_for(state, now),

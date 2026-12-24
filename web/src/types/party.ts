@@ -9,9 +9,21 @@ export interface PartyQueueItem {
   size: number
 }
 
+export interface PartyTorrentFallback {
+  url: string
+  torrentName: string
+  fileIndex: number
+}
+
 export type PartyMediaSource =
   | { kind: 'torrent'; url: string; torrentName: string }
-  | { kind: 'localFile'; fingerprint: string; fileName: string; fileSize: number }
+  | {
+      kind: 'localFile'
+      fingerprint: string
+      fileName: string
+      fileSize: number
+      torrent?: PartyTorrentFallback | null
+    }
 
 export interface PartyMedia {
   title: string
@@ -72,6 +84,7 @@ export interface PartyPendingAction {
   requestedBy: string
   requestedByName: string
   action: PartyAction
+  automatic: boolean
   createdAtMs: number
   expiresAtMs: number
   waitingFor: PartyWaiting[]

@@ -61,7 +61,7 @@ function rememberPartyName(name: string): void {
 
 function queueIndexOfTrack(track: PlaybackTrack | null, room: PartyRoomSnapshot | null): number {
   if (!track) return -1
-  if (room?.media?.source.kind === 'localFile' && track.source === 'library') return 0
+  if (room?.media?.source.kind === 'localFile') return 0
   if (track.queue.length === 0) return 0
   const position = track.queue.findIndex(file => file.index === track.fileIndex)
   return position >= 0 ? position : 0
@@ -147,11 +147,19 @@ export interface PartyController {
   describeAction: (action: PartyAction) => string
 }
 
+export interface PartyPlaybackAdapter {
+  /** Current position on the shared source/display timeline (includes HLS offset). */
+  getPosition: () => number
+  /** Seek on the shared timeline through the player's HLS-aware seek path. */
+  seekTo: (target: number, options: { paused: boolean; rate: number }) => void
+}
+
 interface UseWatchPartyOptions {
   clientId: string
   track: PlaybackTrack | null
   mediaRef: RefObject<HTMLMediaElement | null>
   switchTo: (index: number) => void | Promise<void>
+  playback: PartyPlaybackAdapter
 }
 
 export function useWatchParty({
@@ -159,6 +167,7 @@ export function useWatchParty({
   track,
   mediaRef,
   switchTo,
+  playback,
 }: UseWatchPartyOptions): PartyController {
   const enabled = useAppStore(state => state.config?.watchPartyEnabled ?? false)
   const addToast = useAppStore(state => state.addToast)
@@ -172,6 +181,7 @@ export function useWatchParty({
   const localStateRef = useRef<PartyLocalState | null>(null)
   const trackRef = useRef(track)
   const switchToRef = useRef(switchTo)
+  const playbackRef = useRef(playback)
   const addToastRef = useRef(addToast)
   const wsRef = useRef<WebSocket | null>(null)
   const offsetRef = useRef(0)
@@ -185,6 +195,7 @@ export function useWatchParty({
   const applyNowRef = useRef<(() => void) | null>(null)
   trackRef.current = track
   switchToRef.current = switchTo
+  playbackRef.current = playback
   addToastRef.current = addToast
   localStateRef.current = localState
 
@@ -286,34 +297,29 @@ export function useWatchParty({
       switchingQueueRef.current = null
       if (!media || media.readyState < 1) return
 
+      const adapter = playbackRef.current
       const effectiveNow = Date.now() + offsetRef.current
-      const target = targetPosition(playback, effectiveNow)
+      const target = Math.max(0, targetPosition(playback, effectiveNow))
       if (playback.paused) {
         if (!media.paused) media.pause()
         if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
           media.playbackRate = playback.rate
         }
-        if (force || Math.abs(media.currentTime - target) > 0.25) {
-          try {
-            media.currentTime = Math.max(0, target)
-          } catch {
-            // Seekable range may still be loading.
-          }
+        if (force || Math.abs(adapter.getPosition() - target) > 0.25) {
+          adapter.seekTo(target, { paused: true, rate: playback.rate })
         }
         appliedRevisionRef.current = playback.revision
         return
       }
 
-      const drift = target - media.currentTime
+      const drift = target - adapter.getPosition()
       const wallNow = Date.now()
       if (force || Math.abs(drift) > 1.25) {
         if (force || wallNow - lastHardSeekRef.current > 1_200) {
-          try {
-            media.currentTime = Math.max(0, target)
-            lastHardSeekRef.current = wallNow
-          } catch {
-            // Ignore transient seek failures.
-          }
+          adapter.seekTo(target, { paused: false, rate: playback.rate })
+          lastHardSeekRef.current = wallNow
+          appliedRevisionRef.current = playback.revision
+          return
         }
         media.playbackRate = playback.rate
       } else if (media.readyState >= 3 && !media.paused && Math.abs(drift) > 0.2) {
@@ -475,13 +481,16 @@ export function useWatchParty({
         status = 'loading'
         downloadProgress = localMedia?.progress ?? 0
       } else {
+        const ahead = measureBufferAhead(media)
         if (currentTrack.source === 'library') {
           downloadProgress = 1
-          localReady = true
+          localReady =
+            currentTrack.media.playback === 'hls'
+              ? media.readyState >= 2 || ahead >= 0.25
+              : media.readyState >= 1
         } else {
           const dl = currentTrack.download
           downloadProgress = dl?.complete ? 1 : Math.max(0, dl?.progress ?? 0)
-          const ahead = measureBufferAhead(media)
           localReady =
             Boolean(currentTrack.streamPath) &&
             media.readyState >= 1 &&
@@ -495,8 +504,8 @@ export function useWatchParty({
           status = 'playing'
         }
       }
-      const rawPosition = media?.currentTime
-      const position = Number.isFinite(rawPosition) ? Math.max(0, rawPosition ?? 0) : 0
+      const rawPosition = playbackRef.current.getPosition()
+      const position = Number.isFinite(rawPosition) ? Math.max(0, rawPosition) : 0
       const rawBuffered = measureBufferAhead(media)
       const bufferedAhead = Number.isFinite(rawBuffered) ? Math.max(0, rawBuffered) : 0
       const appliedRevision = appliedRevisionRef.current
@@ -590,7 +599,7 @@ export function useWatchParty({
         title: currentTrack.torrentName || currentTrack.title,
         subtitle: currentTrack.subtitle,
         filename: currentTrack.media.filename,
-        position: element?.currentTime ?? 0,
+        position: playbackRef.current.getPosition(),
         paused: element?.paused ?? true,
         rate: element?.playbackRate ?? 1,
       })
@@ -722,15 +731,8 @@ export function useWatchParty({
   const forcePending = useCallback(() => sendCommand({ kind: 'forcePending' }), [sendCommand])
   const resyncNow = useCallback(() => {
     const snapshot = roomRef.current
-    if (!snapshot) return
-    const media = mediaRef.current
-    if (snapshot.playback.paused) {
-      media?.pause()
-    } else {
-      void media?.play().catch(() => {})
-    }
-    applyRoomPlayback(snapshot, true)
-  }, [applyRoomPlayback, mediaRef])
+    if (snapshot) applyRoomPlayback(snapshot, true)
+  }, [applyRoomPlayback])
 
   const pending = room?.pending ?? null
   const pendingLabel = pending ? describeAction(pending.action) : null

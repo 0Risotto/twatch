@@ -9,12 +9,14 @@ pub use manager::PartyManager;
 pub use types::{
     PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput,
     PartyMediaSource, PartyParticipant, PartyPendingAction, PartyPlayback, PartyQueueItem,
-    PartyRoomSnapshot, PartyStatus, PartyWaiting, normalize_code, now_ms, validate_action,
+    PartyRoomSnapshot, PartyStatus, PartyTorrentFallback, PartyWaiting, normalize_code, now_ms,
+    validate_action,
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::BUFFER_HOLD_GRACE_MS;
 
     fn media() -> PartyMediaInput {
         PartyMediaInput {
@@ -85,6 +87,14 @@ mod tests {
     fn commands_schedule_a_shared_execution_anchor() {
         let manager = PartyManager::new();
         let created = start(&manager, "client-1", "Alex", media(), 0.0, true, 1.0);
+        let rev = created.playback.revision;
+        manager
+            .heartbeat(
+                &created.code,
+                "client-1",
+                heartbeat(rev, 0.0, PartyStatus::Paused, true, 1.0),
+            )
+            .unwrap();
         let now = now_ms();
         let playing = manager.command(&created.code, "client-1", PartyAction::Play).unwrap();
         assert!(playing.playback.execute_at_ms >= now);
@@ -213,6 +223,130 @@ mod tests {
         assert!(snapshot.pending.is_none());
         assert_eq!(snapshot.participants.len(), 1);
         assert_eq!(snapshot.playback.queue_index, 0);
+    }
+
+    #[test]
+    fn play_waits_for_a_buffering_member() {
+        let manager = PartyManager::new();
+        let created = start(&manager, "client-1", "Alex", media(), 0.0, true, 1.0);
+        let code = created.code.clone();
+        let rev = created.playback.revision;
+        manager.join(&code, "client-2", "Sam").unwrap();
+        manager
+            .heartbeat(&code, "client-1", heartbeat(rev, 0.0, PartyStatus::Paused, true, 1.0))
+            .unwrap();
+
+        let pending = manager.command(&code, "client-1", PartyAction::Play).unwrap();
+        let action = pending.pending.expect("play should wait for Sam");
+        assert!(!action.automatic);
+        assert_eq!(action.action, PartyAction::Play);
+        assert!(pending.playback.paused);
+        assert_eq!(action.waiting_for.len(), 1);
+        assert_eq!(action.waiting_for[0].client_id, "client-2");
+
+        let resumed = manager
+            .heartbeat(&code, "client-2", heartbeat(rev, 0.0, PartyStatus::Paused, true, 1.0))
+            .unwrap();
+        assert!(resumed.pending.is_none());
+        assert!(!resumed.playback.paused);
+    }
+
+    #[test]
+    fn playing_room_holds_for_buffer_and_auto_resumes() {
+        let manager = PartyManager::new();
+        let created = start(&manager, "client-1", "Alex", media(), 0.0, false, 1.0);
+        let code = created.code.clone();
+        let rev = created.playback.revision;
+        manager.join(&code, "client-2", "Sam").unwrap();
+        manager
+            .heartbeat(&code, "client-1", heartbeat(rev, 0.0, PartyStatus::Playing, true, 1.0))
+            .unwrap();
+        manager
+            .heartbeat(&code, "client-2", heartbeat(rev, 0.0, PartyStatus::Playing, true, 1.0))
+            .unwrap();
+
+        let buffering = manager
+            .heartbeat(&code, "client-2", heartbeat(rev, 0.0, PartyStatus::Buffering, true, 1.0))
+            .unwrap();
+        assert!(!buffering.playback.paused);
+
+        let now = now_ms();
+        manager.tick_at(now + BUFFER_HOLD_GRACE_MS + 50);
+        let held = manager.snapshot(&code).unwrap();
+        assert!(held.playback.paused);
+        let pending = held.pending.expect("hold should create automatic pending play");
+        assert!(pending.automatic);
+        assert_eq!(pending.action, PartyAction::Play);
+        assert!(pending.waiting_for.iter().any(|waiting| waiting.client_id == "client-2"));
+        let held_rev = held.playback.revision;
+        let held_pos = held.playback.position;
+
+        let still_waiting = manager
+            .heartbeat(
+                &code,
+                "client-1",
+                heartbeat(held_rev, held_pos, PartyStatus::Paused, true, 1.0),
+            )
+            .unwrap();
+        assert!(still_waiting.pending.is_some());
+        let resumed = manager
+            .heartbeat(
+                &code,
+                "client-2",
+                heartbeat(held_rev, held_pos, PartyStatus::Paused, true, 1.0),
+            )
+            .unwrap();
+        assert!(resumed.pending.is_none());
+        assert!(!resumed.playback.paused);
+        assert!(resumed.playback.revision > held_rev);
+    }
+
+    #[test]
+    fn owner_can_force_resume_from_buffer_hold() {
+        let manager = PartyManager::new();
+        let created = start(&manager, "client-1", "Alex", media(), 0.0, false, 1.0);
+        let code = created.code.clone();
+        let rev = created.playback.revision;
+        manager.join(&code, "client-2", "Sam").unwrap();
+        manager
+            .heartbeat(&code, "client-1", heartbeat(rev, 0.0, PartyStatus::Playing, true, 1.0))
+            .unwrap();
+        manager
+            .heartbeat(&code, "client-2", heartbeat(rev, 0.0, PartyStatus::Playing, true, 1.0))
+            .unwrap();
+        manager
+            .heartbeat(&code, "client-2", heartbeat(rev, 0.0, PartyStatus::Buffering, true, 1.0))
+            .unwrap();
+        manager.tick_at(now_ms() + BUFFER_HOLD_GRACE_MS + 50);
+        assert!(manager.snapshot(&code).unwrap().pending.is_some_and(|p| p.automatic));
+        assert!(manager.command(&code, "client-2", PartyAction::ForcePending).is_err());
+        let forced = manager.command(&code, "client-1", PartyAction::ForcePending).unwrap();
+        assert!(forced.pending.is_none());
+        assert!(!forced.playback.paused);
+
+        // Forcing past the hold should not immediately re-pause for the same peer.
+        manager.tick_at(now_ms() + BUFFER_HOLD_GRACE_MS + 50);
+        let still_playing = manager.snapshot(&code).unwrap();
+        assert!(still_playing.pending.is_none());
+        assert!(!still_playing.playback.paused);
+    }
+
+    #[test]
+    fn local_file_media_can_carry_a_torrent_fallback() {
+        let manager = PartyManager::new();
+        let mut input = media();
+        input.source = PartyMediaSource::LocalFile {
+            fingerprint: "abc123".into(),
+            file_name: "episode-1.mp4".into(),
+            file_size: 100,
+            torrent: Some(PartyTorrentFallback {
+                url: "magnet:?xt=urn:btih:test".into(),
+                torrent_name: "Test Torrent".into(),
+                file_index: 0,
+            }),
+        };
+        let created = start(&manager, "client-1", "Alex", input.clone(), 0.0, true, 1.0);
+        assert_eq!(created.media.unwrap().source, input.source);
     }
 
     #[test]

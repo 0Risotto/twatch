@@ -8,6 +8,7 @@ pub const MEMBER_STALE_MS: u64 = 12_000;
 pub const MEMBER_OFFLINE_MS: u64 = 30_000;
 pub const ACTION_TTL_MS: u64 = 20_000;
 pub const ACTION_LEAD_MS: u64 = 300;
+pub const BUFFER_HOLD_GRACE_MS: u64 = 1_000;
 pub const READY_TOLERANCE_SECS: f64 = 3.0;
 pub const RATE_DRIFT_TOLERANCE_SECS: f64 = 0.5;
 pub const MIN_RATE: f64 = 0.5;
@@ -54,6 +55,14 @@ pub struct PartyQueueItem {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyTorrentFallback {
+    pub url: String,
+    pub torrent_name: String,
+    pub file_index: usize,
+}
+
 /// The portable media identity shared over the tunnel. The actual media bytes
 /// always stay local on each device.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -69,6 +78,10 @@ pub enum PartyMediaSource {
         fingerprint: String,
         file_name: String,
         file_size: u64,
+        /// Optional torrent identity when this local file originally came from
+        /// a known download, so guests without the file can fetch it themselves.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        torrent: Option<PartyTorrentFallback>,
     },
 }
 
@@ -115,11 +128,18 @@ impl PartyMedia {
                     return Err(PartyError::InvalidMedia);
                 }
             }
-            PartyMediaSource::LocalFile { fingerprint, file_name, file_size } => {
+            PartyMediaSource::LocalFile { fingerprint, file_name, file_size, torrent } => {
                 validate_text(fingerprint, 128)?;
                 validate_text(file_name, 512)?;
                 if fingerprint.trim().is_empty() || *file_size == 0 {
                     return Err(PartyError::InvalidMedia);
+                }
+                if let Some(torrent) = torrent {
+                    validate_text(&torrent.url, 8192)?;
+                    validate_text(&torrent.torrent_name, 512)?;
+                    if torrent.url.trim().is_empty() {
+                        return Err(PartyError::InvalidMedia);
+                    }
                 }
             }
         }
@@ -234,6 +254,9 @@ pub struct PartyPendingAction {
     pub requested_by: String,
     pub requested_by_name: String,
     pub action: PartyAction,
+    /// True when the room paused automatically because a participant is buffering.
+    #[serde(default)]
+    pub automatic: bool,
     pub created_at_ms: u64,
     pub expires_at_ms: u64,
     pub waiting_for: Vec<PartyWaiting>,
@@ -310,10 +333,8 @@ pub fn validate_action(action: &PartyAction, queue_len: usize) -> Result<(), Par
 
 pub fn action_needs_barrier(action: &PartyAction, playback: &PartyPlayback) -> bool {
     match action {
-        PartyAction::Play
-        | PartyAction::Pause
-        | PartyAction::CancelPending
-        | PartyAction::ForcePending => false,
+        PartyAction::Play => playback.paused,
+        PartyAction::Pause | PartyAction::CancelPending | PartyAction::ForcePending => false,
         PartyAction::Seek { position } => (playback.position_at(now_ms()) - *position).abs() > 1.0,
         PartyAction::SetRate { rate } => (playback.rate - *rate).abs() > 0.001,
         PartyAction::Next | PartyAction::Prev | PartyAction::Select { .. } => true,

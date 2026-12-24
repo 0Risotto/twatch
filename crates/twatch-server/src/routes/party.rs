@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use twatch_core::gateway::{DownloadSnapshot, LibraryEntry};
 use twatch_party::{
     PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMediaInput, PartyMediaSource,
-    PartyQueueItem, PartyRoomSnapshot, PartyStatus, normalize_code, now_ms,
+    PartyQueueItem, PartyRoomSnapshot, PartyStatus, PartyTorrentFallback, normalize_code, now_ms,
 };
 
 use super::dto::{
@@ -105,6 +105,41 @@ fn torrent_media_input(
     })
 }
 
+fn file_basename(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
+}
+
+fn library_torrent_fallback(
+    state: &AppState,
+    entry: &LibraryEntry,
+) -> Option<PartyTorrentFallback> {
+    for download in state.gateway.downloads() {
+        if download.url.trim().is_empty() {
+            continue;
+        }
+        let queue_match = download.queue.iter().find(|item| {
+            item.size == entry.size
+                && (file_basename(&item.name) == entry.name || item.name.ends_with(&entry.name))
+        });
+        let file_index = if let Some(item) = queue_match {
+            item.index
+        } else if download.total_size == entry.size
+            && (download.file_names.iter().any(|name| file_basename(name) == entry.name)
+                || download.label == entry.name)
+        {
+            download.file_index
+        } else {
+            continue;
+        };
+        return Some(PartyTorrentFallback {
+            url: download.url,
+            torrent_name: download.torrent_name,
+            file_index,
+        });
+    }
+    None
+}
+
 fn library_media_input(
     state: &AppState,
     entry: LibraryEntry,
@@ -114,6 +149,7 @@ fn library_media_input(
         .gateway
         .library_fingerprint(&entry.id)
         .ok_or_else(|| ApiError::bad_request("Could not read a local media fingerprint"))?;
+    let torrent = library_torrent_fallback(state, &entry);
     let queue = vec![PartyQueueItem { index: 0, name: entry.name.clone(), size: entry.size }];
     Ok(PartyMediaInput {
         title: request
@@ -133,6 +169,7 @@ fn library_media_input(
             fingerprint,
             file_name: entry.name,
             file_size: entry.size,
+            torrent,
         },
     })
 }
@@ -733,9 +770,49 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
                 }
             }
         }
-        PartyMediaSource::LocalFile { fingerprint, file_size, .. } => {
+        PartyMediaSource::LocalFile { fingerprint, file_size, torrent, .. } => {
             if let Some(entry) = state.gateway.find_local_match(fingerprint, *file_size) {
                 library_response(entry, room.clone(), &room, key.clone())
+            } else if let Some(fallback) = torrent {
+                let existing = state.gateway.downloads().into_iter().find(|download| {
+                    download.url == fallback.url && download.file_index == fallback.file_index
+                });
+                let result: Result<DownloadSnapshot, String> = if let Some(download) = existing {
+                    Ok(download)
+                } else {
+                    async {
+                        if state.gateway.current_session_url().as_deref()
+                            != Some(fallback.url.as_str())
+                        {
+                            state
+                                .gateway
+                                .preview(&fallback.url)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                        }
+                        state
+                            .gateway
+                            .watch_file(fallback.file_index)
+                            .map_err(|error| error.to_string())
+                    }
+                    .await
+                };
+                match result {
+                    Ok(download) => download_response(download, room.clone(), &room, key.clone()),
+                    Err(error) => GuestLocalMedia {
+                        key: key.clone(),
+                        status: "error".into(),
+                        progress: 0.0,
+                        error: Some(format!(
+                            "Could not start the torrent fallback for this local file: {error}"
+                        )),
+                        download: None,
+                        library_entry: None,
+                        library_entries: Vec::new(),
+                        queue_index,
+                        queue: media.queue.clone(),
+                    },
+                }
             } else {
                 GuestLocalMedia {
                     key: key.clone(),
