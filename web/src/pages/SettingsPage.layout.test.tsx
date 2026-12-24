@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.4.4',
+  version: '0.4.5',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,22 +167,22 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.4.4' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.4.5' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.4\.4/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.4\.5/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
     expect(
-      screen.getByText(/This release adds self-updates to packaged desktop builds/),
+      screen.getByText(/This release fixes subtitle synchronization and rendering/),
     ).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.3/ })
+    const previous = screen.getByRole('button', { name: /v0\.4\.4/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
     expect(
-      await screen.findByText(/This release makes Downloads resume reliably/),
+      await screen.findByText(/This release adds self-updates to packaged desktop builds/),
     ).toBeInTheDocument()
   })
 })
