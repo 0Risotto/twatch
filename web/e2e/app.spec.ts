@@ -60,13 +60,15 @@ test('shows bundled release notes from Settings about', async ({ page }) => {
   await expect(
     page.getByText('Automatic updates are available in the packaged desktop app.'),
   ).toBeVisible()
-  const current = page.getByRole('button', { name: /v0\.4\.3/ })
+  const current = page.getByRole('button', { name: /v0\.4\.4/ })
   await expect(current).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText(/This release makes Downloads resume reliably/)).toBeVisible()
-  const previous = page.getByRole('button', { name: /v0\.4\.2/ })
+  await expect(
+    page.getByText(/This release adds self-updates to packaged desktop builds/),
+  ).toBeVisible()
+  const previous = page.getByRole('button', { name: /v0\.4\.3/ })
   await expect(previous).toHaveAttribute('aria-expanded', 'false')
   await previous.click()
-  await expect(page.getByText(/This patch improves Nix compatibility/)).toBeVisible()
+  await expect(page.getByText(/This release makes Downloads resume reliably/)).toBeVisible()
 })
 
 test('redirects retired history URLs to the library', async ({ page }) => {

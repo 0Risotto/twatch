@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.4.3',
+  version: '0.4.4',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,18 +167,22 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.4.3' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.4.4' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.4\.3/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.4\.4/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
-    expect(screen.getByText(/This release makes Downloads resume reliably/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/This release adds self-updates to packaged desktop builds/),
+    ).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.2/ })
+    const previous = screen.getByRole('button', { name: /v0\.4\.3/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
-    expect(await screen.findByText(/This patch improves Nix compatibility/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/This release makes Downloads resume reliably/),
+    ).toBeInTheDocument()
   })
 })
