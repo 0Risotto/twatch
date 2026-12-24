@@ -21,7 +21,7 @@ use ffmpeg::{AudioStream, Chapter, playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const SESSION_IDLE_TTL: Duration = Duration::from_secs(90);
 const CLIENT_LEASE_TTL: Duration = Duration::from_secs(45);
 const PROBE_TTL: Duration = Duration::from_secs(30 * 60);
@@ -70,6 +70,7 @@ enum HardwareEncoder {
 impl HardwareEncoder {
     fn input_args(&self) -> Vec<String> {
         match self {
+            Self::Nvenc => vec!["-hwaccel".into(), "cuda".into()],
             Self::Vaapi(device) => vec!["-vaapi_device".into(), device.display().to_string()],
             _ => Vec::new(),
         }
@@ -88,6 +89,12 @@ impl HardwareEncoder {
                 "23".into(),
                 "-b:v".into(),
                 "0".into(),
+                "-maxrate".into(),
+                "12M".into(),
+                "-bufsize".into(),
+                "24M".into(),
+                "-forced-idr".into(),
+                "1".into(),
                 "-pix_fmt".into(),
                 "yuv420p".into(),
             ],
@@ -230,6 +237,7 @@ pub struct TranscodeService {
     root: PathBuf,
     sessions: Mutex<HashMap<String, Session>>,
     probes: Mutex<HashMap<String, CachedProbe>>,
+    probe_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     key_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     download_keys: Mutex<HashMap<u64, String>>,
     hardware_encoder: Mutex<Option<Option<HardwareEncoder>>>,
@@ -245,6 +253,7 @@ impl TranscodeService {
             root,
             sessions: Mutex::new(HashMap::new()),
             probes: Mutex::new(HashMap::new()),
+            probe_locks: Mutex::new(HashMap::new()),
             key_locks: Mutex::new(HashMap::new()),
             download_keys: Mutex::new(HashMap::new()),
             hardware_encoder: Mutex::new(None),
@@ -281,6 +290,21 @@ impl TranscodeService {
     }
 
     async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
+        {
+            let mut probes = self.probes.lock().await;
+            probes.retain(|_, entry| entry.cached_at.elapsed() < PROBE_TTL);
+            if let Some(entry) = probes.get(input_url) {
+                return entry.probe.clone();
+            }
+        }
+        // Manifest, metadata, and transcode startup can all request a probe for
+        // the same source at once. Serialize them so ffprobe runs once instead
+        // of racing duplicate probes that delay playback startup.
+        let probe_lock = {
+            let mut locks = self.probe_locks.lock().await;
+            locks.entry(input_url.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
+        };
+        let _probe_guard = probe_lock.lock().await;
         {
             let mut probes = self.probes.lock().await;
             probes.retain(|_, entry| entry.cached_at.elapsed() < PROBE_TTL);
@@ -388,7 +412,7 @@ impl TranscodeService {
         let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
         let mut probe = self.cached_probe(input_url, token).await;
         if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
             probe = self.cached_probe(input_url, token).await;
         }
         let mut start_seconds = start_seconds;
@@ -455,11 +479,10 @@ impl TranscodeService {
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
-        let hardware = if audio_only || probe.video_codec.as_deref() == Some("h264") {
-            None
-        } else {
-            self.hardware_encoder().await
-        };
+        // H.264 sources are stream-copied from 0. On a nonzero seek they are
+        // re-encoded, so allow the hardware encoder there as well.
+        let copy_video = should_copy_video(probe.video_codec.as_deref(), seeking);
+        let hardware = if audio_only || copy_video { None } else { self.hardware_encoder().await };
         let mut command = Command::new("ffmpeg");
         command.kill_on_drop(true);
         command.arg("-hide_banner").arg("-loglevel").arg("warning").arg("-y");
@@ -490,7 +513,7 @@ impl TranscodeService {
 
         if audio_only {
             command.args(["-vn"]);
-        } else if should_copy_video(probe.video_codec.as_deref(), seeking) {
+        } else if copy_video {
             command.args(["-c:v", "copy"]);
         } else if let Some(encoder) = &hardware {
             command.args(encoder.video_args());
@@ -505,6 +528,10 @@ impl TranscodeService {
                 "zerolatency",
                 "-crf",
                 "22",
+                "-maxrate",
+                "12M",
+                "-bufsize",
+                "24M",
                 "-pix_fmt",
                 "yuv420p",
                 "-force_key_frames",
@@ -914,6 +941,15 @@ mod tests {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!("twatch-transcode-{}-{nanos}-{seq}", std::process::id()))
+    }
+
+    #[test]
+    fn nvenc_uses_hardware_decode_and_forced_keyframes() {
+        let input = HardwareEncoder::Nvenc.input_args();
+        assert!(input.windows(2).any(|pair| pair == ["-hwaccel", "cuda"]));
+        let video = HardwareEncoder::Nvenc.video_args();
+        assert!(video.windows(2).any(|pair| pair == ["-forced-idr", "1"]));
+        assert!(video.windows(2).any(|pair| pair == ["-maxrate", "12M"]));
     }
 
     #[test]

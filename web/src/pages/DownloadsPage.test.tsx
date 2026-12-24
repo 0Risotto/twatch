@@ -1,7 +1,7 @@
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
@@ -126,6 +126,92 @@ describe('DownloadsPage', () => {
     })
     expect(screen.getByText('Total size')).toBeInTheDocument()
     expect(screen.getByText('1.4 KB')).toBeInTheDocument()
+  })
+
+  it('opens a matched completed download without waiting for another library lookup', async () => {
+    vi.mocked(api.library).mockResolvedValue([])
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [
+        {
+          id: 'small-group',
+          title: 'Small Movie',
+          year: 2026,
+          kind: 'movie',
+          linked: true,
+          genres: [],
+          description: null,
+          poster: null,
+          backdrop: null,
+          totalSize: 100,
+          updatedMs: 1,
+          thumbnailVersion: 1,
+          watched: false,
+          hasHistory: false,
+          lastActivityMs: 1,
+          files: [
+            {
+              id: 'small-library-entry',
+              name: 'Small.mp4',
+              relativePath: 'Small.mp4',
+              root: 'downloads',
+              size: 100,
+              modifiedMs: 1,
+              streamPath: '/api/library/small-library-entry/stream',
+              resumePosition: 42,
+              catalogLink: null,
+              media: mediaForFiles(
+                { kind: 'library', value: 'small-library-entry' },
+                'Small.mp4',
+                'Small.mp4',
+                100,
+                '/api/library/small-library-entry/stream',
+              ),
+              displayTitle: 'Small Movie',
+              parsedYear: 2026,
+              season: null,
+              episode: null,
+              source: 'local',
+              status: 'ready',
+              progress: 1,
+              downloadId: 1,
+              historyUrl: null,
+              watched: false,
+              lastActivityMs: 1,
+              historyProgress: null,
+              duration: null,
+            },
+          ],
+        },
+      ],
+      filesCount: 1,
+      totalSize: 100,
+      thumbnailVersion: 1,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/downloads']}>
+          <Routes>
+            <Route path="/downloads" element={<DownloadsPage />} />
+            <Route path="/player" element={<div>Player destination</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    await waitFor(() =>
+      expect(document.querySelector('[data-download-id="1"] h3')?.textContent).toContain(
+        'Small Movie',
+      ),
+    )
+    const card = document.querySelector('[data-download-id="1"]')
+    expect(card).not.toBeNull()
+    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: 'Open local file' }))
+
+    expect(await screen.findByText('Player destination')).toBeInTheDocument()
+    expect(api.library).not.toHaveBeenCalled()
   })
 
   it('selects and removes completed records without deleting files', async () => {

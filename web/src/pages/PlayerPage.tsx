@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Eye } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 
+import type { LibraryEntry } from '@/types/api'
+
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { fileKind } from '@/lib/fileIcons'
@@ -40,6 +42,8 @@ export function PlayerPage() {
   const requestedId = Number(params.get('download')) || null
   const requestedLibraryId = params.get('library')
 
+  const providedLibraryEntry =
+    (location.state as { libraryEntry?: LibraryEntry } | null)?.libraryEntry ?? null
   const library = useQuery({
     queryKey: ['library'],
     queryFn: api.library,
@@ -47,7 +51,10 @@ export function PlayerPage() {
     staleTime: 0,
   })
   const libraryEntry =
-    (requestedLibraryId && library.data?.find(entry => entry.id === requestedLibraryId)) || null
+    (requestedLibraryId &&
+      (library.data?.find(entry => entry.id === requestedLibraryId) ??
+        (providedLibraryEntry?.id === requestedLibraryId ? providedLibraryEntry : null))) ||
+    null
 
   const autoId = useAppStore(state => {
     if (requestedId || requestedLibraryId || activeTrack) return null
@@ -82,17 +89,6 @@ export function PlayerPage() {
   }, [activate, autoId])
 
   const requestedDownload = useStableDownload(requestedId)
-  const resumeRequestedStream =
-    requestedDownload?.isStreaming === true && requestedDownload.state === 'paused'
-      ? requestedDownload.id
-      : null
-  useEffect(() => {
-    if (resumeRequestedStream === null) return
-    void api.resumeDownload(resumeRequestedStream).catch(error => {
-      addToast('error', error instanceof Error ? error.message : 'Could not resume stream')
-    })
-  }, [addToast, resumeRequestedStream])
-
   const track = requestedLibraryId
     ? activeTrack?.source === 'library' && activeTrack.library?.id === requestedLibraryId
       ? activeTrack

@@ -60,6 +60,8 @@ afterEach(() => {
 
 describe('PlaybackProvider stream recovery', () => {
   it('resumes a restored paused download and attaches its stream', async () => {
+    const startedAt = Date.now()
+    let resumedAt = 0
     let downloadRequests = 0
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -67,7 +69,10 @@ describe('PlaybackProvider stream recovery', () => {
         downloadRequests += 1
         return response(downloadRequests === 1 ? [paused] : [streaming])
       }
-      if (url === '/api/downloads/9/resume') return response({ ok: true })
+      if (url === '/api/downloads/9/resume') {
+        resumedAt = Date.now()
+        return response({ ok: true })
+      }
       if (url === '/api/library/groups') {
         return response({ groups: [], filesCount: 0, totalSize: 0, thumbnailVersion: 1 })
       }
@@ -95,5 +100,6 @@ describe('PlaybackProvider stream recovery', () => {
       timeout: 5_000,
     })
     expect(fetchMock).toHaveBeenCalledWith('/api/downloads/9/resume', expect.anything())
+    expect(resumedAt - startedAt).toBeLessThan(500)
   })
 })

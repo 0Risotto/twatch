@@ -583,7 +583,7 @@ export function PlayerStage({
       setShowBuffering(false)
       return
     }
-    const timer = window.setTimeout(() => setShowBuffering(true), 700)
+    const timer = window.setTimeout(() => setShowBuffering(true), 150)
     return () => window.clearTimeout(timer)
   }, [state.error, state.paused, state.waiting])
 

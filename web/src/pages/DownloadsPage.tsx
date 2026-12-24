@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { m } from 'motion/react'
 
-import type { DownloadSnapshot } from '@/types/api'
+import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -153,7 +153,19 @@ function DownloadCard({
       download.state === 'paused' ? resume() : api.pauseDownload(download.id),
     )
 
-  const openLibrary = () =>
+  const openLibraryEntry = (entry: Pick<LibraryEntry, 'id' | 'media'>) =>
+    navigate(
+      entry.media.kind === 'book'
+        ? `/book?library=${encodeURIComponent(entry.id)}`
+        : `/player?library=${encodeURIComponent(entry.id)}`,
+      { state: { from: '/downloads', libraryEntry: entry } },
+    )
+
+  const openLibrary = () => {
+    if (match) {
+      openLibraryEntry(match.file)
+      return
+    }
     void call('library', async () => {
       const entries = await api.library()
       const names = new Set(download.fileNames.map(name => name.split(/[\\/]/).pop() ?? name))
@@ -166,13 +178,9 @@ function DownloadCard({
         addToast('warning', 'No matching file in the local library yet')
         return
       }
-      navigate(
-        entry.media.kind === 'book'
-          ? `/book?library=${encodeURIComponent(entry.id)}`
-          : `/player?library=${encodeURIComponent(entry.id)}`,
-        { state: { from: '/downloads' } },
-      )
+      openLibraryEntry(entry)
     })
+  }
 
   const copyStream = async () => {
     if (!streamUrl) return

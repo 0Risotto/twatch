@@ -37,6 +37,13 @@ export interface PlaybackTrack {
   libraryQueue: LibraryEntry[]
 }
 
+/** Start HLS directly at the saved resume position so resume needs one transcode. */
+export function initialHlsResumeOffset(track: PlaybackTrack | null): number {
+  if (!track || track.media.playback !== 'hls') return 0
+  const resume = track.resumePosition
+  return typeof resume === 'number' && Number.isFinite(resume) && resume > 0.05 ? resume : 0
+}
+
 /** Stable key used to remember playback/subtitle/HLS choices per series or file. */
 export function trackPreferenceKey(track: PlaybackTrack | null): string {
   if (!track) return ''

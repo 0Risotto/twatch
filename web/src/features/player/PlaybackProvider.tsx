@@ -17,7 +17,7 @@ import { useStableDownload } from '@/store/useStableDownload'
 import { PartyOverlay } from './PartyOverlay'
 import type { PlaybackContextValue } from './playbackContext'
 import { NEXT_UP_SECONDS, PlaybackContext } from './playbackContext'
-import { downloadTrack, libraryTrack } from './playbackTrack'
+import { downloadTrack, initialHlsResumeOffset, libraryTrack } from './playbackTrack'
 import { PlayerDock } from './PlayerDock'
 import { hlsUrlFor, useDirectAudioProbe } from './useDirectAudioProbe'
 import { useExternalSubtitle } from './useExternalSubtitle'
@@ -118,11 +118,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [autoFullscreen, setAutoFullscreen] = useState(readAutoFullscreen)
   const [chromeVisible, setChromeVisible] = useState(true)
   const [hlsFallback, setHlsFallback] = useState<{ key: string } | null>(null)
-  const [hlsOffset, setHlsOffset] = useState(0)
+  const [hlsStart, setHlsStart] = useState<{ key: string; offset: number }>({
+    key: '',
+    offset: 0,
+  })
   const [hlsRestartPaused, setHlsRestartPaused] = useState(false)
   const [resumeSuppressed, setResumeSuppressed] = useState(false)
   const hlsOffsetRef = useRef(0)
-  hlsOffsetRef.current = hlsOffset
+  const currentTrackKeyRef = useRef('')
+  const initialHlsOffsetRef = useRef(0)
+  const setHlsOffset = useCallback((offset: number) => {
+    hlsOffsetRef.current = offset
+    setHlsStart({ key: currentTrackKeyRef.current, offset })
+  }, [])
   const hlsPauseAfterRestartRef = useRef(false)
   const hlsRestartPausedRef = useRef(false)
   hlsRestartPausedRef.current = hlsRestartPaused
@@ -162,12 +170,21 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           : null,
     [activeLibrary, activeLibraryEntries, download],
   )
+  const trackKey = track?.key ?? ''
+  const initialTrackHlsOffset = initialHlsResumeOffset(track)
+  currentTrackKeyRef.current = trackKey
+  initialHlsOffsetRef.current = initialTrackHlsOffset
+  const hlsOffset = hlsStart.key === trackKey ? hlsStart.offset : initialTrackHlsOffset
+  hlsOffsetRef.current = hlsOffset
+
   useEffect(() => {
-    hlsOffsetRef.current = 0
+    const key = currentTrackKeyRef.current
+    const offset = initialHlsOffsetRef.current
+    hlsOffsetRef.current = offset
     hlsPauseAfterRestartRef.current = false
     hlsRestartPausedRef.current = false
     resumeSuppressedRef.current = false
-    setHlsOffset(0)
+    setHlsStart({ key, offset })
     setHlsRestartPaused(false)
     setResumeSuppressed(false)
     setHlsFallback(null)
@@ -189,7 +206,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setHlsOffset(resumeAt)
       setHlsFallback({ key: track.key })
     }
-  }, [directAudio.useHls, track])
+  }, [directAudio.useHls, setHlsOffset, track])
 
   // Renew the server-side stream lease while this browser has the stream open.
   // The lease keeps the file selected even when other tabs stream other files
@@ -353,22 +370,36 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
     const run = async () => {
       let resumeRequested = false
+      let attempts = 0
       try {
         const deadline = Date.now() + 30_000
-        while (!cancelled && Date.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, 1_000))
-          if (cancelled) return
+        let entry = useAppStore.getState().downloads.find(item => item.id === id)
+        if (!entry) {
           const list = await api.downloads()
+          if (cancelled) return
           useAppStore.getState().setDownloads(list)
-          const entry = list.find(item => item.id === id)
-          if (!entry || entry.media?.streamPath || entry.state === 'failed') return
+          entry = list.find(item => item.id === id)
+        }
+        while (!cancelled && entry) {
+          if (entry.media?.streamPath || entry.state === 'failed') return
           if (!entry.isStreaming) return
           if (!resumeRequested && (entry.state === 'paused' || entry.state === 'completed')) {
-            await api.resumeDownload(id)
             resumeRequested = true
+            await api.resumeDownload(id)
           }
+          if (cancelled) return
+          if (Date.now() >= deadline) {
+            addToast('warning', 'Stream is taking too long to prepare')
+            return
+          }
+          attempts += 1
+          await new Promise(resolve => setTimeout(resolve, attempts <= 10 ? 150 : 400))
+          if (cancelled) return
+          const list = await api.downloads()
+          if (cancelled) return
+          useAppStore.getState().setDownloads(list)
+          entry = list.find(item => item.id === id)
         }
-        if (!cancelled) addToast('warning', 'Stream is taking too long to prepare')
       } catch (error) {
         if (!cancelled) {
           addToast('error', error instanceof Error ? error.message : 'Could not prepare stream')
@@ -689,7 +720,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setHlsRestartPaused(paused)
     setHlsFallback({ key: track.key })
     addToast('info', 'Direct playback failed; switching to compatibility mode')
-  }, [addToast, clientId, hlsActive, player.clock, player.state.error, track, video])
+  }, [addToast, clientId, hlsActive, player.clock, player.state.error, setHlsOffset, track, video])
 
   const shouldRestartHls = useCallback(
     (target: number) => {
@@ -747,7 +778,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setResumeSuppressed(true)
       rawPlayerRef.current?.seek(target)
     },
-    [hlsActive, hlsDuration, shouldRestartHls, track],
+    [hlsActive, hlsDuration, setHlsOffset, shouldRestartHls, track],
   )
   const performSeekRef = useRef(performSeek)
   performSeekRef.current = performSeek
