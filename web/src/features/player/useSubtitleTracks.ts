@@ -56,6 +56,34 @@ const ASS_BOX_COLOURS: Record<SubtitleBackground, number> = {
   none: 0x00000000,
 }
 
+interface JassubClock {
+  timeOffset: number
+  setCurrentTime: (isPaused?: boolean, currentTime?: number, rate?: number) => void
+  _onDemandRender?: boolean
+}
+
+function syncAssClock(instance: JASSUBType, video: HTMLVideoElement, timingOffset: number): void {
+  const internal = instance as unknown as JassubClock
+  internal.timeOffset = timingOffset
+  const onDemand =
+    typeof internal._onDemandRender === 'boolean'
+      ? internal._onDemandRender
+      : 'requestVideoFrameCallback' in video
+  try {
+    // In on-demand mode the worker must stay paused; rendering is driven by
+    // requestVideoFrameCallback demand messages. Passing isPaused=false starts
+    // a free-running extrapolated render loop that drifts from the video clock,
+    // especially after changing delay or the HLS offset while playing.
+    instance.setCurrentTime(
+      video.paused || onDemand,
+      video.currentTime + timingOffset,
+      video.playbackRate,
+    )
+  } catch {
+    // The worker may still be initializing.
+  }
+}
+
 export interface ExternalSubtitle {
   name: string
   content: string
@@ -159,6 +187,7 @@ export function useSubtitleTracks(
   const torrentId = track?.torrentId ?? null
   const fileName = track?.media.filename ?? ''
   const streamPath = track?.streamPath ?? null
+  const streamReady = Boolean(streamPath)
   const streamingDownload = Boolean(
     track?.source === 'download' &&
     track.download &&
@@ -185,7 +214,9 @@ export function useSubtitleTracks(
     }
     // The embedded-subtitle route needs a ready stream. Opening a torrent
     // creates the download before its stream path exists, so wait for it.
-    if (!streamPath) {
+    // Only key on readiness, not the HLS `start` query changing on every seek:
+    // resetting here would drop the selected track and re-probe the file.
+    if (!streamReady) {
       setEmbeddedLoading(true)
       return
     }
@@ -258,7 +289,7 @@ export function useSubtitleTracks(
       window.clearTimeout(retryTimer)
       detachReady()
     }
-  }, [embeddedId, embeddedSource, mediaRef, streamPath, streamingDownload])
+  }, [embeddedId, embeddedSource, mediaRef, streamReady, streamingDownload])
 
   const tracks = useMemo<SubtitleSource[]>(() => {
     const merged: SubtitleSource[] = [...baseTracks, ...embeddedTracks]
@@ -523,6 +554,7 @@ export function useSubtitleTracks(
         })
         jassubRef.current = instance
         instance.addEventListener('error', fail)
+        syncAssClock(instance, video, timingOffsetRef.current)
       } catch {
         fail()
         return
@@ -547,6 +579,7 @@ export function useSubtitleTracks(
       const onReady = () => {
         resize()
         applyAssStyleRef.current(active)
+        syncAssClock(active, video, timingOffsetRef.current)
       }
       active.addEventListener('ready', onReady)
       applyAssStyleRef.current(active)
@@ -591,15 +624,9 @@ export function useSubtitleTracks(
   // means later subtitles, matching the native <track> cue behavior.
   useEffect(() => {
     const instance = jassubRef.current
-    const video = mediaRef.current
+    const video = mediaRef.current as HTMLVideoElement | null
     if (!instance || !video) return
-    const timingOffset = offset - delay
-    ;(instance as JASSUBType & { timeOffset: number }).timeOffset = timingOffset
-    try {
-      instance.setCurrentTime(video.paused, video.currentTime + timingOffset, video.playbackRate)
-    } catch {
-      // The worker may still be initializing.
-    }
+    syncAssClock(instance, video, offset - delay)
   }, [delay, mediaRef, offset, selectedIndex, selectedIsAss, streamPath])
 
   // Cues arrive after metadata; listen for track load events as they land.

@@ -449,6 +449,7 @@ impl TranscodeService {
             let _ = tokio::fs::remove_dir_all(&dir).await;
             return Err("Could not find an audio stream to transcode".into());
         }
+        let seeking = start_seconds > 0.001;
         let multi_audio = !audio_only && probe.audio.len() > 1;
         let audio_labels = if multi_audio { hls_audio_labels(&probe.audio) } else { Vec::new() };
         let log_path = dir.join("ffmpeg.log");
@@ -489,7 +490,7 @@ impl TranscodeService {
 
         if audio_only {
             command.args(["-vn"]);
-        } else if probe.video_codec.as_deref() == Some("h264") {
+        } else if should_copy_video(probe.video_codec.as_deref(), seeking) {
             command.args(["-c:v", "copy"]);
         } else if let Some(encoder) = &hardware {
             command.args(encoder.video_args());
@@ -511,11 +512,13 @@ impl TranscodeService {
             ]);
         }
 
-        let copy_audio = if multi_audio {
-            probe.audio.iter().all(|audio| audio.codec.as_deref() == Some("aac"))
-        } else {
-            probe.audio.first().and_then(|audio| audio.codec.as_deref()) == Some("aac")
-        };
+        // Seeking with input `-ss` and stream-copied packets is not exact:
+        // copied audio can start on an earlier packet/cluster and copied H.264
+        // starts at the preceding keyframe. That shifts the effective HLS
+        // timeline origin away from the requested offset and desyncs the
+        // player clock, subtitles, and A/V. Re-encode on seek restarts so both
+        // streams begin at the requested timestamp.
+        let copy_audio = should_copy_audio(&probe.audio, seeking);
         if copy_audio {
             command.args(["-c:a", "copy"]);
         } else {
@@ -759,6 +762,21 @@ impl TranscodeService {
     }
 }
 
+fn should_copy_video(codec: Option<&str>, seeking: bool) -> bool {
+    !seeking && codec == Some("h264")
+}
+
+fn should_copy_audio(audio: &[AudioStream], seeking: bool) -> bool {
+    if seeking {
+        return false;
+    }
+    if audio.len() > 1 {
+        audio.iter().all(|stream| stream.codec.as_deref() == Some("aac"))
+    } else {
+        audio.first().and_then(|stream| stream.codec.as_deref()) == Some("aac")
+    }
+}
+
 fn build_var_stream_map(audio: &[AudioStream]) -> String {
     let default_index = audio.iter().position(|stream| stream.default).unwrap_or(0);
     let mut parts = vec!["v:0,agroup:aud,name:v0".to_owned()];
@@ -896,6 +914,27 @@ mod tests {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!("twatch-transcode-{}-{nanos}-{seq}", std::process::id()))
+    }
+
+    #[test]
+    fn disables_stream_copy_when_seeking() {
+        assert!(should_copy_video(Some("h264"), false));
+        assert!(!should_copy_video(Some("h264"), true));
+        assert!(!should_copy_video(Some("hevc"), false));
+
+        let aac = AudioStream {
+            index: 0,
+            codec: Some("aac".to_owned()),
+            language: None,
+            title: None,
+            default: true,
+        };
+        assert!(should_copy_audio(std::slice::from_ref(&aac), false));
+        assert!(!should_copy_audio(std::slice::from_ref(&aac), true));
+        let flac = AudioStream { codec: Some("flac".to_owned()), ..aac.clone() };
+        assert!(!should_copy_audio(&[flac.clone()], false));
+        assert!(!should_copy_audio(&[aac.clone(), flac.clone()], false));
+        assert!(should_copy_audio(&[aac.clone(), aac], false));
     }
 
     #[tokio::test]

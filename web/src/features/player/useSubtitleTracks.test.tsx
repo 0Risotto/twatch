@@ -25,6 +25,7 @@ const mockState = vi.hoisted(() => {
   class MockJassub extends EventTarget {
     options: Record<string, unknown>
     timeOffset = 0
+    _onDemandRender = true
     destroyed = false
     resize = vi.fn()
     destroy = vi.fn(() => {
@@ -322,6 +323,53 @@ describe('useSubtitleTracks ASS rendering', () => {
     await waitFor(() => expect(result.current.loadingEmbedded).toBe(false))
   })
 
+  it('keeps embedded subtitle tracks loaded when the HLS offset changes', async () => {
+    const spy = vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 2,
+        name: 'English (English-SRT)',
+        language: 'eng',
+        title: 'English-SRT',
+        codec: 'subrip',
+        default: true,
+        forced: false,
+        url: '/api/embedded-subtitles/library/library-1/2',
+      },
+    ])
+    const baseTrack = downloadTrack({ ...download, subtitles: [] })
+    baseTrack.source = 'library'
+    baseTrack.torrentId = null
+    baseTrack.download = undefined as never
+    baseTrack.library = {
+      id: 'library-1',
+      title: 'The Matrix',
+      fileName: 'The.Matrix.mkv',
+      media: { ...baseTrack.media, playback: 'hls' },
+    } as never
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result, rerender } = renderHook(
+      ({ track }: { track: typeof baseTrack }) =>
+        useSubtitleTracks(track, mediaRef, containerRef, canvasRef, null, 0),
+      { initialProps: { track: baseTrack } },
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('English (English-SRT)'))
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    const seeked = {
+      ...baseTrack,
+      streamPath: '/api/transcode/library/library-1/index.m3u8?clientId=c&start=90.626',
+    }
+    rerender({ track: seeked })
+    await waitFor(() =>
+      expect(result.current.tracks.some(track => track.name === 'English (English-SRT)')).toBe(
+        true,
+      ),
+    )
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(result.current.selected).toBe('English (English-SRT)')
+  })
+
   it('raises default native cues and preserves authored positions', async () => {
     const media = document.createElement('video')
     const cues = [
@@ -457,6 +505,40 @@ describe('useSubtitleTracks ASS rendering', () => {
     act(() => result.current.adjustDelay(2))
     await waitFor(() => expect(instance.timeOffset).toBe(118))
     expect(instance.setCurrentTime).toHaveBeenCalledWith(true, 123, 1)
+  })
+
+  it('syncs a newly created ASS renderer to the current media clock', async () => {
+    mockState.instances.length = 0
+    const media = document.createElement('video')
+    media.currentTime = 42
+    const { mediaRef, containerRef, canvasRef } = refs()
+    mediaRef.current = media
+    renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null, 10),
+    )
+
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    const instance = mockState.instances[0]
+    expect(instance.timeOffset).toBe(10)
+    expect(instance.setCurrentTime).toHaveBeenCalledWith(true, 52, 1)
+  })
+
+  it('keeps JASSUB on-demand clock input paused while playing so it cannot drift', async () => {
+    mockState.instances.length = 0
+    const media = document.createElement('video')
+    media.currentTime = 25
+    Object.defineProperty(media, 'paused', { value: false, configurable: true })
+    const { mediaRef, containerRef, canvasRef } = refs()
+    mediaRef.current = media
+    const { result } = renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    const instance = mockState.instances[0]
+    act(() => result.current.adjustDelay(1))
+    await waitFor(() => expect(instance.timeOffset).toBe(-1))
+    expect(instance.setCurrentTime).toHaveBeenLastCalledWith(true, 24, 1)
   })
 
   it('passes external ASS content to JASSUB and exposes a native fallback track', async () => {
