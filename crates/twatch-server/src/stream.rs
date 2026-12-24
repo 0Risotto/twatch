@@ -102,7 +102,7 @@ pub(crate) async fn open_stream(
     let mut last_progress_at = started;
 
     loop {
-        match stream_service.open(torrent, file_idx) {
+        match stream_service.open(torrent, file_idx).await {
             Ok(stream) => return Ok(stream),
             Err(error) => {
                 let initializing = format!("{error:#}").contains("initializing");

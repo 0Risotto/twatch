@@ -221,18 +221,27 @@ async fn run() -> Result<()> {
     let session = librqbit::Session::new_with_opts(
         config.download_dir.clone(),
         librqbit::SessionOptions {
-            dht_config: Some(librqbit::dht::PersistentDhtConfig {
-                config_filename: Some(config.session_path.join("dht.json")),
+            dht: Some(librqbit::DhtSessionConfig {
+                persistence: Some(librqbit::dht::DhtPersistenceConfig {
+                    config_filename: Some(config.session_path.join("dht.json")),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }),
             fastresume: true,
-            listen_port_range: Some(49152..65535),
-            enable_upnp_port_forwarding: true,
+            listen: Some(librqbit::ListenerOptions {
+                enable_upnp_port_forwarding: true,
+                ..Default::default()
+            }),
             concurrent_init_limit: Some(8),
-            peer_opts: Some(librqbit::PeerConnectionOptions {
-                connect_timeout: Some(Duration::from_secs(6)),
-                read_write_timeout: Some(Duration::from_secs(15)),
-                keep_alive_interval: Some(Duration::from_secs(25)),
+            connect: Some(librqbit::ConnectionOptions {
+                peer_opts: Some(librqbit::PeerConnectionOptions {
+                    connect_timeout: Some(Duration::from_secs(6)),
+                    read_write_timeout: Some(Duration::from_secs(15)),
+                    keep_alive_interval: Some(Duration::from_secs(25)),
+                    max_request_window: None,
+                }),
+                ..Default::default()
             }),
             ..Default::default()
         },

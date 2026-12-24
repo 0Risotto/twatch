@@ -47,13 +47,13 @@ impl StreamService {
     }
 
     /// Open a seekable stream for one file in a managed torrent.
-    pub fn open(
+    pub async fn open(
         &self,
         torrent_id: TorrentId,
         file_idx: usize,
     ) -> Result<impl AsyncRead + AsyncSeek + Unpin + Send + 'static> {
         let api = Api::new(self.session.clone(), None);
-        Ok(api.api_stream(TorrentIdOrHash::Id(torrent_id.raw()), file_idx)?)
+        Ok(api.api_stream(TorrentIdOrHash::Id(torrent_id.raw()), file_idx).await?)
     }
 
     /// Current torrent and file progress, if the torrent still exists.
@@ -72,7 +72,8 @@ impl StreamService {
                     .ok()
                     .flatten();
                 let phase = match stats.state {
-                    TorrentStatsState::Initializing => StreamPhase::Initializing,
+                    TorrentStatsState::Initializing { paused: true } => StreamPhase::Paused,
+                    TorrentStatsState::Initializing { paused: false } => StreamPhase::Initializing,
                     TorrentStatsState::Live => StreamPhase::Live,
                     TorrentStatsState::Paused => StreamPhase::Paused,
                     TorrentStatsState::Error => StreamPhase::Error,
@@ -93,7 +94,7 @@ impl StreamService {
                     peers: stats
                         .live
                         .as_ref()
-                        .map(|live| live.snapshot.peer_stats.live)
+                        .and_then(|live| usize::try_from(live.snapshot.peer_stats.live).ok())
                         .unwrap_or(0),
                 });
             }
@@ -115,7 +116,7 @@ impl StreamService {
                             .file_infos
                             .get(file_idx)
                             .map(|file| file.len)
-                            .or_else(|| (file_idx == 0).then(|| metadata.lengths.total_length()))
+                            .or_else(|| (file_idx == 0).then(|| metadata.lengths().total_length()))
                     })
                     .ok()
                     .flatten();
@@ -139,25 +140,13 @@ impl StreamService {
                 if tid == torrent_id.raw() {
                     return handle
                         .with_metadata(|metadata| {
-                            if let Some(files) = metadata.info.files.as_ref() {
-                                files.get(file_idx).map(|file| {
-                                    file.path
-                                        .iter()
-                                        .map(|part| {
-                                            String::from_utf8_lossy(part.as_ref()).into_owned()
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join("/")
-                                })
-                            } else if file_idx == 0 {
-                                metadata
-                                    .info
-                                    .name
-                                    .as_ref()
-                                    .map(|name| String::from_utf8_lossy(name.as_ref()).into_owned())
-                            } else {
-                                None
-                            }
+                            metadata.info.iter_file_details().nth(file_idx).map(|file| {
+                                file.filename
+                                    .iter_components()
+                                    .map(std::borrow::Cow::into_owned)
+                                    .collect::<Vec<_>>()
+                                    .join("/")
+                            })
                         })
                         .ok()
                         .flatten();
@@ -170,7 +159,7 @@ impl StreamService {
     /// Total length of a file, without keeping a stream alive.
     pub async fn len(&self, torrent_id: TorrentId, file_idx: usize) -> Result<u64> {
         use tokio::io::{AsyncSeekExt, SeekFrom};
-        let mut stream = self.open(torrent_id, file_idx)?;
+        let mut stream = self.open(torrent_id, file_idx).await?;
         Ok(stream.seek(SeekFrom::End(0)).await?)
     }
 

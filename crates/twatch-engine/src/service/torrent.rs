@@ -56,33 +56,26 @@ impl TorrentPort for TorrentEngineImpl {
 
         match response {
             AddTorrentResponse::ListOnly(resp) => {
-                let name = String::from_utf8_lossy(resp.info.name.as_deref().unwrap_or(b"Unknown"))
-                    .into_owned();
-                let files: Vec<twatch_core::model::TorrentFile> =
-                    if let Some(files_list) = &resp.info.files {
-                        files_list
-                            .iter()
-                            .enumerate()
-                            .map(|(i, f)| twatch_core::model::TorrentFile {
-                                index: i,
-                                name: f
-                                    .path
-                                    .iter()
-                                    .map(|p| String::from_utf8_lossy(p.as_ref()))
-                                    .collect::<Vec<_>>()
-                                    .join("/"),
-                                size: f.length,
-                            })
-                            .collect()
-                    } else if let Some(length) = resp.info.length {
-                        vec![twatch_core::model::TorrentFile {
-                            index: 0,
-                            name: name.clone(),
-                            size: length,
-                        }]
-                    } else {
-                        vec![]
-                    };
+                let name = resp
+                    .info
+                    .name()
+                    .map(std::borrow::Cow::into_owned)
+                    .unwrap_or_else(|| "Unknown".to_owned());
+                let files: Vec<twatch_core::model::TorrentFile> = resp
+                    .info
+                    .iter_file_details()
+                    .enumerate()
+                    .map(|(index, file)| twatch_core::model::TorrentFile {
+                        index,
+                        name: file
+                            .filename
+                            .iter_components()
+                            .map(std::borrow::Cow::into_owned)
+                            .collect::<Vec<_>>()
+                            .join("/"),
+                        size: file.len,
+                    })
+                    .collect();
                 Ok(TorrentInfo { name, files })
             }
             _ => anyhow::bail!("Expected list-only response"),
@@ -182,7 +175,11 @@ impl TorrentPort for TorrentEngineImpl {
                 .as_ref()
                 .map(|l| mib_to_bytes(l.upload_speed.mbps))
                 .unwrap_or(0),
-            peers: stats.live.as_ref().map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
+            peers: stats
+                .live
+                .as_ref()
+                .and_then(|l| usize::try_from(l.snapshot.peer_stats.live).ok())
+                .unwrap_or(0),
             total_size: stats.total_bytes,
             downloaded: stats.progress_bytes,
             uploaded: stats.uploaded_bytes,
@@ -243,7 +240,11 @@ impl TorrentPort for TorrentEngineImpl {
                 .as_ref()
                 .map(|l| mib_to_bytes(l.upload_speed.mbps))
                 .unwrap_or(0),
-            peers: stats.live.as_ref().map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
+            peers: stats
+                .live
+                .as_ref()
+                .and_then(|l| usize::try_from(l.snapshot.peer_stats.live).ok())
+                .unwrap_or(0),
             total_size,
             downloaded,
             uploaded: stats.uploaded_bytes,
@@ -357,6 +358,7 @@ impl TorrentEngineImpl {
                 connect_timeout: Some(Duration::from_secs(6)),
                 read_write_timeout: Some(Duration::from_secs(15)),
                 keep_alive_interval: Some(Duration::from_secs(25)),
+                max_request_window: None,
             }),
             ..Default::default()
         };

@@ -1,0 +1,5 @@
+[advisories]
+# RUSTSEC-2026-0293 (ringbuf Consumer::skip/clear panic-safety): librqbit-utp only
+# instantiates SharedRb<Heap<u8>>, and u8::drop cannot panic, so the vulnerable
+# path is unreachable. Remove this ignore when librqbit-utp moves to ringbuf >=0.5.2.
+ignore = ["RUSTSEC-2026-0293"]

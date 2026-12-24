@@ -162,8 +162,20 @@ function createWindow(url) {
   opened = true;
   win.setMenuBarVisibility(false);
   win.webContents.setWindowOpenHandler(({ url: external }) => {
-    void shell.openExternal(external);
+    if (/^https?:\/\//i.test(external)) void shell.openExternal(external);
     return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      const target = new URL(targetUrl);
+      if (target.origin === new URL(url).origin) return;
+      event.preventDefault();
+      if (target.protocol === 'http:' || target.protocol === 'https:') {
+        void shell.openExternal(targetUrl);
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
   win.webContents.on('did-fail-load', (_event, code, description, failedUrl) => {
     if (failedUrl.startsWith('http://127.0.0.1')) {

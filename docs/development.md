@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Rust 1.88+ (edition 2024)
+- Rust 1.89+ (edition 2024)
 - Node.js 22+ for the web UI
 - ffmpeg/ffprobe for in-app MKV/HEVC transcoding
 - A C compiler and CMake for `librqbit`
@@ -19,6 +19,7 @@ nix develop
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --workspace -- -D warnings
 cargo test --workspace
+cargo audit
 
 cd web
 npm ci
@@ -28,7 +29,11 @@ npm run arch:check
 npm run typecheck
 npm test
 npm run build
+npm audit --audit-level=moderate
 npx playwright test
+
+cd ../electron
+npm audit --audit-level=moderate
 ```
 
 For Playwright on NixOS, point it at the Nix browser bundle:
@@ -153,9 +158,10 @@ All manifests must use the same version:
 python3 scripts/check-versions.py
 ```
 
-When bumping, update the four Cargo crates, `electron/package.json`,
+When bumping, update all Cargo crate manifests, `electron/package.json`,
 `web/package.json`, the npm lockfiles, `Cargo.lock`, and the two Nix files. Add
 hand-written release notes at `docs/releases/vX.Y.Z.md` (the Desktop workflow
 uses that file as the GitHub release body and falls back to generated notes when
-it is missing). Tag releases as `vX.Y.Z`; the Desktop workflow builds the
-artifacts and publishes the GitHub release.
+it is missing) and run `python3 scripts/sync-release-notes.py` to copy them into
+the web bundle's Settings → About history. Tag releases as `vX.Y.Z`; the Desktop
+workflow builds the artifacts and publishes the GitHub release.

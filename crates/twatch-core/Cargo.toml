@@ -3,7 +3,7 @@ license = "Apache-2.0"
 name = "twatch-core"
 version = "0.4.3"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Pure domain and application services for twatch"
 
 [dependencies]
