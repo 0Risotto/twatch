@@ -50,7 +50,9 @@ stdenv.mkDerivation {
     makeWrapper ${electron}/bin/electron $out/bin/twatch-electron \
       --add-flags "--no-sandbox" \
       --add-flags "$out/share/twatch-electron/main.js" \
-      --set TWATCHD_BIN ${twatchd}/bin/twatchd
+      --set TWATCHD_BIN ${twatchd}/bin/twatchd \
+      --set TWATCH_DISABLE_UPDATER 1 \
+      --set TWATCH_UPDATE_MANAGED_BY NixOS
     install -Dm644 ${../electron/build/icons/512x512.png} $out/share/icons/hicolor/512x512/apps/twatch.png
     install -Dm644 ${desktopItem}/share/applications/twatch.desktop $out/share/applications/twatch.desktop
     runHook postInstall

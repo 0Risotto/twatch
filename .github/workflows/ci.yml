@@ -97,6 +97,18 @@ jobs:
       - name: Audit electron dependencies
         working-directory: electron
         run: npm audit --audit-level=moderate
+      - name: Install Electron shell test dependencies
+        working-directory: electron
+        run: npm ci --ignore-scripts
+      - name: Check Electron shell scripts
+        working-directory: electron
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check updater.js
+      - name: Test Electron updater
+        working-directory: electron
+        run: npm test
 
   coverage:
     name: Coverage

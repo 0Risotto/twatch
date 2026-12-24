@@ -6,6 +6,7 @@ application includes the following third-party components.
 | Component | License |
 | --- | --- |
 | Electron | MIT |
+| electron-updater | MIT |
 | Chromium | BSD-style and other licenses, see Electron's `LICENSES.chromium.html` |
 | librqbit | MIT / Apache-2.0 |
 | rquickjs and QuickJS-NG (embedded plugin runtime) | MIT |

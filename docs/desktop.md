@@ -30,6 +30,18 @@ For Bottles/Wine testing, add `--no-sandbox` if Chromium refuses to start, and
 `--disable-gpu` if the window is blank. Daemon output is written to
 `twatchd.log` in the Electron logs directory.
 
+## Auto-updates
+
+Packaged desktop builds use `electron-updater` against GitHub Releases:
+
+- Windows NSIS and Linux AppImage/Deb packages can check, download, and install updates from Settings → About or the update banner.
+- Portable Windows builds remain manual and link to the release page.
+- NixOS builds explicitly set `TWATCH_DISABLE_UPDATER=1`; updates stay managed by the Nix flake/package input.
+- Development builds keep the browser-style GitHub release notice.
+- Release assets include the generated `latest*.yml` update manifests and `.blockmap` files alongside the installers.
+
+The first release containing the updater bootstraps future updates; older releases without it will not self-update.
+
 ## CI and releases
 
 The **Desktop** workflow runs on every push and uploads Linux and Windows

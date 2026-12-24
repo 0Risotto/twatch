@@ -8,8 +8,15 @@ directories:
 
 files:
   - main.js
+  - preload.js
+  - updater.js
   - package.json
   - icon.png
+
+publish:
+  provider: github
+  owner: 0Risotto
+  repo: twatch
 
 extraResources:
   - from: resources

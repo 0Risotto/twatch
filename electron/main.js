@@ -1,9 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+
+const { createUpdaterController } = require('./updater');
 
 app.setName('twatch');
 
@@ -24,6 +26,7 @@ let mainWindow = null;
 let daemon = null;
 let daemonLog = null;
 let daemonOwned = false;
+let updater = null;
 let started = false;
 let quitting = false;
 let opened = false;
@@ -119,6 +122,28 @@ function stopDaemon() {
   }
 }
 
+function stopDaemonAndWait(timeoutMs = 5_000) {
+  return new Promise(resolve => {
+    const child = daemon;
+    const owned = Boolean(child && daemonOwned && !child.killed);
+    stopDaemon();
+    if (!owned) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener('exit', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    child.once('exit', finish);
+  });
+}
+
 function fail(message) {
   if (quitting) return;
   quitting = true;
@@ -147,6 +172,7 @@ function createWindow(url) {
     backgroundColor: '#131722',
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -276,6 +302,14 @@ if (!gotLock) {
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('io.github.risotto.twatch');
     Menu.setApplicationMenu(null);
+    updater = createUpdaterController({
+      app,
+      ipcMain,
+      getWindow: () => mainWindow,
+      stopDaemon: stopDaemonAndWait,
+      env: process.env,
+    });
+    updater.init();
     startDaemon();
   });
 
@@ -284,4 +318,5 @@ if (!gotLock) {
   });
 
   app.on('before-quit', stopDaemon);
+  app.on('will-quit', () => updater?.dispose());
 }

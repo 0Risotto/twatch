@@ -56,6 +56,10 @@ test('navigates between the main pages', async ({ page }) => {
 test('shows bundled release notes from Settings about', async ({ page }) => {
   await page.goto('/settings#about')
   await expect(page.getByRole('heading', { name: 'Release notes' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Updates' })).toBeVisible()
+  await expect(
+    page.getByText('Automatic updates are available in the packaged desktop app.'),
+  ).toBeVisible()
   const current = page.getByRole('button', { name: /v0\.4\.3/ })
   await expect(current).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByText(/This release makes Downloads resume reliably/)).toBeVisible()

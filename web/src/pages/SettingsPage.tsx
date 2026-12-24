@@ -47,6 +47,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { ReleaseNotes } from '@/features/settings/ReleaseNotes'
 import { SettingsSection } from '@/features/settings/SettingsSection'
 import { ThemeCard } from '@/features/settings/ThemeCard'
+import { UpdaterStatus } from '@/features/settings/UpdaterStatus'
 
 const SETTINGS_TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -1182,6 +1183,7 @@ export function SettingsPage() {
               </div>
             </dl>
           </SettingsSection>
+          <UpdaterStatus />
           <SettingsSection
             icon={<ScrollText className="size-4" />}
             title="Release notes"
