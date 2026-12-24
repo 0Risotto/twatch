@@ -53,6 +53,17 @@ impl Gateway {
             if require_stream && !entry.kind.is_streaming() {
                 return Ok(());
             }
+            if require_stream
+                && entry.kind.is_streaming()
+                && entry.background_download
+                && entry.state != DownloadState::Completed
+            {
+                return Ok(());
+            }
+            if !require_stream {
+                entry.background_download = false;
+            }
+            entry.last_progress_at = Instant::now();
             let is_stream = entry.kind.is_streaming();
             if is_stream && entry.state == DownloadState::Completed {
                 entry.stream_lease = None;
@@ -130,6 +141,16 @@ impl Gateway {
     }
 
     pub async fn resume_download(&self, id: DownloadId) -> GatewayResult<()> {
+        self.resume_download_with_background(id, false).await
+    }
+
+    /// Resume an entry. When `background` is true, a paused stream keeps
+    /// downloading without requiring an open player heartbeat.
+    pub async fn resume_download_with_background(
+        &self,
+        id: DownloadId,
+        background: bool,
+    ) -> GatewayResult<()> {
         // Serialize with idle-handle cleanup and add tasks for this torrent so
         // a stale handle cannot be resumed while it is being removed.
         let url = {
@@ -170,7 +191,7 @@ impl Gateway {
                 entry.file_names.clone(),
                 entry.subtitles.clone(),
                 entry.output_subfolder.clone(),
-                entry.state == DownloadState::Paused,
+                matches!(entry.state, DownloadState::Paused | DownloadState::Failed),
                 entry.lookahead_file_index,
                 entry.pending_add,
             )
@@ -183,8 +204,13 @@ impl Gateway {
                         entry.state = DownloadState::Starting;
                         entry.paused_at = None;
                         entry.error = None;
+                        entry.last_progress_at = Instant::now();
+                        entry.last_recovery_at = None;
                         if kind.is_streaming() {
                             entry.touch_stream();
+                            if background {
+                                entry.background_download = true;
+                            }
                         }
                     }
                 }
@@ -204,8 +230,14 @@ impl Gateway {
                         DownloadState::Downloading
                     };
                     entry.paused_at = None;
+                    entry.error = None;
+                    entry.last_progress_at = Instant::now();
+                    entry.last_recovery_at = None;
                     if kind.is_streaming() {
                         entry.stream_lease = Some(Instant::now());
+                        if background {
+                            entry.background_download = true;
+                        }
                     }
                 }
                 let now = Instant::now();
@@ -243,6 +275,12 @@ impl Gateway {
                 entry.paused_at = None;
                 entry.error = None;
                 entry.pending_add = true;
+                entry.last_progress_at = Instant::now();
+                entry.last_recovery_at = None;
+                if kind.is_streaming() && background {
+                    entry.background_download = true;
+                    entry.stream_lease = Some(Instant::now());
+                }
             }
         }
         self.emit(GatewayEvent::DownloadsChanged);
@@ -274,23 +312,8 @@ impl Gateway {
             }
             self.spawn_stream_add(id, url, file_index, extra_indices);
         } else {
-            let torrent = self.torrent.clone();
-            let tx = self.internal_tx.clone();
-            let op_lock = self.torrent_op_lock(&url);
-            self.spawner.spawn(Box::pin(async move {
-                let _guard = op_lock.lock_owned().await;
-                match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
-                    Ok(torrent_id) => {
-                        let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
-                    }
-                    Err(error) => {
-                        let _ = tx.send(InternalEvent::Failed {
-                            id,
-                            message: format!("Download failed: {error}"),
-                        });
-                    }
-                }
-            }));
+            let _ = output_dir;
+            self.spawn_download_add(id, url, file_indices, output_subfolder);
         }
 
         Ok(())
@@ -368,24 +391,48 @@ impl Gateway {
         let tx = self.internal_tx.clone();
         let op_lock = self.torrent_op_lock(&url);
         self.spawner.spawn(Box::pin(async move {
-            let _guard = op_lock.lock_owned().await;
-            match torrent.download_with_extra(&url, file_index, &extra_indices).await {
-                Ok(torrent_id) => {
-                    let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
-                    let _ =
-                        tx.send(InternalEvent::Ready { id, torrent_id, stream_path: Some(path) });
-                }
-                Err(error) => {
-                    let _ = tx.send(InternalEvent::Failed {
-                        id,
-                        message: format!("Stream failed: {error}"),
-                    });
+            for attempt in 0..ADD_MAX_ATTEMPTS {
+                let result = {
+                    let _guard = op_lock.clone().lock_owned().await;
+                    tokio::time::timeout(
+                        ADD_TIMEOUT,
+                        torrent.download_with_extra(&url, file_index, &extra_indices),
+                    )
+                    .await
+                };
+                match result {
+                    Ok(Ok(torrent_id)) => {
+                        let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
+                        let _ = tx.send(InternalEvent::Ready {
+                            id,
+                            torrent_id,
+                            stream_path: Some(path),
+                        });
+                        return;
+                    }
+                    Ok(Err(error)) => {
+                        let _ = tx.send(InternalEvent::Failed {
+                            id,
+                            message: format!("Stream failed: {error}"),
+                        });
+                        return;
+                    }
+                    Err(_) if attempt + 1 < ADD_MAX_ATTEMPTS => {
+                        tokio::time::sleep(ADD_RETRY_DELAY * (attempt + 1)).await;
+                    }
+                    Err(_) => {
+                        let _ = tx.send(InternalEvent::Failed {
+                            id,
+                            message: "Stream failed: timed out adding torrent".to_owned(),
+                        });
+                        return;
+                    }
                 }
             }
         }));
     }
 
-    pub(super) fn spawn_seeding_add(
+    pub(super) fn spawn_download_add(
         &self,
         id: DownloadId,
         url: String,
@@ -401,19 +448,50 @@ impl Gateway {
         let tx = self.internal_tx.clone();
         let op_lock = self.torrent_op_lock(&url);
         self.spawner.spawn(Box::pin(async move {
-            let _guard = op_lock.lock_owned().await;
-            match torrent.download_to_folder(&url, &file_indices, &output_dir).await {
-                Ok(torrent_id) => {
-                    let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
-                }
-                Err(error) => {
-                    let _ = tx.send(InternalEvent::Failed {
-                        id,
-                        message: format!("Seeding failed: {error}"),
-                    });
+            for attempt in 0..ADD_MAX_ATTEMPTS {
+                let result = {
+                    let _guard = op_lock.clone().lock_owned().await;
+                    tokio::time::timeout(
+                        ADD_TIMEOUT,
+                        torrent.download_to_folder(&url, &file_indices, &output_dir),
+                    )
+                    .await
+                };
+                match result {
+                    Ok(Ok(torrent_id)) => {
+                        let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
+                        return;
+                    }
+                    Ok(Err(error)) => {
+                        let _ = tx.send(InternalEvent::Failed {
+                            id,
+                            message: format!("Download failed: {error}"),
+                        });
+                        return;
+                    }
+                    Err(_) if attempt + 1 < ADD_MAX_ATTEMPTS => {
+                        tokio::time::sleep(ADD_RETRY_DELAY * (attempt + 1)).await;
+                    }
+                    Err(_) => {
+                        let _ = tx.send(InternalEvent::Failed {
+                            id,
+                            message: "Download failed: timed out adding torrent".to_owned(),
+                        });
+                        return;
+                    }
                 }
             }
         }));
+    }
+
+    pub(super) fn spawn_seeding_add(
+        &self,
+        id: DownloadId,
+        url: String,
+        file_indices: Vec<usize>,
+        output_subfolder: Option<String>,
+    ) {
+        self.spawn_download_add(id, url, file_indices, output_subfolder);
     }
 
     pub async fn set_seeding(&self, id: DownloadId, enabled: bool) -> GatewayResult<()> {

@@ -74,9 +74,14 @@ export function mediaForFiles(
 
 type DownloadFixtureInput = Omit<
   DownloadSnapshot,
-  'media' | 'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete'
+  'media' | 'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete' | 'catalogLink' | 'poster'
 > &
-  Partial<Pick<DownloadSnapshot, 'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete'>>
+  Partial<
+    Pick<
+      DownloadSnapshot,
+      'uploaded' | 'ratio' | 'seeding' | 'origin' | 'complete' | 'catalogLink' | 'poster'
+    >
+  >
 
 export function withMedia(download: DownloadFixtureInput): DownloadSnapshot {
   const filename = download.fileNames[0] ?? download.label
@@ -85,6 +90,8 @@ export function withMedia(download: DownloadFixtureInput): DownloadSnapshot {
     ratio: 0,
     seeding: false,
     origin: 'torrent',
+    catalogLink: null,
+    poster: null,
     ...download,
     complete: download.complete ?? download.state === 'completed',
     media: mediaForFiles(

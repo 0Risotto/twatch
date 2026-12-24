@@ -4,7 +4,7 @@ import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { downloadTrack, libraryTrack } from './playbackTrack'
-import { playerHeading } from './playerTitle'
+import { downloadHeading, findDownloadLibraryMatch, playerHeading } from './playerTitle'
 
 import { withMedia } from '@/test/fixtures'
 
@@ -172,5 +172,84 @@ describe('playerHeading', () => {
       title: 'Catalog Show',
       subtitle: 'S01E02',
     })
+  })
+})
+describe('downloadHeading', () => {
+  it('prefers download catalog metadata and cleans raw filenames otherwise', () => {
+    const linked = withMedia({
+      ...download('Dexter.Resurrection.S01E02.1080p.x265-ELiTE.mkv'),
+      id: 9,
+      catalogLink: {
+        pluginId: 'demo',
+        itemId: 'dexter',
+        mediaType: 'series',
+        title: 'Dexter: Resurrection',
+        year: 2025,
+        episodeId: 'ep-2',
+        season: 1,
+        episode: 2,
+        episodeTitle: 'Camera Shy',
+        episodeDescription: null,
+        episodeThumbnail: null,
+      },
+      poster: 'https://example.test/poster.jpg',
+    })
+    expect(downloadHeading(linked)).toEqual({
+      title: 'Dexter: Resurrection',
+      subtitle: 'S01E02 · Camera Shy',
+    })
+    expect(downloadHeading(download('How.to.Rob.a.Bank.2026.1080p.WEBRip.mkv'))).toEqual({
+      title: 'How to Rob a Bank',
+      subtitle: null,
+    })
+  })
+
+  it('matches downloads to library groups for poster metadata', () => {
+    const item = download('Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4')
+    const group = {
+      id: 'g',
+      title: 'Die Hard',
+      year: 1988,
+      kind: 'movie',
+      linked: true,
+      genres: [],
+      description: null,
+      poster: 'https://example.test/poster.jpg',
+      backdrop: null,
+      totalSize: 100,
+      updatedMs: null,
+      thumbnailVersion: 1,
+      watched: false,
+      hasHistory: false,
+      lastActivityMs: null,
+      files: [
+        {
+          id: 'f',
+          name: item.label,
+          relativePath: item.label,
+          root: 'downloads',
+          size: item.totalSize,
+          modifiedMs: null,
+          streamPath: '/api/library/f/stream',
+          resumePosition: null,
+          catalogLink: null,
+          media: item.media,
+          displayTitle: 'Die Hard',
+          parsedYear: 1988,
+          season: null,
+          episode: null,
+          source: 'local',
+          status: 'ready',
+          progress: 1,
+          downloadId: 1,
+          historyUrl: null,
+          watched: false,
+          lastActivityMs: null,
+          historyProgress: null,
+          duration: null,
+        },
+      ],
+    } satisfies LibraryGroupView
+    expect(findDownloadLibraryMatch(item, [group])?.group.title).toBe('Die Hard')
   })
 })

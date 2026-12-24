@@ -86,6 +86,9 @@ impl TransferKind {
 /// player renews this every few seconds while the stream is open, so a closed
 /// or crashed tab falls back to the cache instead of downloading forever.
 const STREAM_LEASE_TTL: Duration = Duration::from_secs(90);
+const ADD_TIMEOUT: Duration = Duration::from_secs(60);
+const ADD_MAX_ATTEMPTS: u32 = 3;
+const ADD_RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Remove an idle paused torrent handle after this long with no active users.
 const IDLE_ENGINE_TTL: Duration = Duration::from_secs(120);
 
@@ -256,6 +259,13 @@ struct DownloadEntry {
     queue: Vec<QueueFile>,
     resume_position: Option<f64>,
     lookahead_file_index: Option<usize>,
+    /// Explicitly resumed from Downloads: continue a stream to completion
+    /// without requiring an open player heartbeat.
+    background_download: bool,
+    /// Last observed download progress, used by the stall watchdog.
+    last_progress_at: Instant,
+    /// Last time the stall watchdog tried to recover this entry.
+    last_recovery_at: Option<Instant>,
 }
 
 /// The durable part of a download, restored in a paused state on startup.
@@ -277,6 +287,8 @@ struct PersistedDownload {
     seeding: bool,
     #[serde(default)]
     uploaded: u64,
+    #[serde(default)]
+    background_download: bool,
     file_index: usize,
     file_indices: Vec<usize>,
     output_subfolder: Option<String>,
@@ -340,6 +352,8 @@ impl DownloadEntry {
             file_index: self.file_index,
             queue: self.queue.clone(),
             resume_position: self.resume_position,
+            catalog_link: None,
+            poster: None,
         }
     }
 
@@ -354,6 +368,8 @@ impl DownloadEntry {
             DownloadState::Downloading
         };
         self.stream_lease = self.kind.is_streaming().then(Instant::now);
+        self.last_progress_at = Instant::now();
+        self.last_recovery_at = None;
     }
 
     fn touch_stream(&mut self) -> bool {
@@ -394,6 +410,7 @@ impl DownloadEntry {
         self.upload_speed = 0;
         self.speed_ema = 0.0;
         self.stream_lease = None;
+        self.background_download = false;
     }
 
     fn mark_failed(&mut self, message: String) {
@@ -406,6 +423,7 @@ impl DownloadEntry {
         self.upload_speed = 0;
         self.speed_ema = 0.0;
         self.stream_lease = None;
+        self.background_download = false;
     }
 
     fn persisted(&self) -> PersistedDownload {
@@ -423,6 +441,7 @@ impl DownloadEntry {
             origin: self.origin,
             seeding: self.seeding,
             uploaded: self.uploaded,
+            background_download: self.background_download,
             file_index: self.file_index,
             file_indices: self.file_indices.clone(),
             output_subfolder: self.output_subfolder.clone(),
@@ -558,8 +577,22 @@ impl Gateway {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|entry| !entry.prewarm)
-            .map(DownloadEntry::snapshot)
+            .map(|entry| self.download_snapshot(entry))
             .collect()
+    }
+
+    fn download_snapshot(&self, entry: &DownloadEntry) -> DownloadSnapshot {
+        let mut snapshot = entry.snapshot();
+        let origin = entry
+            .file_names
+            .iter()
+            .find_map(|name| self.catalog_origin_for_file(name))
+            .or_else(|| self.catalog_origin_for_file(&entry.label));
+        if let Some(origin) = origin {
+            snapshot.catalog_link = Some(origins::library_catalog_link(&origin));
+            snapshot.poster = origin.item.artwork.poster.clone();
+        }
+        snapshot
     }
 
     #[must_use]
@@ -651,13 +684,16 @@ fn desired_files(downloads: &[DownloadEntry], torrent_id: TorrentId) -> Vec<usiz
     }
 
     let now = Instant::now();
-    for stream in downloads
-        .iter()
-        .filter(|entry| entry.torrent_id == Some(torrent_id) && entry.stream_lease_live(now))
-    {
+    for stream in downloads.iter().filter(|entry| {
+        entry.torrent_id == Some(torrent_id)
+            && !matches!(entry.state, DownloadState::Paused | DownloadState::Failed)
+            && (entry.stream_lease_live(now) || entry.background_download)
+    }) {
         files.insert(stream.file_index);
         files.extend(stream.subtitles.iter().map(|track| track.index));
-        if let Some(lookahead) = stream.lookahead_file_index {
+        if entry_is_live_stream(stream, now)
+            && let Some(lookahead) = stream.lookahead_file_index
+        {
             files.insert(lookahead);
         }
     }
@@ -672,8 +708,19 @@ fn next_queue_file_index(queue: &[QueueFile], file_index: usize) -> Option<usize
 
 /// Whether an entry still actively needs its torrent handle to stay alive
 /// (downloading, starting, leasing a stream, or seeding a completed file).
-fn entry_needs_torrent(entry: &DownloadEntry, now: Instant) -> bool {
+fn entry_is_live_stream(entry: &DownloadEntry, now: Instant) -> bool {
     entry.stream_lease_live(now)
+        && !matches!(entry.state, DownloadState::Paused | DownloadState::Failed)
+}
+
+fn entry_needs_torrent(entry: &DownloadEntry, now: Instant) -> bool {
+    (entry.kind.is_streaming()
+        && entry.background_download
+        && !matches!(
+            entry.state,
+            DownloadState::Paused | DownloadState::Failed | DownloadState::Completed
+        ))
+        || entry_is_live_stream(entry, now)
         || matches!(entry.state, DownloadState::Starting | DownloadState::Downloading)
         || (entry.state == DownloadState::Completed && entry.seeding)
 }
@@ -803,6 +850,9 @@ mod lease_tests {
             queue: Vec::new(),
             resume_position: None,
             lookahead_file_index: None,
+            background_download: false,
+            last_progress_at: Instant::now(),
+            last_recovery_at: None,
         }
     }
 
@@ -830,5 +880,16 @@ mod lease_tests {
             entry(3, TransferKind::Stream, DownloadState::Paused, 2, Vec::new(), Some(now)),
         ];
         assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![1]);
+    }
+
+    #[test]
+    fn background_streams_keep_downloading_after_their_lease_expires() {
+        let now = Instant::now();
+        let stale = now - STREAM_LEASE_TTL;
+        let mut background =
+            entry(1, TransferKind::Stream, DownloadState::Streaming, 0, Vec::new(), Some(stale));
+        background.background_download = true;
+        let downloads = vec![background];
+        assert_eq!(desired_files(&downloads, TorrentId::new(7)), vec![0]);
     }
 }

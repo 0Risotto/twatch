@@ -99,7 +99,12 @@ export const api = {
 
   downloads: () => request<DownloadSnapshot[]>('/api/downloads'),
   pauseDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/pause`),
-  resumeDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/resume`),
+  resumeDownload: (id: number, options?: { background?: boolean }) =>
+    post<{ ok: boolean }>(
+      options?.background
+        ? `/api/downloads/${id}/resume?background=true`
+        : `/api/downloads/${id}/resume`,
+    ),
   heartbeatDownload: (id: number) => post<{ ok: boolean }>(`/api/downloads/${id}/heartbeat`),
   releaseDownloadStream: (id: number, options?: { keepalive?: boolean }) =>
     request<{ ok: boolean }>(`/api/downloads/${id}/release`, {

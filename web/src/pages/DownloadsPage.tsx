@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDownToLine,
   Captions,
@@ -40,6 +41,14 @@ import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
 import { CoverArt } from '@/components/CoverArt'
 import { PageHeader } from '@/components/PageHeader'
+
+import { LibraryPoster } from '@/features/library/LibraryPoster'
+import {
+  downloadHeading,
+  findDownloadLibraryMatch,
+  type PlayerHeading,
+  type PlayerLibraryMatch,
+} from '@/features/player/playerTitle'
 
 type Tab = 'active' | 'seeding' | 'completed' | 'failed'
 
@@ -87,14 +96,22 @@ function Metric({
   )
 }
 
+interface DownloadPresentation {
+  match: PlayerLibraryMatch | null
+  heading: PlayerHeading
+  poster: string | null
+}
+
 function DownloadCard({
   download,
+  presentation,
   selectMode,
   selected,
   onToggleSelect,
   onRequestRemove,
 }: {
   download: DownloadSnapshot
+  presentation: DownloadPresentation
   selectMode: boolean
   selected: boolean
   onToggleSelect: () => void
@@ -113,6 +130,8 @@ function DownloadCard({
     download.media.kind === 'image'
   const streamUrl = download.media.streamPath
   const PreviewIcon = download.media.kind === 'image' ? Eye : Play
+  const { heading, match, poster } = presentation
+  const displayName = heading.subtitle ? `${heading.title} · ${heading.subtitle}` : heading.title
 
   const call = async (name: string, action: () => Promise<unknown>) => {
     if (busy) return
@@ -126,11 +145,12 @@ function DownloadCard({
     }
   }
 
+  const resume = () =>
+    api.resumeDownload(download.id, download.isStreaming ? { background: true } : undefined)
+
   const pause = () =>
     void call(download.state === 'paused' ? 'resume' : 'pause', () =>
-      download.state === 'paused'
-        ? api.resumeDownload(download.id)
-        : api.pauseDownload(download.id),
+      download.state === 'paused' ? resume() : api.pauseDownload(download.id),
     )
 
   const openLibrary = () =>
@@ -171,8 +191,10 @@ function DownloadCard({
       : download.state === 'paused'
         ? 'Paused'
         : download.state === 'failed'
-          ? '—'
-          : formatEta(download.etaSeconds)
+          ? 'Interrupted'
+          : download.state === 'starting'
+            ? 'Resuming'
+            : formatEta(download.etaSeconds)
 
   return (
     <m.article
@@ -187,14 +209,26 @@ function DownloadCard({
             <SelectionCheckbox
               className="mt-1"
               checked={selected}
-              label={`Select ${download.label}`}
+              label={`Select ${displayName}`}
               onChange={onToggleSelect}
             />
           )}
-          <CoverArt
-            title={download.torrentName}
-            className="h-[156px] w-[104px] shrink-0 self-start sm:h-[192px] sm:w-32"
-          />
+          <div className="relative h-[156px] w-[104px] shrink-0 self-start overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] sm:h-[192px] sm:w-32">
+            {match ? (
+              <LibraryPoster group={match.group} files={[match.file]} />
+            ) : poster ? (
+              <img
+                src={poster}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <CoverArt title={heading.title} className="h-full w-full border-0" />
+            )}
+          </div>
         </div>
 
         <div className="min-w-0 flex-1">
@@ -205,9 +239,11 @@ function DownloadCard({
                   name={download.fileNames[0] ?? download.label}
                   className="size-4 shrink-0 text-[var(--muted)]"
                 />
-                <span className="truncate">{download.label}</span>
+                <span className="truncate">{heading.title}</span>
               </h3>
-              <p className="mt-1 truncate text-xs text-[var(--muted)]">{download.torrentName}</p>
+              {heading.subtitle && (
+                <p className="mt-1 truncate text-xs text-[var(--muted)]">{heading.subtitle}</p>
+              )}
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
               <Badge tone={download.seeding ? 'accent' : download.complete ? 'success' : 'neutral'}>
@@ -219,6 +255,9 @@ function DownloadCard({
                       ? 'Torrent complete'
                       : 'Torrent'}
               </Badge>
+              {download.state === 'paused' && <Badge tone="warning">Paused</Badge>}
+              {download.state === 'failed' && <Badge tone="danger">Interrupted</Badge>}
+              {download.state === 'starting' && <Badge tone="neutral">Resuming</Badge>}
               {(download.subtitles?.length ?? 0) > 0 && (
                 <Badge tone="neutral" className="shrink-0">
                   <Captions className="size-3" />
@@ -331,6 +370,17 @@ function DownloadCard({
             {download.state === 'paused' ? 'Resume' : 'Pause'}
           </Button>
         )}
+        {download.state === 'failed' && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={busy === 'resume'}
+            onClick={() => void call('resume', resume)}
+          >
+            <RotateCcw className="size-3.5" />
+            Retry
+          </Button>
+        )}
         {(download.seeding || (download.state === 'completed' && !download.isStreaming)) && (
           <Button
             variant="ghost"
@@ -362,6 +412,21 @@ type SortMode = 'default' | 'largest' | 'fastest' | 'name'
 export function DownloadsPage() {
   const downloads = useAppStore(state => state.downloads)
   const seedAfterCompletion = useAppStore(state => state.config?.seedAfterCompletion ?? true)
+  const libraryGroups = useQuery({
+    queryKey: ['library-groups'],
+    queryFn: api.libraryGroups,
+    staleTime: 10_000,
+    retry: false,
+  })
+  const groups = libraryGroups.data?.groups
+  const presentationFor = (download: DownloadSnapshot): DownloadPresentation => {
+    const match = findDownloadLibraryMatch(download, groups)
+    return {
+      match,
+      heading: downloadHeading(download, match),
+      poster: download.poster ?? match?.group.poster ?? null,
+    }
+  }
   const removeDownload = useAppStore(state => state.optimisticRemoveDownload)
   const addToast = useAppStore(state => state.addToast)
   const [tab, setTab] = useState<Tab>('active')
@@ -415,12 +480,19 @@ export function DownloadsPage() {
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const base = needle
-      ? tabItems.filter(download =>
-          [download.label, download.torrentName, ...download.fileNames]
+      ? tabItems.filter(download => {
+          const heading = downloadHeading(download, findDownloadLibraryMatch(download, groups))
+          return [
+            heading.title,
+            heading.subtitle ?? '',
+            download.label,
+            download.torrentName,
+            ...download.fileNames,
+          ]
             .join(' ')
             .toLowerCase()
-            .includes(needle),
-        )
+            .includes(needle)
+        })
       : tabItems
     if (sort === 'default') return base
     return [...base].sort((left, right) => {
@@ -432,7 +504,7 @@ export function DownloadsPage() {
       }
       return left.label.localeCompare(right.label)
     })
-  }, [query, sort, tabItems])
+  }, [groups, query, sort, tabItems])
   const grouped = useMemo(() => {
     const groups: Array<{ key: string; items: DownloadSnapshot[] }> = []
     const byKey = new Map<string, (typeof groups)[number]>()
@@ -448,6 +520,28 @@ export function DownloadsPage() {
     }
     return groups
   }, [visible])
+
+  const pausedItems = active.filter(download => download.state === 'paused')
+
+  const resumeAllPaused = async () => {
+    if (pausedItems.length === 0 || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const results = await Promise.allSettled(
+        pausedItems.map(item =>
+          api.resumeDownload(item.id, item.isStreaming ? { background: true } : undefined),
+        ),
+      )
+      const resumed = results.filter(result => result.status === 'fulfilled').length
+      const failed = results.length - resumed
+      if (resumed > 0) {
+        addToast('success', `Resumed ${resumed} ${resumed === 1 ? 'download' : 'downloads'}`)
+      }
+      if (failed > 0) addToast('warning', `${failed} could not be resumed`)
+    } finally {
+      setBulkBusy(false)
+    }
+  }
 
   const confirmRemove = async (deleteFiles: boolean) => {
     if (!removeTarget || removeBusy) return
@@ -652,6 +746,17 @@ export function DownloadsPage() {
           {selectMode ? <X className="size-3.5" /> : <Check className="size-3.5" />}
           {selectMode ? 'Done' : 'Select'}
         </Button>
+        {tab === 'active' && pausedItems.length > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={bulkBusy}
+            onClick={() => void resumeAllPaused()}
+          >
+            <RotateCcw className="size-3.5" />
+            Resume all ({pausedItems.length})
+          </Button>
+        )}
         {tab === 'seeding' && seeding.length > 0 && (
           <Button
             variant="ghost"
@@ -744,18 +849,20 @@ export function DownloadsPage() {
         )
       ) : (
         <m.div layout className={cn('grid gap-4', tab === 'active' && 'xl:grid-cols-2')}>
-          {grouped.map(group =>
-            group.items.length > 1 ? (
+          {grouped.map(group => {
+            const first = group.items[0]
+            const groupPresentation = presentationFor(first)
+            return group.items.length > 1 ? (
               <m.section
                 layout
                 key={group.key}
                 className="col-span-full space-y-3"
-                aria-label={`Torrent group ${group.items[0].torrentName}`}
+                aria-label={`Torrent group ${groupPresentation.heading.title}`}
               >
                 <header className="flex flex-wrap items-center gap-2 px-1">
                   <FolderOpen className="size-4 shrink-0 text-[var(--muted)]" />
                   <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--fg)]">
-                    {group.items[0].torrentName}
+                    {groupPresentation.heading.title}
                   </h2>
                   <Badge tone="neutral">{group.items.length} files</Badge>
                   <span className="ml-auto font-mono text-[11px] tabular text-[var(--muted)]">
@@ -767,6 +874,7 @@ export function DownloadsPage() {
                     <DownloadCard
                       key={download.id}
                       download={download}
+                      presentation={presentationFor(download)}
                       selectMode={selectMode}
                       selected={selectedIds.has(download.id)}
                       onToggleSelect={() => toggleSelected(download.id)}
@@ -777,15 +885,16 @@ export function DownloadsPage() {
               </m.section>
             ) : (
               <DownloadCard
-                key={group.items[0].id}
-                download={group.items[0]}
+                key={first.id}
+                download={first}
+                presentation={groupPresentation}
                 selectMode={selectMode}
-                selected={selectedIds.has(group.items[0].id)}
-                onToggleSelect={() => toggleSelected(group.items[0].id)}
-                onRequestRemove={() => setRemoveTarget(group.items[0])}
+                selected={selectedIds.has(first.id)}
+                onToggleSelect={() => toggleSelected(first.id)}
+                onRequestRemove={() => setRemoveTarget(first)}
               />
-            ),
-          )}
+            )
+          })}
         </m.div>
       )}
 
@@ -815,7 +924,9 @@ export function DownloadsPage() {
           </>
         }
       >
-        <p className="truncate text-sm font-medium text-[var(--fg)]">{removeTarget?.label ?? ''}</p>
+        <p className="truncate text-sm font-medium text-[var(--fg)]">
+          {removeTarget ? presentationFor(removeTarget).heading.title : ''}
+        </p>
         {removeTarget && (
           <p className="mt-1 truncate text-xs text-[var(--muted)]">
             {removeTarget.torrentName} · {formatBytes(removeTarget.totalSize)}

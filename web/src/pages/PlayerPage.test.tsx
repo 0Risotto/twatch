@@ -46,6 +46,8 @@ const base: Omit<DownloadSnapshot, 'media'> = {
   fileIndex: 0,
   queue: [],
   resumePosition: null,
+  catalogLink: null,
+  poster: null,
 }
 
 function renderWith(download: Omit<DownloadSnapshot, 'media'>) {

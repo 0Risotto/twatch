@@ -1,5 +1,6 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use serde::Deserialize;
 
 use twatch_core::gateway::{DownloadId, DownloadSnapshot};
 
@@ -28,11 +29,20 @@ pub async fn release_download_stream(
     Ok(Json(OkResponse { ok: true }))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ResumeDownloadQuery {
+    background: Option<bool>,
+}
+
 pub async fn resume_download(
     State(state): State<AppState>,
     Path(id): Path<u64>,
+    Query(query): Query<ResumeDownloadQuery>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    state.gateway.resume_download(DownloadId::new(id)).await?;
+    state
+        .gateway
+        .resume_download_with_background(DownloadId::new(id), query.background.unwrap_or(false))
+        .await?;
     Ok(Json(OkResponse { ok: true }))
 }
 

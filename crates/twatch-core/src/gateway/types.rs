@@ -190,6 +190,12 @@ pub struct DownloadSnapshot {
     pub queue: Vec<QueueFile>,
     /// Saved resume position for this file, if any.
     pub resume_position: Option<f64>,
+    /// Catalog metadata for this file when it was started from a catalog item.
+    #[serde(default)]
+    pub catalog_link: Option<LibraryCatalogLink>,
+    /// Catalog poster URL when known.
+    #[serde(default)]
+    pub poster: Option<String>,
 }
 
 /// Config fields that are safe to send to the browser.

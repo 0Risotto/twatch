@@ -63,7 +63,7 @@ impl Gateway {
                     }
                 }
                 Some((
-                    downloads[index].snapshot(),
+                    self.download_snapshot(&downloads[index]),
                     downloads[index].torrent_id,
                     was_paused,
                     needs_torrent,
@@ -210,7 +210,7 @@ impl Gateway {
                             self.downloads.write().unwrap_or_else(|error| error.into_inner());
                         if let Some(entry) = downloads.iter_mut().find(|entry| entry.id == id) {
                             entry.stream_path = Some(library_entry.stream_path.clone());
-                            Some(entry.snapshot())
+                            Some(self.download_snapshot(entry))
                         } else {
                             None
                         }
@@ -285,8 +285,11 @@ impl Gateway {
             queue,
             resume_position,
             lookahead_file_index,
+            background_download: false,
+            last_progress_at: Instant::now(),
+            last_recovery_at: None,
         };
-        let snapshot = entry.snapshot();
+        let snapshot = self.download_snapshot(&entry);
         self.downloads.write().unwrap_or_else(|error| error.into_inner()).push(entry);
         if !prewarm {
             self.emit(GatewayEvent::DownloadsChanged);
@@ -362,7 +365,9 @@ impl Gateway {
                         output_root.join(&file.name).exists()
                             || cache_root.join(&file.name).exists()
                     })
-                    .map(|entry| (entry.id, entry.state, entry.pending_add, entry.snapshot()))
+                    .map(|entry| {
+                        (entry.id, entry.state, entry.pending_add, self.download_snapshot(entry))
+                    })
             };
             if let Some((id, state, pending_add, snapshot)) = existing {
                 if state != DownloadState::Paused {
@@ -379,7 +384,7 @@ impl Gateway {
                         entry.paused_at = None;
                         entry.pending_add = true;
                         entry.error = None;
-                        Some(entry.snapshot())
+                        Some(self.download_snapshot(entry))
                     } else {
                         None
                     }
@@ -396,20 +401,42 @@ impl Gateway {
                         let output_dir = output_dir.clone();
                         let op_lock = self.torrent_op_lock(&url);
                         self.spawner.spawn(Box::pin(async move {
-                            let _guard = op_lock.lock_owned().await;
-                            match torrent.download_to_folder(&url, &indices, &output_dir).await {
-                                Ok(torrent_id) => {
-                                    let _ = tx.send(InternalEvent::Ready {
-                                        id,
-                                        torrent_id,
-                                        stream_path: None,
-                                    });
-                                }
-                                Err(error) => {
-                                    let _ = tx.send(InternalEvent::Failed {
-                                        id,
-                                        message: format!("Download failed: {error}"),
-                                    });
+                            for attempt in 0..ADD_MAX_ATTEMPTS {
+                                let result = {
+                                    let _guard = op_lock.clone().lock_owned().await;
+                                    tokio::time::timeout(
+                                        ADD_TIMEOUT,
+                                        torrent.download_to_folder(&url, &indices, &output_dir),
+                                    )
+                                    .await
+                                };
+                                match result {
+                                    Ok(Ok(torrent_id)) => {
+                                        let _ = tx.send(InternalEvent::Ready {
+                                            id,
+                                            torrent_id,
+                                            stream_path: None,
+                                        });
+                                        return;
+                                    }
+                                    Ok(Err(error)) => {
+                                        let _ = tx.send(InternalEvent::Failed {
+                                            id,
+                                            message: format!("Download failed: {error}"),
+                                        });
+                                        return;
+                                    }
+                                    Err(_) if attempt + 1 < ADD_MAX_ATTEMPTS => {
+                                        tokio::time::sleep(ADD_RETRY_DELAY * (attempt + 1)).await;
+                                    }
+                                    Err(_) => {
+                                        let _ = tx.send(InternalEvent::Failed {
+                                            id,
+                                            message: "Download failed: timed out adding torrent"
+                                                .to_owned(),
+                                        });
+                                        return;
+                                    }
                                 }
                             }
                         }));
@@ -480,8 +507,11 @@ impl Gateway {
                     queue: Vec::new(),
                     resume_position: None,
                     lookahead_file_index: None,
+                    background_download: false,
+                    last_progress_at: Instant::now(),
+                    last_recovery_at: None,
                 };
-                let snapshot = entry.snapshot();
+                let snapshot = self.download_snapshot(&entry);
                 self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
                 snapshots.push(snapshot);
                 completed_names.push(file.name.clone());
@@ -523,8 +553,11 @@ impl Gateway {
                 queue: Vec::new(),
                 resume_position: None,
                 lookahead_file_index: None,
+                background_download: false,
+                last_progress_at: Instant::now(),
+                last_recovery_at: None,
             };
-            let snapshot = entry.snapshot();
+            let snapshot = self.download_snapshot(&entry);
             self.downloads.write().unwrap_or_else(|e| e.into_inner()).push(entry);
             snapshots.push(snapshot);
             started_names.push(file.name.clone());
@@ -550,19 +583,43 @@ impl Gateway {
             let output_dir = output_dir.clone();
             let op_lock = self.torrent_op_lock(&url);
             self.spawner.spawn(Box::pin(async move {
-                let _guard = op_lock.lock_owned().await;
-                match torrent
-                    .download_to_folder_rechecked(&url, &indices, &output_dir, recheck)
-                    .await
-                {
-                    Ok(torrent_id) => {
-                        let _ = tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
-                    }
-                    Err(error) => {
-                        let _ = tx.send(InternalEvent::Failed {
-                            id,
-                            message: format!("Download failed: {error}"),
-                        });
+                for attempt in 0..ADD_MAX_ATTEMPTS {
+                    let result = {
+                        let _guard = op_lock.clone().lock_owned().await;
+                        tokio::time::timeout(
+                            ADD_TIMEOUT,
+                            torrent.download_to_folder_rechecked(
+                                &url,
+                                &indices,
+                                &output_dir,
+                                recheck,
+                            ),
+                        )
+                        .await
+                    };
+                    match result {
+                        Ok(Ok(torrent_id)) => {
+                            let _ =
+                                tx.send(InternalEvent::Ready { id, torrent_id, stream_path: None });
+                            return;
+                        }
+                        Ok(Err(error)) => {
+                            let _ = tx.send(InternalEvent::Failed {
+                                id,
+                                message: format!("Download failed: {error}"),
+                            });
+                            return;
+                        }
+                        Err(_) if attempt + 1 < ADD_MAX_ATTEMPTS => {
+                            tokio::time::sleep(ADD_RETRY_DELAY * (attempt + 1)).await;
+                        }
+                        Err(_) => {
+                            let _ = tx.send(InternalEvent::Failed {
+                                id,
+                                message: "Download failed: timed out adding torrent".to_owned(),
+                            });
+                            return;
+                        }
                     }
                 }
             }));

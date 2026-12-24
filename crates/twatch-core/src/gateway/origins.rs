@@ -37,6 +37,25 @@ fn basename(filename: &str) -> String {
     filename.rsplit(['/', '\\']).next().unwrap_or(filename).trim().to_owned()
 }
 
+pub(super) fn library_catalog_link(origin: &CatalogOrigin) -> LibraryCatalogLink {
+    let episode = origin.episode_id.as_deref().and_then(|episode_id| {
+        origin.item.episodes.iter().find(|episode| episode.id == episode_id)
+    });
+    LibraryCatalogLink {
+        plugin_id: origin.item.plugin_id.clone(),
+        item_id: origin.item.id.clone(),
+        media_type: origin.item.media_type,
+        title: origin.item.title.clone(),
+        year: origin.item.year,
+        episode_id: origin.episode_id.clone(),
+        season: episode.and_then(|episode| episode.season),
+        episode: episode.and_then(|episode| episode.episode),
+        episode_title: episode.map(|episode| episode.title.clone()),
+        episode_description: episode.and_then(|episode| episode.description.clone()),
+        episode_thumbnail: episode.and_then(|episode| episode.thumbnail.clone()),
+    }
+}
+
 impl Gateway {
     #[must_use]
     pub fn catalog_origin_for_file(&self, filename: &str) -> Option<CatalogOrigin> {

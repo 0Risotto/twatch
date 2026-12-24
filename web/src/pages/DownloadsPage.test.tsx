@@ -1,5 +1,6 @@
 import { MemoryRouter } from 'react-router-dom'
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +19,9 @@ vi.mock('@/lib/api', () => ({
     removeDownload: vi.fn(),
     setDownloadSeeding: vi.fn(),
     library: vi.fn(),
+    libraryGroups: vi.fn(),
+    resumeDownload: vi.fn(),
+    pauseDownload: vi.fn(),
   },
 }))
 
@@ -54,16 +58,29 @@ function chooseOption(label: string, option: string) {
 }
 
 function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   return render(
-    <MemoryRouter initialEntries={['/downloads']}>
-      <DownloadsPage />
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/downloads']}>
+        <DownloadsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
 beforeEach(() => {
   vi.mocked(api.removeDownload).mockResolvedValue({ ok: true })
   vi.mocked(api.setDownloadSeeding).mockResolvedValue({ ok: true })
+  vi.mocked(api.resumeDownload).mockResolvedValue({ ok: true })
+  vi.mocked(api.pauseDownload).mockResolvedValue({ ok: true })
+  vi.mocked(api.libraryGroups).mockResolvedValue({
+    groups: [],
+    filesCount: 0,
+    totalSize: 0,
+    thumbnailVersion: 1,
+  })
   useAppStore.setState({
     downloads: [
       download({
@@ -145,7 +162,7 @@ describe('DownloadsPage', () => {
     fireEvent.change(screen.getByLabelText('Filter downloads'), { target: { value: 'missing' } })
     expect(await screen.findByText('No matching downloads')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
-    await waitFor(() => expect(screen.getAllByText(/mp4/).length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText(/Large/).length).toBeGreaterThan(0))
   })
 
   it('keeps a restoring seeding entry out of the active tab', async () => {
@@ -164,7 +181,7 @@ describe('DownloadsPage', () => {
     renderPage()
     expect(screen.getByRole('tab', { name: /Active 0/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /Seeding 1/ }))
-    expect(await screen.findByText('Seeding.mp4')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Seeding' })).toBeInTheDocument()
   })
 
   it('distinguishes complete local files from completed torrents', async () => {
@@ -244,6 +261,151 @@ describe('DownloadsPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
     fireEvent.click(await screen.findByRole('button', { name: /^Seed$/ }))
     await waitFor(() => expect(api.setDownloadSeeding).toHaveBeenCalledWith(7, true))
+  })
+
+  it('shows catalog title, episode, and poster instead of raw release names', async () => {
+    const raw = 'Dexter.Resurrection.S01E02.1080p.x265-ELiTE.mkv'
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 31,
+          label: raw,
+          fileNames: [raw],
+          torrentName: raw,
+          state: 'downloading',
+          catalogLink: {
+            pluginId: 'demo.catalog',
+            itemId: 'dexter',
+            mediaType: 'series',
+            title: 'Dexter: Resurrection',
+            year: 2025,
+            episodeId: 'ep-2',
+            season: 1,
+            episode: 2,
+            episodeTitle: 'Camera Shy',
+            episodeDescription: null,
+            episodeThumbnail: null,
+          },
+          poster: 'https://example.test/dexter-poster.jpg',
+        }),
+      ],
+    })
+    const { container } = renderPage()
+
+    expect(await screen.findByText('Dexter: Resurrection')).toBeInTheDocument()
+    expect(screen.getByText('S01E02 · Camera Shy')).toBeInTheDocument()
+    expect(screen.queryByText(raw)).not.toBeInTheDocument()
+    expect(
+      container.querySelector('img[src="https://example.test/dexter-poster.jpg"]'),
+    ).toBeTruthy()
+  })
+
+  it('uses matching library metadata for completed download posters and titles', async () => {
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [
+        {
+          id: 'die-hard',
+          title: 'Die Hard',
+          year: 1988,
+          kind: 'movie',
+          linked: true,
+          genres: [],
+          description: null,
+          poster: 'https://example.test/die-hard-poster.jpg',
+          backdrop: null,
+          totalSize: 1024,
+          updatedMs: 1,
+          thumbnailVersion: 1,
+          watched: false,
+          hasHistory: false,
+          lastActivityMs: 1,
+          files: [
+            {
+              id: 'downloads-die-hard',
+              name: 'Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4',
+              relativePath: 'Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4',
+              root: 'downloads',
+              size: 1024,
+              modifiedMs: 1,
+              streamPath: '/api/library/downloads-die-hard/stream',
+              resumePosition: null,
+              catalogLink: null,
+              media: mediaForFiles(
+                { kind: 'library', value: 'downloads-die-hard' },
+                'Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4',
+                'Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4',
+                1024,
+                '/api/library/downloads-die-hard/stream',
+              ),
+              displayTitle: 'Die Hard',
+              parsedYear: 1988,
+              season: null,
+              episode: null,
+              source: 'local',
+              status: 'ready',
+              progress: 1,
+              downloadId: 32,
+              historyUrl: null,
+              watched: false,
+              lastActivityMs: 1,
+              historyProgress: null,
+              duration: null,
+            },
+          ],
+        },
+      ],
+      filesCount: 1,
+      totalSize: 1024,
+      thumbnailVersion: 1,
+    })
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 32,
+          label: 'Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4',
+          fileNames: ['Die.Hard.1988.1080p.BrRip.x264.bitloks.YIFY.mp4'],
+          torrentName: 'Die Hard (1988) [1080p]',
+          state: 'completed',
+          progress: 1,
+          downloaded: 1024,
+        }),
+      ],
+    })
+    const { container } = renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+
+    expect(await screen.findByText('Die Hard')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        container.querySelector('img[src="https://example.test/die-hard-poster.jpg"]'),
+      ).toBeTruthy(),
+    )
+  })
+
+  it('resumes paused streams as background downloads and resumes all paused entries', async () => {
+    useAppStore.setState({
+      downloads: [
+        download({
+          id: 40,
+          label: 'Episode.mp4',
+          fileNames: ['Episode.mp4'],
+          isStreaming: true,
+          state: 'paused',
+        }),
+        download({
+          id: 41,
+          label: 'Archive.zip',
+          fileNames: ['Archive.zip'],
+          isStreaming: false,
+          state: 'paused',
+        }),
+      ],
+    })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: /Resume all \(2\)/ }))
+    await waitFor(() => expect(api.resumeDownload).toHaveBeenCalledWith(40, { background: true }))
+    expect(api.resumeDownload).toHaveBeenCalledWith(41, undefined)
   })
 
   it('opens the matching local library file', async () => {

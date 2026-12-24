@@ -26,7 +26,9 @@ impl Gateway {
         let mut unseeded_completed: Vec<(TorrentId, String)> = Vec::new();
         let mut ratio_stopped: Vec<String> = Vec::new();
         let mut resurfaced = false;
+        let mut recoveries: Vec<(TorrentId, String)> = Vec::new();
         let ratio_limit = self.config().seed_ratio_limit;
+        let stall_timeout = Duration::from_secs(30);
 
         {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
@@ -45,7 +47,20 @@ impl Gateway {
                 } else {
                     &entry.file_indices
                 };
+                let now = Instant::now();
                 let Ok(stats) = self.torrent.get_stats_for(&torrent_id, file_indices) else {
+                    if !is_seeding
+                        && matches!(
+                            entry.state,
+                            DownloadState::Downloading | DownloadState::Streaming
+                        )
+                        && entry
+                            .last_recovery_at
+                            .is_none_or(|at| now.saturating_duration_since(at) >= stall_timeout)
+                    {
+                        entry.last_recovery_at = Some(now);
+                        recoveries.push((torrent_id, entry.url.clone()));
+                    }
                     continue;
                 };
                 let before = (
@@ -57,6 +72,25 @@ impl Gateway {
                     entry.uploaded,
                 );
                 apply_stats(entry, &stats);
+                if entry.downloaded != before.4
+                    || entry.uploaded != before.5
+                    || entry.speed > 0
+                    || entry.upload_speed > 0
+                {
+                    entry.last_progress_at = now;
+                    entry.last_recovery_at = None;
+                } else if matches!(
+                    entry.state,
+                    DownloadState::Downloading | DownloadState::Streaming
+                ) && now.saturating_duration_since(entry.last_progress_at)
+                    >= stall_timeout
+                    && entry
+                        .last_recovery_at
+                        .is_none_or(|at| now.saturating_duration_since(at) >= stall_timeout)
+                {
+                    entry.last_recovery_at = Some(now);
+                    recoveries.push((torrent_id, entry.url.clone()));
+                }
                 if before
                     != (
                         entry.progress,
@@ -120,6 +154,34 @@ impl Gateway {
                     ratio_stopped.push(entry.label.clone());
                 }
             }
+        }
+
+        for (torrent_id, url) in recoveries {
+            let files = {
+                let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+                desired_files(&downloads, torrent_id)
+            };
+            if files.is_empty() {
+                continue;
+            }
+            let torrent = self.torrent.clone();
+            let op_lock = self.torrent_op_lock(&url);
+            self.spawner.spawn(Box::pin(async move {
+                let _guard = op_lock.lock_owned().await;
+                if let Err(error) = torrent.resume(&torrent_id).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not recover stalled torrent: {error:#}"
+                    );
+                    return;
+                }
+                if let Err(error) = torrent.update_files(&torrent_id, &files).await {
+                    tracing::warn!(
+                        torrent = torrent_id.raw(),
+                        "Could not restore stalled selection: {error:#}"
+                    );
+                }
+            }));
         }
 
         self.update_stream_pacing();
@@ -396,6 +458,9 @@ impl Gateway {
             let mut expired = Vec::new();
             let mut remove_ids = Vec::new();
             for entry in downloads.iter_mut() {
+                if entry.background_download {
+                    continue;
+                }
                 if !(entry.kind.is_streaming()
                     && entry.state != DownloadState::Paused
                     && entry.stream_lease.is_some_and(|lease| {

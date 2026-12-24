@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::Notify;
 use twatch_core::config::Config;
+use twatch_core::domain::catalog::CatalogOrigin;
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
@@ -997,6 +998,117 @@ async fn remove_download_with_files_deletes_saved_file() {
 
     assert!(!path.exists());
     assert!(gateway.downloads().is_empty());
+}
+
+#[tokio::test]
+async fn active_downloads_auto_resume_after_restore() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.download_files(&[0]).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Downloading);
+
+    let restored = gateway_with_torrent(&dir, torrent.clone());
+    restored.restore_downloads();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Starting);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    restored.tick();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Downloading);
+    assert!(torrent.started.lock().unwrap().len() >= 2);
+}
+
+#[tokio::test]
+async fn manually_paused_downloads_stay_paused_after_restore() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.download_files(&[0]).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    gateway.pause_download(DownloadId::new(1)).await.unwrap();
+
+    let restored = gateway_with_torrent(&dir, torrent.clone());
+    restored.restore_downloads();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Paused);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    restored.tick();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Paused);
+    assert_eq!(torrent.started.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn background_resumed_stream_survives_player_release() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    gateway.pause_download(DownloadId::new(1)).await.unwrap();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Paused);
+
+    gateway.resume_download_with_background(DownloadId::new(1), true).await.unwrap();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Streaming);
+    gateway.release_download_stream(DownloadId::new(1)).await.unwrap();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Streaming);
+}
+
+#[tokio::test]
+async fn background_stream_resumes_after_restart_without_a_player_lease() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+    gateway.pause_download(DownloadId::new(1)).await.unwrap();
+    gateway.resume_download_with_background(DownloadId::new(1), true).await.unwrap();
+    assert_eq!(gateway.downloads()[0].state, DownloadState::Streaming);
+
+    let restored = gateway_with_torrent(&dir, torrent.clone());
+    restored.restore_downloads();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Starting);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    restored.tick();
+    assert_eq!(restored.downloads()[0].state, DownloadState::Streaming);
+    assert_eq!(torrent.stream_adds.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn download_snapshot_includes_catalog_title_and_poster() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent);
+    gateway.preview("magnet:test").await.unwrap();
+    let origin: CatalogOrigin = serde_json::from_value(json!({
+        "url": "magnet:test",
+        "filename": "one.bin",
+        "item": {
+            "id": "demo-show",
+            "pluginId": "demo.catalog",
+            "type": "series",
+            "title": "Demo Show",
+            "year": 2026,
+            "artwork": { "poster": "https://example.test/poster.jpg" },
+            "episodes": [
+                { "id": "ep-2", "title": "Second Episode", "season": 1, "episode": 2 }
+            ]
+        },
+        "episodeId": "ep-2"
+    }))
+    .unwrap();
+    gateway.record_catalog_origin(origin).unwrap();
+    let snapshots = gateway.download_files(&[0]).unwrap();
+    let snapshot = &snapshots[0];
+    assert_eq!(snapshot.catalog_link.as_ref().map(|link| link.title.as_str()), Some("Demo Show"));
+    assert_eq!(snapshot.catalog_link.as_ref().and_then(|link| link.episode), Some(2));
+    assert_eq!(snapshot.poster.as_deref(), Some("https://example.test/poster.jpg"));
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+import type { DownloadSnapshot } from '@/types/api'
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import type { PlaybackTrack } from './playbackTrack'
@@ -170,18 +171,16 @@ function withEpisode(
   return { title, subtitle: episodeTitle ? `${code} · ${episodeTitle}` : code }
 }
 
-/**
- * Resolve a clean streaming-style heading from catalog metadata when known,
- * otherwise from the filename / torrent name instead of showing raw releases.
- */
-export function playerHeading(
-  track: PlaybackTrack | null,
+type CatalogLink = NonNullable<LibraryFileView['catalogLink']>
+
+function resolveHeading(
+  sourceName: string,
+  fallbackTitle: string,
+  torrentName: string,
+  link: CatalogLink | null,
   match?: PlayerLibraryMatch | null,
 ): PlayerHeading {
-  if (!track) return { title: '', subtitle: null }
-  const sourceName = track.media.filename || track.title || track.torrentName
   const parsed = parseName(sourceName)
-  const link = track.library?.catalogLink ?? match?.file.catalogLink ?? null
 
   if (link) {
     const season = link.season ?? match?.file.season ?? null
@@ -208,14 +207,70 @@ export function playerHeading(
   if (parsed.code) {
     let showTitle = parsed.title
     if (!showTitle) {
-      const fromTorrent = parseName(track.torrentName)
-      showTitle = fromTorrent.title || stripExtension(track.torrentName)
+      const fromTorrent = parseName(torrentName)
+      showTitle = fromTorrent.title || stripExtension(torrentName)
     }
     return withEpisode(showTitle, parsed.code, parsed.episodeTitle)
   }
 
-  const fallback = stripExtension(baseName(track.title || track.torrentName))
-  return { title: parsed.title || fallback || track.title, subtitle: null }
+  const fallback = stripExtension(baseName(fallbackTitle || torrentName))
+  return { title: parsed.title || fallback || fallbackTitle || torrentName, subtitle: null }
+}
+
+/**
+ * Resolve a clean streaming-style heading from catalog metadata when known,
+ * otherwise from the filename / torrent name instead of showing raw releases.
+ */
+export function playerHeading(
+  track: PlaybackTrack | null,
+  match?: PlayerLibraryMatch | null,
+): PlayerHeading {
+  if (!track) return { title: '', subtitle: null }
+  return resolveHeading(
+    track.media.filename || track.title || track.torrentName,
+    track.title,
+    track.torrentName,
+    track.library?.catalogLink ?? match?.file.catalogLink ?? null,
+    match,
+  )
+}
+
+export function downloadHeading(
+  download: DownloadSnapshot | null,
+  match?: PlayerLibraryMatch | null,
+): PlayerHeading {
+  if (!download) return { title: '', subtitle: null }
+  return resolveHeading(
+    download.media.filename || download.fileNames[0] || download.label || download.torrentName,
+    download.label || download.torrentName,
+    download.torrentName,
+    download.catalogLink ?? match?.file.catalogLink ?? null,
+    match,
+  )
+}
+
+export function findDownloadLibraryMatch(
+  download: DownloadSnapshot,
+  groups: LibraryGroupView[] | undefined,
+): PlayerLibraryMatch | null {
+  if (!groups?.length) return null
+  for (const group of groups) {
+    for (const file of group.files) {
+      if (file.downloadId === download.id) return { group, file }
+      if (file.historyUrl && file.historyUrl === download.url) return { group, file }
+    }
+  }
+  const names = new Set(
+    [download.label, ...download.fileNames].map(name => baseName(name).toLowerCase()),
+  )
+  for (const group of groups) {
+    for (const file of group.files) {
+      if (!names.has(baseName(file.name).toLowerCase())) continue
+      if (download.totalSize > 0 && file.size > 0 && file.size !== download.totalSize) continue
+      return { group, file }
+    }
+  }
+  return null
 }
 
 export function compactPlayerTitle(heading: PlayerHeading): string {

@@ -59,6 +59,8 @@ impl Gateway {
         let history = self.history.history();
         let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
         let mut resume_seeding = Vec::new();
+        let mut resume_downloads = Vec::new();
+        let mut resume_streams = Vec::new();
         for entry in deduped {
             if downloads.iter().any(|download| download.id == DownloadId::new(entry.id)) {
                 continue;
@@ -78,8 +80,28 @@ impl Gateway {
                 .flatten();
             let restore_seeding =
                 !entry.is_streaming && entry.seeding && config.seed_after_completion;
+            let active_normal = !entry.is_streaming
+                && matches!(entry.state, DownloadState::Starting | DownloadState::Downloading);
+            let background_stream = entry.is_streaming
+                && entry.background_download
+                && !completed
+                && entry.state != DownloadState::Failed;
+            let auto_resume = active_normal || background_stream;
+            let background_download = background_stream;
+            let resume_stream = entry.is_streaming && background_stream;
+            let resume_download = !entry.is_streaming && active_normal;
             let seed_task = restore_seeding.then(|| {
                 (id, entry.url.clone(), entry.file_indices.clone(), entry.output_subfolder.clone())
+            });
+            let download_task = resume_download.then(|| {
+                (id, entry.url.clone(), entry.file_indices.clone(), entry.output_subfolder.clone())
+            });
+            let stream_task = resume_stream.then(|| {
+                let mut extra_indices: Vec<usize> =
+                    entry.subtitles.iter().map(|track| track.index).collect();
+                extra_indices.sort_unstable();
+                extra_indices.dedup();
+                (id, entry.url.clone(), entry.file_index, extra_indices)
             });
             downloads.push(DownloadEntry {
                 id,
@@ -108,19 +130,25 @@ impl Gateway {
                 } else {
                     TransferKind::Download
                 },
-                state: if restore_seeding {
+                state: if restore_seeding || auto_resume {
                     DownloadState::Starting
                 } else if completed {
                     DownloadState::Completed
+                } else if entry.state == DownloadState::Failed {
+                    DownloadState::Failed
                 } else {
                     DownloadState::Paused
                 },
                 origin: entry.origin,
                 seeding: restore_seeding,
-                pending_add: restore_seeding,
+                pending_add: restore_seeding || auto_resume,
                 prewarm: false,
                 uploaded: entry.uploaded,
-                stream_lease: None,
+                stream_lease: if background_download && auto_resume {
+                    Some(Instant::now())
+                } else {
+                    None
+                },
                 paused_at: None,
                 stream_position: 0,
                 stream_path: None,
@@ -132,9 +160,18 @@ impl Gateway {
                 queue: entry.queue,
                 resume_position,
                 lookahead_file_index,
+                background_download,
+                last_progress_at: Instant::now(),
+                last_recovery_at: None,
             });
             if let Some(task) = seed_task {
                 resume_seeding.push(task);
+            }
+            if let Some(task) = download_task {
+                resume_downloads.push(task);
+            }
+            if let Some(task) = stream_task {
+                resume_streams.push(task);
             }
             self.next_download_id.fetch_max(id.raw().saturating_add(1), Ordering::SeqCst);
         }
@@ -142,6 +179,12 @@ impl Gateway {
         self.emit(GatewayEvent::DownloadsChanged);
         for (id, url, file_indices, output_subfolder) in resume_seeding {
             self.spawn_seeding_add(id, url, file_indices, output_subfolder);
+        }
+        for (id, url, file_indices, output_subfolder) in resume_downloads {
+            self.spawn_download_add(id, url, file_indices, output_subfolder);
+        }
+        for (id, url, file_index, extra_indices) in resume_streams {
+            self.spawn_stream_add(id, url, file_index, extra_indices);
         }
     }
 }
