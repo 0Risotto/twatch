@@ -31,7 +31,7 @@
     "@tanstack/react-virtual": "^3.13.12",
     "clsx": "^2.1.1",
     "hls.js": "^1.7.4",
-    "jassub": "^1.8.8",
+    "jassub": "^2.5.38",
     "lucide-react": "^0.544.0",
     "motion": "^12.23.12",
     "pdfjs-dist": "^6.5.438",
