@@ -50,7 +50,33 @@ def main() -> int:
     if len(unique) != 1:
         print(f"\nversion mismatch: {', '.join(unique)}", file=sys.stderr)
         return 1
-    print(f"\nall manifests use {unique[0]}")
+
+    source_notes = {path.name: path for path in sorted((ROOT / "docs/releases").glob("v*.md"))}
+    web_notes_dir = ROOT / "web/src/content/releases"
+    web_notes = {path.name: path for path in sorted(web_notes_dir.glob("v*.md"))}
+    stale = sorted(set(web_notes) - set(source_notes))
+    missing = sorted(set(source_notes) - set(web_notes))
+    changed = sorted(
+        name
+        for name in set(source_notes) & set(web_notes)
+        if source_notes[name].read_bytes() != web_notes[name].read_bytes()
+    )
+    if stale or missing or changed:
+        details = []
+        if stale:
+            details.append(f"stale web notes: {', '.join(stale)}")
+        if missing:
+            details.append(f"missing web notes: {', '.join(missing)}")
+        if changed:
+            details.append(f"different web notes: {', '.join(changed)}")
+        print(
+            "\nrelease notes out of sync; run scripts/sync-release-notes.py ("
+            + "; ".join(details)
+            + ")",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"\nall manifests use {unique[0]} and {len(web_notes)} release notes are synced")
     return 0
 
 

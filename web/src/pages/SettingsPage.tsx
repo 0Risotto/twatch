@@ -7,9 +7,11 @@ import {
   ExternalLink,
   FolderOpen,
   Gauge,
+  Info,
   Palette,
   Power,
   RefreshCw,
+  ScrollText,
   Server,
   SlidersHorizontal,
   Sparkles,
@@ -42,6 +44,7 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { PageHeader } from '@/components/PageHeader'
 
+import { ReleaseNotes } from '@/features/settings/ReleaseNotes'
 import { SettingsSection } from '@/features/settings/SettingsSection'
 import { ThemeCard } from '@/features/settings/ThemeCard'
 
@@ -50,6 +53,7 @@ const SETTINGS_TABS = [
   { id: 'plugins', label: 'Plugins', icon: Sparkles },
   { id: 'system', label: 'System', icon: Server },
   { id: 'watch-parties', label: 'Watch parties', icon: Users },
+  { id: 'about', label: 'About', icon: Info },
 ] as const
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
@@ -64,6 +68,8 @@ function tabForHash(hash: string): SettingsTab | null {
       return 'system'
     case '#watch-parties':
       return 'watch-parties'
+    case '#about':
+      return 'about'
     default:
       return null
   }
@@ -780,7 +786,15 @@ export function SettingsPage() {
                   </div>
                   <div className="space-y-1">
                     <dt className="text-[var(--muted)]">Version</dt>
-                    <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
+                    <dd>
+                      <button
+                        type="button"
+                        onClick={() => selectTab('about')}
+                        className="font-mono text-[var(--fg)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]/50"
+                      >
+                        {bootstrap?.version ?? '—'}
+                      </button>
+                    </dd>
                   </div>
                   <div className="min-w-0 space-y-1">
                     <dt className="text-[var(--muted)]">Download dir</dt>
@@ -1130,6 +1144,51 @@ export function SettingsPage() {
               </div>
             </SettingsSection>
           </div>{' '}
+        </div>
+      )}
+
+      {activeTab === 'about' && (
+        <div className="space-y-6">
+          <SettingsSection
+            id="about"
+            icon={<Info className="size-4" />}
+            title="About"
+            description="Installed version and links."
+          >
+            <dl className="grid gap-4 text-[13px] sm:grid-cols-3">
+              <div className="space-y-1">
+                <dt className="text-[var(--muted)]">Version</dt>
+                <dd className="font-mono text-[var(--fg)]">{bootstrap?.version ?? '—'}</dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-[var(--muted)]">Connection</dt>
+                <dd className="font-mono text-[var(--success)]">
+                  {connected ? 'live' : 'offline'}
+                </dd>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <dt className="text-[var(--muted)]">Project</dt>
+                <dd>
+                  <a
+                    href="https://github.com/0Risotto/twatch"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                  >
+                    GitHub
+                    <ExternalLink className="size-3" />
+                  </a>
+                </dd>
+              </div>
+            </dl>
+          </SettingsSection>
+          <SettingsSection
+            icon={<ScrollText className="size-4" />}
+            title="Release notes"
+            description="What changed in each version."
+          >
+            <ReleaseNotes currentVersion={bootstrap?.version} />
+          </SettingsSection>
         </div>
       )}
 

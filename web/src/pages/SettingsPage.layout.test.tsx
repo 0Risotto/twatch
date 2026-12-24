@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { BootstrapSnapshot } from '@/types/api'
+
 import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
@@ -50,10 +52,31 @@ function renderPage(entry: string) {
   )
 }
 
+const bootstrap: BootstrapSnapshot = {
+  version: '0.4.3',
+  config: {
+    theme: 'mono-dark',
+    configDir: '/config/twatch',
+    sessionDir: '/cache/twatch/session',
+    downloadDir: '/downloads/twatch',
+    pluginsDir: '/config/twatch/plugins',
+    seedAfterCompletion: true,
+    uploadLimitKib: 0,
+    streamBufferMib: 64,
+    seedRatioLimit: 0,
+    watchPartyEnabled: false,
+    publicPartyLinksEnabled: false,
+    publicBaseUrl: '',
+  },
+  session: null,
+  downloads: [],
+  themes: [],
+}
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
-  useAppStore.setState({ config: null })
+  useAppStore.setState({ config: null, bootstrap: null })
 })
 
 describe('Settings layout', () => {
@@ -92,6 +115,7 @@ describe('Settings layout', () => {
       'Plugins',
       'System',
       'Watch parties',
+      'About',
     ])
     expect(await screen.findByText('Engine')).toBeInTheDocument()
     expect(screen.queryByText('Public tunnels')).not.toBeInTheDocument()
@@ -136,5 +160,25 @@ describe('Settings layout', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Open$/ })[0])
     await screen.findByText('Engine')
     expect(api.openFolder).toHaveBeenCalledWith('downloads')
+  })
+
+  it('opens bundled release notes from the About tab and system version', async () => {
+    useAppStore.setState({ bootstrap })
+    renderPage('/settings#system')
+
+    expect(await screen.findByText('Engine')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '0.4.3' }))
+
+    expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /v0\.4\.3/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(screen.getByText(/This release makes Downloads resume reliably/)).toBeInTheDocument()
+
+    const previous = screen.getByRole('button', { name: /v0\.4\.2/ })
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(previous)
+    expect(await screen.findByText(/This patch improves Nix compatibility/)).toBeInTheDocument()
   })
 })

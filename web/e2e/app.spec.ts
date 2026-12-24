@@ -53,6 +53,18 @@ test('navigates between the main pages', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
 })
 
+test('shows bundled release notes from Settings about', async ({ page }) => {
+  await page.goto('/settings#about')
+  await expect(page.getByRole('heading', { name: 'Release notes' })).toBeVisible()
+  const current = page.getByRole('button', { name: /v0\.4\.3/ })
+  await expect(current).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText(/This release makes Downloads resume reliably/)).toBeVisible()
+  const previous = page.getByRole('button', { name: /v0\.4\.2/ })
+  await expect(previous).toHaveAttribute('aria-expanded', 'false')
+  await previous.click()
+  await expect(page.getByText(/This patch improves Nix compatibility/)).toBeVisible()
+})
+
 test('redirects retired history URLs to the library', async ({ page }) => {
   await page.goto('/history')
   await expect(page).toHaveURL(/\/library$/)

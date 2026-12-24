@@ -36,6 +36,18 @@ test('plays a local MP4, persists progress, resumes, and exposes player overlays
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
   await expect(page.getByRole('heading', { name: 'E2E Direct' })).toBeVisible()
+  const partyHandle = page.getByRole('button', { name: 'Watch party' })
+  await expect(partyHandle).toBeVisible()
+  const handleBox = await partyHandle.boundingBox()
+  const viewport = page.viewportSize()
+  expect(handleBox).toBeTruthy()
+  expect(viewport).toBeTruthy()
+  expect(handleBox!.x + handleBox!.width).toBeGreaterThan(viewport!.width - 4)
+  expect(Math.abs(handleBox!.y + handleBox!.height / 2 - viewport!.height / 2)).toBeLessThan(80)
+  await partyHandle.click()
+  await expect(page.getByText('Watch together')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Watch together')).not.toBeVisible()
   await page.waitForFunction(() => {
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
