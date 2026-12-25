@@ -7,7 +7,7 @@
   twatchd,
 }:
 let
-  version = "0.4.6";
+  version = "0.4.7";
   desktopItem = makeDesktopItem {
     name = "twatch";
     desktopName = "twatch";
