@@ -491,7 +491,8 @@ bytes never travel through the tunnel.
 
 - `POST /api/party/create` — `{ clientId, name }` creates an empty lobby room.
 - `POST /api/party/attach` — `{ code, clientId, sourceId, title?, subtitle?, filename?, position?, paused?, rate? }`
-  publishes the owner's current local player media descriptor. `sourceId` is the
+  publishes the owner's current local player media descriptor. `rate` is
+  clamped to the shared playback range `0.25–4.0×`. `sourceId` is the
   local playback key (`download:<id>` or `library:<id>`). For torrent media the
   descriptor carries the magnet/torrent URL, torrent name, and playable queue;
   for local files it carries filename, size, and a sampled file fingerprint.
@@ -538,9 +539,14 @@ Participant heartbeats include:
   "status": "playing",
   "revision": 3,
   "localReady": true,
-  "downloadProgress": 1.0
+  "downloadProgress": 1.0,
+  "rate": 1.0
 }
 ```
+
+`rate` is optional for older clients; when present it reports the base room
+rate (not a transient drift correction) so the readiness barrier can verify the
+participant actually applied speed changes.
 
 Disruptive actions (large seeks, rate changes, next/previous, queue selection)
 wait in a pending barrier until every active participant has local media ready,

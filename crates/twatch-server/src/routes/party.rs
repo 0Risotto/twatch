@@ -14,8 +14,9 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use twatch_core::gateway::{DownloadSnapshot, LibraryEntry};
 use twatch_party::{
-    PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMediaInput, PartyMediaSource,
-    PartyQueueItem, PartyRoomSnapshot, PartyStatus, PartyTorrentFallback, normalize_code, now_ms,
+    MAX_RATE, MIN_RATE, PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMediaInput,
+    PartyMediaSource, PartyQueueItem, PartyRoomSnapshot, PartyStatus, PartyTorrentFallback,
+    normalize_code, now_ms,
 };
 
 use super::dto::{
@@ -207,7 +208,7 @@ pub async fn attach_party_media(
         media,
         request.position.unwrap_or(0.0).max(0.0),
         request.paused.unwrap_or(true),
-        request.rate.unwrap_or(1.0).clamp(0.5, 2.0),
+        request.rate.unwrap_or(1.0).clamp(MIN_RATE, MAX_RATE),
     )?;
     Ok(Json(snapshot))
 }
@@ -917,6 +918,8 @@ pub enum PartyWsInput {
         local_ready: bool,
         #[serde(default)]
         download_progress: f64,
+        #[serde(default)]
+        rate: Option<f64>,
     },
     Command {
         action: PartyAction,
@@ -1088,8 +1091,8 @@ async fn handle_host_socket(socket: WebSocket, state: AppState, code: String, cl
                             }
                         };
                         match input {
-                            PartyWsInput::Heartbeat { position, buffered_ahead, queue_index, status, revision, local_ready, download_progress } => {
-                                let heartbeat = PartyHeartbeat { position, buffered_ahead, queue_index, status, revision, local_ready, download_progress };
+                            PartyWsInput::Heartbeat { position, buffered_ahead, queue_index, status, revision, local_ready, download_progress, rate } => {
+                                let heartbeat = PartyHeartbeat { position, buffered_ahead, queue_index, status, revision, local_ready, download_progress, rate };
                                 if let Err(error) = state.party.heartbeat(&code, &client_id, heartbeat) {
                                     if matches!(error, PartyError::NotMember) { break; }
                                     let _ = sender.send(error_frame(&error.to_string())).await;

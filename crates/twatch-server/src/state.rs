@@ -309,6 +309,7 @@ mod tests {
                 ready: false,
                 local_ready: true,
                 download_progress: 1.0,
+                rate: None,
                 updated_at_ms: 7_000,
                 is_owner: true,
             }],

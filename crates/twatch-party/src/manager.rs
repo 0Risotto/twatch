@@ -9,7 +9,8 @@ use crate::types::{
     MAX_COMMANDS_PER_WINDOW, MAX_MEMBERS, MAX_RATE, MAX_ROOMS, MEMBER_OFFLINE_MS, MEMBER_STALE_MS,
     MIN_RATE, PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput,
     PartyParticipant, PartyPendingAction, PartyPlayback, PartyRoomSnapshot, PartyStatus,
-    PartyWaiting, READY_TOLERANCE_SECS, ROOM_TTL_MS, normalize_code, now_ms, validate_action,
+    PartyWaiting, RATE_TOLERANCE, READY_TOLERANCE_SECS, ROOM_TTL_MS, normalize_code, now_ms,
+    validate_action,
 };
 
 const BROADCAST_CAPACITY: usize = 128;
@@ -21,6 +22,7 @@ struct Member {
     buffered_ahead: f64,
     local_ready: bool,
     download_progress: f64,
+    rate: Option<f64>,
     queue_index: usize,
     status: PartyStatus,
     revision: u64,
@@ -140,6 +142,7 @@ impl PartyManager {
                 buffered_ahead: 0.0,
                 local_ready: false,
                 download_progress: 0.0,
+                rate: None,
                 queue_index: 0,
                 status: PartyStatus::Loading,
                 revision: 1,
@@ -263,6 +266,7 @@ impl PartyManager {
                     buffered_ahead: 0.0,
                     local_ready: false,
                     download_progress: 0.0,
+                    rate: None,
                     queue_index,
                     status: PartyStatus::Loading,
                     revision: 0,
@@ -348,6 +352,9 @@ impl PartyManager {
             || !heartbeat.buffered_ahead.is_finite()
             || heartbeat.buffered_ahead < 0.0
             || !heartbeat.download_progress.is_finite()
+            || heartbeat
+                .rate
+                .is_some_and(|rate| !rate.is_finite() || !(MIN_RATE..=MAX_RATE).contains(&rate))
         {
             return Err(PartyError::InvalidCommand);
         }
@@ -363,7 +370,12 @@ impl PartyManager {
             || member.queue_index != heartbeat.queue_index
             || member.revision != heartbeat.revision
             || member.local_ready != heartbeat.local_ready
-            || (member.download_progress - progress).abs() > 0.005;
+            || (member.download_progress - progress).abs() > 0.005
+            || match (member.rate, heartbeat.rate) {
+                (Some(left), Some(right)) => (left - right).abs() > 0.001,
+                (None, None) => false,
+                _ => true,
+            };
         member.last_seen_ms = now;
         if now.saturating_sub(member.last_heartbeat_ms) < 100 && !important_change {
             return Ok(snapshot(&state, now));
@@ -373,6 +385,7 @@ impl PartyManager {
         member.buffered_ahead = heartbeat.buffered_ahead.max(0.0);
         member.local_ready = heartbeat.local_ready;
         member.download_progress = progress;
+        member.rate = heartbeat.rate;
         member.queue_index = heartbeat.queue_index;
         member.status = heartbeat.status;
         member.revision = heartbeat.revision;
@@ -749,10 +762,12 @@ fn member_ready(member: &Member, playback: &PartyPlayback, now: u64) -> bool {
     } else {
         matches!(status, PartyStatus::Playing)
     };
+    let rate_ok = member.rate.is_none_or(|rate| (rate - playback.rate).abs() <= RATE_TOLERANCE);
     status_ok
         && member.queue_index == playback.queue_index
         && member.revision >= playback.revision
         && drift <= READY_TOLERANCE_SECS
+        && rate_ok
 }
 
 fn waiting_for(state: &RoomState, now: u64) -> Vec<PartyWaiting> {
@@ -772,6 +787,7 @@ fn waiting_for(state: &RoomState, now: u64) -> Vec<PartyWaiting> {
                 drift_seconds: member.position - expected,
                 local_ready: member.local_ready,
                 download_progress: member.download_progress,
+                rate: member.rate,
             })
         })
         .collect();
@@ -800,6 +816,7 @@ fn participant_snapshot(state: &RoomState, member: &Member, now: u64) -> PartyPa
         ready: state.media.is_some() && member_ready(member, &state.playback, now),
         local_ready: member.local_ready,
         download_progress: member.download_progress,
+        rate: member.rate,
         updated_at_ms: member.updated_at_ms,
         is_owner: state.owner_id == member.client_id,
     }

@@ -7,10 +7,10 @@ pub mod types;
 
 pub use manager::PartyManager;
 pub use types::{
-    PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMedia, PartyMediaInput,
-    PartyMediaSource, PartyParticipant, PartyPendingAction, PartyPlayback, PartyQueueItem,
-    PartyRoomSnapshot, PartyStatus, PartyTorrentFallback, PartyWaiting, normalize_code, now_ms,
-    validate_action,
+    MAX_RATE, MIN_RATE, PartyAction, PartyError, PartyEvent, PartyHeartbeat, PartyMedia,
+    PartyMediaInput, PartyMediaSource, PartyParticipant, PartyPendingAction, PartyPlayback,
+    PartyQueueItem, PartyRoomSnapshot, PartyStatus, PartyTorrentFallback, PartyWaiting,
+    normalize_code, now_ms, validate_action,
 };
 
 #[cfg(test)]
@@ -50,6 +50,7 @@ mod tests {
             revision,
             local_ready,
             download_progress,
+            rate: None,
         }
     }
 

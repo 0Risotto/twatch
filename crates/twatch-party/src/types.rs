@@ -11,8 +11,9 @@ pub const ACTION_LEAD_MS: u64 = 300;
 pub const BUFFER_HOLD_GRACE_MS: u64 = 1_000;
 pub const READY_TOLERANCE_SECS: f64 = 3.0;
 pub const RATE_DRIFT_TOLERANCE_SECS: f64 = 0.5;
-pub const MIN_RATE: f64 = 0.5;
-pub const MAX_RATE: f64 = 2.0;
+pub const MIN_RATE: f64 = 0.25;
+pub const MAX_RATE: f64 = 4.0;
+pub const RATE_TOLERANCE: f64 = 0.01;
 pub const ROOM_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 pub const COMMAND_WINDOW_MS: u64 = 10_000;
 pub const MAX_COMMANDS_PER_WINDOW: usize = 20;
@@ -218,6 +219,9 @@ pub struct PartyParticipant {
     pub local_ready: bool,
     /// Local torrent/file progress from 0 to 1.
     pub download_progress: f64,
+    /// Base playback rate reported by the participant, when provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
     pub updated_at_ms: u64,
     pub is_owner: bool,
 }
@@ -231,6 +235,8 @@ pub struct PartyWaiting {
     pub drift_seconds: f64,
     pub local_ready: bool,
     pub download_progress: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -295,6 +301,8 @@ pub struct PartyHeartbeat {
     pub local_ready: bool,
     #[serde(default)]
     pub download_progress: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
 }
 
 fn validate_text(value: &str, max_len: usize) -> Result<(), PartyError> {
