@@ -1,19 +1,16 @@
 //! Application configuration.
 //!
 //! Defaults use per-user `XDG` directories.
-//! Persisted to `$XDG_CONFIG_HOME/twatch/config.json`.
+//! Persisted to `$XDG_CONFIG_HOME/twatch/config.json` by the engine store.
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub mod atomic;
 pub mod limits;
 pub mod paths;
 pub mod url;
 
-/// Constructed via [`Config::load()`], which merges a JSON config file
-/// with these defaults.
+/// Constructed via defaults or a parsed JSON configuration merged over them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     /// Directory for librqbit/DHT state and legacy stream-cache files
@@ -100,53 +97,19 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Load configuration from the default config dir, merging with
-    /// built-in defaults.  If the file doesn't exist or is malformed,
-    /// returns the defaults.
-    #[must_use]
-    pub fn load() -> Self {
-        Self::load_from(&Self::default().config_dir)
-    }
-
-    /// Load configuration from `config_dir/config.json`, merging with
-    /// built-in defaults.  Explicitly user-set fields win; fields left
-    /// empty (or unset) fall back to the built-in defaults.
-    #[must_use]
-    pub fn load_from(config_dir: &std::path::Path) -> Self {
-        let default = Self::default();
-        let config_path = paths::config_file(config_dir);
-
-        let loaded = std::fs::read_to_string(&config_path).ok().and_then(|contents| {
-            serde_json::from_str::<Config>(&contents)
-                .map_err(|e| {
-                    tracing::warn!("Config file corrupted, using defaults: {e}");
-                    e
-                })
-                .ok()
-        });
-
-        match loaded {
-            Some(user) => merge_config(default, user),
-            None => default,
-        }
-    }
-
-    /// Atomically persist the current configuration to disk.
+    /// Parse stored JSON configuration and merge it over built-in defaults.
     ///
-    /// Uses the same atomic-write strategy as the history store.
-    pub fn save(&self) -> Result<()> {
-        atomic::write_json_atomic(
-            &paths::config_file(&self.config_dir),
-            self,
-            &atomic::AtomicJsonContext {
-                serialize: "Failed to serialize config",
-                create_dir: Some("Failed to create config directory"),
-                open_temp: "Failed to open temp config file",
-                write: "Failed to write config",
-                flush: "Failed to flush config",
-                rename: "Failed to rename config file",
-            },
-        )
+    /// Malformed JSON falls back to defaults with a warning.
+    #[must_use]
+    pub fn from_json(contents: &str) -> Self {
+        let default = Self::default();
+        match serde_json::from_str::<Config>(contents) {
+            Ok(user) => merge_config(default, user),
+            Err(error) => {
+                tracing::warn!("Config file corrupted, using defaults: {error}");
+                default
+            }
+        }
     }
 }
 

@@ -3,13 +3,14 @@
 //! Persists a torrent history list to a JSON file inside the config
 //! directory.  Every mutation is written to disk immediately.
 
+use crate::persistence::{AtomicJsonContext, write_json_atomic};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use shaku::{Component, Module, ModuleBuildContext};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use twatch_core::config::{atomic, paths};
+use twatch_core::config::paths;
 use twatch_core::domain::history::HistoryEntry;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::torrent::same_torrent;
@@ -60,10 +61,10 @@ impl StorageState {
 
         // Write atomically with 0o600 permissions so other users cannot read
         // history.
-        atomic::write_json_atomic(
+        write_json_atomic(
             &self.path,
             &self.data,
-            &atomic::AtomicJsonContext {
+            &AtomicJsonContext {
                 serialize: "Failed to serialize",
                 create_dir: None,
                 open_temp: "Failed to open temp history file",

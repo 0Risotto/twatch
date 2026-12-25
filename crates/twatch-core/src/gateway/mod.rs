@@ -12,11 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::config::{Config, atomic, limits, paths};
+use crate::config::{Config, limits, paths};
 use crate::domain::catalog::CatalogOrigin;
 use crate::domain::common::spawner::TaskSpawner;
 use crate::domain::history::ports::HistoryPort;
@@ -40,10 +40,12 @@ mod origins;
 mod persistence;
 mod playback;
 mod session;
+mod store;
 mod tick;
 mod types;
 
 pub use error::{GatewayError, GatewayResult};
+pub use store::{GatewayStateFile, GatewayStore};
 pub use types::*;
 
 /// Typed identifier for a live transfer.
@@ -460,21 +462,6 @@ fn playable_queue(files: &[TorrentFile]) -> Vec<QueueFile> {
         .collect()
 }
 
-fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    atomic::write_json_atomic(
-        path,
-        value,
-        &atomic::AtomicJsonContext {
-            serialize: "Failed to serialize downloads",
-            create_dir: Some("Failed to create download state directory"),
-            open_temp: "Failed to open download state file",
-            write: "Failed to write download state",
-            flush: "Failed to flush download state",
-            rename: "Failed to replace download state",
-        },
-    )
-}
-
 /// The headless twatch application.
 pub struct Gateway {
     config: RwLock<Config>,
@@ -498,6 +485,7 @@ pub struct Gateway {
     torrent: Arc<dyn TorrentPort>,
     history: Arc<dyn HistoryPort>,
     spawner: Arc<dyn TaskSpawner>,
+    store: Arc<dyn GatewayStore>,
 }
 
 impl Gateway {
@@ -506,13 +494,13 @@ impl Gateway {
         torrent: Arc<dyn TorrentPort>,
         history: Arc<dyn HistoryPort>,
         spawner: Arc<dyn TaskSpawner>,
+        store: Arc<dyn GatewayStore>,
     ) -> Arc<Self> {
         let (events, _) = broadcast::channel(256);
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
-        let config_dir = config.config_dir.clone();
         torrent.set_upload_limit(limits::upload_limit_bytes(config.upload_limit_kib));
-        let local_progress = origins::load_local_progress(&config_dir);
-        let catalog_origins = origins::load_catalog_origins(&config_dir);
+        let local_progress = origins::load_local_progress(store.as_ref());
+        let catalog_origins = origins::load_catalog_origins(store.as_ref());
         Arc::new(Self {
             config: RwLock::new(config),
             session: RwLock::new(None),
@@ -535,7 +523,17 @@ impl Gateway {
             torrent,
             history,
             spawner,
+            store,
         })
+    }
+
+    pub(super) fn write_state_json<T: Serialize>(
+        &self,
+        file: GatewayStateFile,
+        value: &T,
+    ) -> Result<()> {
+        let json = serde_json::to_string_pretty(value).context("Failed to serialize downloads")?;
+        self.store.write_state(file, &json)
     }
 
     // ── Read snapshots ───────────────────────────────────────────────

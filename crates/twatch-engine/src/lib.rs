@@ -11,6 +11,7 @@ pub mod library;
 pub mod media;
 pub mod module;
 pub mod party_client;
+pub mod persistence;
 pub mod platform;
 pub mod plugin;
 pub mod service;

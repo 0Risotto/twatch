@@ -5,6 +5,7 @@
 
 use std::fs;
 use twatch_core::config::Config;
+use twatch_engine::persistence::{load_config_from, save_config};
 
 fn tmp_dir() -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -17,7 +18,7 @@ fn tmp_dir() -> std::path::PathBuf {
 #[test]
 fn missing_file_yields_defaults() {
     let dir = tmp_dir();
-    let config = Config::load_from(&dir);
+    let config = load_config_from(&dir);
     let defaults = Config::default();
     assert_eq!(config.download_dir, defaults.download_dir);
     assert_eq!(config.history_filename, defaults.history_filename);
@@ -37,7 +38,7 @@ fn user_fields_are_honored() {
     )
     .unwrap();
 
-    let config = Config::load_from(&dir);
+    let config = load_config_from(&dir);
     assert_eq!(config.download_dir, std::path::PathBuf::from("/custom/downloads"));
     assert_eq!(config.history_filename, "custom.json");
     // Unset path fields keep the built-in defaults.
@@ -58,7 +59,7 @@ fn empty_fields_fall_back_to_defaults() {
     .unwrap();
 
     let defaults = Config::default();
-    let config = Config::load_from(&dir);
+    let config = load_config_from(&dir);
     assert_eq!(config.download_dir, defaults.download_dir);
     assert_eq!(config.history_filename, defaults.history_filename);
 }
@@ -67,20 +68,20 @@ fn empty_fields_fall_back_to_defaults() {
 fn corrupted_file_yields_defaults() {
     let dir = tmp_dir();
     fs::write(dir.join("config.json"), "{not json").unwrap();
-    let config = Config::load_from(&dir);
+    let config = load_config_from(&dir);
     assert_eq!(config.download_dir, Config::default().download_dir);
 }
 
 #[test]
 fn save_and_reload_round_trips() {
     let dir = tmp_dir();
-    let mut config = Config::load_from(&dir);
+    let mut config = load_config_from(&dir);
     config.config_dir = dir.clone();
     config.download_dir = std::path::PathBuf::from("/custom/saved");
     config.history_filename = "saved.json".into();
-    config.save().unwrap();
+    save_config(&config).unwrap();
 
-    let reloaded = Config::load_from(&dir);
+    let reloaded = load_config_from(&dir);
     assert_eq!(reloaded.download_dir, std::path::PathBuf::from("/custom/saved"));
     assert_eq!(reloaded.history_filename, "saved.json");
 }

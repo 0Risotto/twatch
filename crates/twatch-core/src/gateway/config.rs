@@ -12,7 +12,7 @@ impl Gateway {
             guard.web_theme = name.to_owned();
             guard.clone()
         };
-        config.save()?;
+        self.store.save_config(&config)?;
         Ok(())
     }
 
@@ -39,7 +39,7 @@ impl Gateway {
             }
             (guard.clone(), !guard.seed_after_completion)
         };
-        config.save()?;
+        self.store.save_config(&config)?;
         self.torrent.set_upload_limit(limits::upload_limit_bytes(config.upload_limit_kib));
         if stop_seeding {
             self.stop_all_seeding();
@@ -55,7 +55,7 @@ impl Gateway {
             guard.watch_party_enabled = enabled;
             guard.clone()
         };
-        config.save()?;
+        self.store.save_config(&config)?;
         Ok(())
     }
 
@@ -74,7 +74,7 @@ impl Gateway {
             }
             guard.clone()
         };
-        config.save()?;
+        self.store.save_config(&config)?;
         Ok(())
     }
 }

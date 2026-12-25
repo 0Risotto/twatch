@@ -1,27 +1,26 @@
 //! Persisted catalog origins and local playback progress.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use crate::domain::catalog::CatalogOrigin;
 use crate::domain::history::PlaybackProgress;
 
 use super::*;
 
-pub(super) fn load_local_progress(config_dir: &Path) -> BTreeMap<String, PlaybackProgress> {
-    load_json(&paths::local_progress_file(config_dir))
+pub(super) fn load_local_progress(store: &dyn GatewayStore) -> BTreeMap<String, PlaybackProgress> {
+    load_json(store, GatewayStateFile::LocalProgress)
 }
 
-pub(super) fn load_catalog_origins(config_dir: &Path) -> BTreeMap<String, CatalogOrigin> {
-    load_json(&paths::catalog_origins_file(config_dir))
+pub(super) fn load_catalog_origins(store: &dyn GatewayStore) -> BTreeMap<String, CatalogOrigin> {
+    load_json(store, GatewayStateFile::CatalogOrigins)
 }
 
-fn load_json<T>(path: &Path) -> BTreeMap<String, T>
+fn load_json<T>(store: &dyn GatewayStore, file: GatewayStateFile) -> BTreeMap<String, T>
 where
     T: serde::de::DeserializeOwned,
 {
-    fs::read_to_string(path)
-        .ok()
+    store
+        .read_state(file)
         .and_then(|contents| serde_json::from_str(&contents).ok())
         .unwrap_or_default()
 }
@@ -74,11 +73,10 @@ impl Gateway {
         if key.is_empty() || origin.item.plugin_id.trim().is_empty() {
             return Err(GatewayError::InvalidFileName);
         }
-        let config_dir = self.config().config_dir;
         {
             let mut origins = self.catalog_origins.write().unwrap_or_else(|e| e.into_inner());
             origins.insert(key, origin);
-            write_private_json(&paths::catalog_origins_file(&config_dir), &*origins)?;
+            self.write_state_json(GatewayStateFile::CatalogOrigins, &*origins)?;
         }
         Ok(())
     }
@@ -104,18 +102,16 @@ impl Gateway {
             .as_secs();
         let progress =
             PlaybackProgress { position: position.min(duration), duration, updated_at: now };
-        let config_dir = self.config().config_dir;
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
         local.insert(library_id.to_owned(), progress);
-        log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
+        log_save(self.write_state_json(GatewayStateFile::LocalProgress, &*local));
     }
 
     pub(super) fn clear_local_progress(&self, library_id: &str) {
-        let config_dir = self.config().config_dir;
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
         let removed = local.remove(library_id).is_some();
         if removed {
-            log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
+            log_save(self.write_state_json(GatewayStateFile::LocalProgress, &*local));
         }
         drop(local);
         self.progress_sessions
@@ -125,13 +121,12 @@ impl Gateway {
     }
 
     pub(super) fn clear_all_local_progress(&self) {
-        let config_dir = self.config().config_dir;
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
         if local.is_empty() {
             return;
         }
         local.clear();
-        log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
+        log_save(self.write_state_json(GatewayStateFile::LocalProgress, &*local));
     }
 }
 

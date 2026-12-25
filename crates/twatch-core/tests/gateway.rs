@@ -11,14 +11,17 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::Notify;
-use twatch_core::config::Config;
+use twatch_core::config::{Config, paths};
 use twatch_core::domain::catalog::CatalogOrigin;
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
-use twatch_core::gateway::{DownloadId, DownloadOrigin, DownloadState, Gateway, GatewayEvent};
+use twatch_core::gateway::{
+    DownloadId, DownloadOrigin, DownloadState, Gateway, GatewayEvent, GatewayStateFile,
+    GatewayStore,
+};
 
 struct MockTorrent {
     file_names: (String, String),
@@ -367,6 +370,41 @@ fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("twatch_gateway_{nanos}"))
 }
 
+struct FileTestStore {
+    config_dir: PathBuf,
+}
+
+impl FileTestStore {
+    fn state_path(&self, file: GatewayStateFile) -> PathBuf {
+        match file {
+            GatewayStateFile::Downloads => paths::downloads_file(&self.config_dir),
+            GatewayStateFile::LocalProgress => paths::local_progress_file(&self.config_dir),
+            GatewayStateFile::CatalogOrigins => paths::catalog_origins_file(&self.config_dir),
+        }
+    }
+}
+
+impl GatewayStore for FileTestStore {
+    fn save_config(&self, config: &Config) -> Result<()> {
+        std::fs::create_dir_all(&config.config_dir)?;
+        std::fs::write(paths::config_file(&config.config_dir), serde_json::to_vec_pretty(config)?)?;
+        Ok(())
+    }
+
+    fn read_state(&self, file: GatewayStateFile) -> Option<String> {
+        std::fs::read_to_string(self.state_path(file)).ok()
+    }
+
+    fn write_state(&self, file: GatewayStateFile, contents: &str) -> Result<()> {
+        let path = self.state_path(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, contents)?;
+        Ok(())
+    }
+}
+
 fn gateway(dir: &Path) -> Arc<Gateway> {
     gateway_with_torrent(dir, Arc::new(MockTorrent::new()))
 }
@@ -390,7 +428,8 @@ fn gateway_with_config(
     std::fs::create_dir_all(&config.config_dir).unwrap();
     std::fs::create_dir_all(&config.download_dir).unwrap();
     std::fs::create_dir_all(&config.session_path).unwrap();
-    Gateway::new(config, torrent, Arc::new(MockHistory::new()), Arc::new(TokioSpawner))
+    let store = Arc::new(FileTestStore { config_dir: config.config_dir.clone() });
+    Gateway::new(config, torrent, Arc::new(MockHistory::new()), Arc::new(TokioSpawner), store)
 }
 
 #[tokio::test]

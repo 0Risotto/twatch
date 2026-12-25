@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use anyhow::{Context, Result};
 use tokio::net::TcpListener;
 
-use twatch_core::config::{Config, paths};
+use twatch_core::config::paths;
 
 #[tokio::main]
 async fn main() {
@@ -29,7 +29,7 @@ async fn run() -> Result<()> {
 
     logging::init();
 
-    let config = Config::load();
+    let config = twatch_engine::persistence::load_config();
     for dir in [&config.config_dir, &config.session_path, &config.download_dir] {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("Failed to create directory {}", dir.display()))?;

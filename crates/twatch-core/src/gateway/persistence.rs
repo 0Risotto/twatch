@@ -16,13 +16,11 @@ fn persisted_key(entry: &PersistedDownload) -> String {
 impl Gateway {
     /// Write the durable download list next to the history file.
     pub(super) fn persist_downloads(&self) {
-        let config = self.config();
-        let path = paths::downloads_file(&config.config_dir);
         let data: Vec<PersistedDownload> = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             downloads.iter().filter(|entry| !entry.prewarm).map(DownloadEntry::persisted).collect()
         };
-        if let Err(error) = write_private_json(&path, &data) {
+        if let Err(error) = self.write_state_json(GatewayStateFile::Downloads, &data) {
             tracing::error!("Failed to persist downloads: {error:#}");
         }
     }
@@ -30,8 +28,7 @@ impl Gateway {
     /// Restore the durable list as paused/completed entries on startup.
     pub fn restore_downloads(&self) {
         let config = self.config();
-        let path = paths::downloads_file(&config.config_dir);
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Some(contents) = self.store.read_state(GatewayStateFile::Downloads) else {
             return;
         };
         let Ok(entries) = serde_json::from_str::<Vec<PersistedDownload>>(&contents) else {

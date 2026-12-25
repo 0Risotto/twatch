@@ -22,6 +22,7 @@ use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentS
 use twatch_core::gateway::Gateway;
 use twatch_engine::covers::CoverService;
 use twatch_engine::library::LibraryStore;
+use twatch_engine::persistence::JsonGatewayStore;
 use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 use twatch_engine::thumbnails::ThumbnailService;
 use twatch_engine::transcode::TranscodeService;
@@ -121,11 +122,13 @@ fn test_state_at(dir: &Path) -> AppState {
         download_dir: dir.join("downloads"),
         ..Config::default()
     };
+    let store = Arc::new(JsonGatewayStore::new(config_dir.clone()));
     let gateway = Gateway::new(
         config,
         Arc::new(MockTorrent),
         Arc::new(MockHistory::default()),
         Arc::new(MockSpawner),
+        store,
     );
     let server = ServerConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
@@ -1794,7 +1797,9 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
         downloaded_files: Vec::new(),
         progress: remote_progress,
     });
-    let gateway = Gateway::new(config, Arc::new(MockTorrent), history, Arc::new(MockSpawner));
+    let store = Arc::new(JsonGatewayStore::new(config_dir.clone()));
+    let gateway =
+        Gateway::new(config, Arc::new(MockTorrent), history, Arc::new(MockSpawner), store);
     let relative = "Local.Movie.2024.1080p.mkv";
     let mut hex = String::new();
     for byte in relative.as_bytes() {

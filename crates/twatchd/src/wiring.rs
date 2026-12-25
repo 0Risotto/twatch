@@ -16,6 +16,7 @@ use twatch_core::gateway::Gateway;
 use twatch_engine::covers::CoverService;
 use twatch_engine::library::LibraryStore;
 use twatch_engine::module::AppModule;
+use twatch_engine::persistence::JsonGatewayStore;
 use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 use twatch_engine::service::storage::{RealStorage, RealStorageParameters, StorageState};
 use twatch_engine::service::task::{TokioTaskSpawner, TokioTaskSpawnerParameters};
@@ -60,7 +61,8 @@ pub(crate) async fn build_gateway(
     let history: Arc<dyn HistoryPort> = module.resolve();
     let spawner: Arc<dyn twatch_core::domain::common::spawner::TaskSpawner> = module.resolve();
 
-    let gateway = Gateway::new(config.clone(), torrent, history, spawner);
+    let store = Arc::new(JsonGatewayStore::new(config.config_dir.clone()));
+    let gateway = Gateway::new(config.clone(), torrent, history, spawner, store);
     gateway.restore_downloads();
 
     {
