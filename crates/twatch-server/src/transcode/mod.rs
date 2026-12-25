@@ -5,236 +5,32 @@
 //! ffmpeg process and exposed as an HLS event playlist.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::Mutex;
 
 use crate::config::{
-    TRANSCODE_CLIENT_LEASE_TTL, TRANSCODE_MAX_PROBE_CACHE, TRANSCODE_MAX_SESSIONS,
-    TRANSCODE_POLL_INTERVAL, TRANSCODE_PROBE_TTL, TRANSCODE_SESSION_IDLE_TTL,
-    TRANSCODE_START_TIMEOUT,
+    TRANSCODE_CLIENT_LEASE_TTL, TRANSCODE_MAX_SESSIONS, TRANSCODE_POLL_INTERVAL,
+    TRANSCODE_SESSION_IDLE_TTL, TRANSCODE_START_TIMEOUT,
 };
 use crate::media::bearer_header;
-use crate::media::labels::language_label;
 
+mod command;
+mod encoder;
 mod ffmpeg;
+mod hls;
+mod labels;
+mod probe_cache;
 mod validation;
 
-use ffmpeg::{AudioStream, Chapter, playlist_ready, probe_media};
+use encoder::HardwareEncoder;
+use ffmpeg::playlist_ready;
+use probe_cache::ProbeCache;
+pub use probe_cache::{AudioTrackInfo, ChapterInfo, MediaProbeInfo};
 use validation::{valid_file, valid_key};
-
-const FORCE_KEYFRAMES_EXPR: &str = "expr:gte(t,1+n_forced*1)";
-
-/// One selectable audio stream in a source file.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioTrackInfo {
-    /// Audio-relative index used by ffmpeg's `0:a:{index}` mapping.
-    pub index: usize,
-    pub language: Option<String>,
-    pub title: Option<String>,
-    pub default: bool,
-}
-
-/// One named chapter marker in a source file.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChapterInfo {
-    pub start_time: f64,
-    pub end_time: f64,
-    pub title: Option<String>,
-}
-
-/// Source metadata collected before direct playback or transcoding.
-#[derive(Debug, Clone, Default)]
-pub struct MediaProbeInfo {
-    pub duration: Option<f64>,
-    pub audio: Vec<AudioTrackInfo>,
-    pub chapters: Vec<ChapterInfo>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum HardwareEncoder {
-    Nvenc,
-    Qsv,
-    Vaapi(PathBuf),
-    VideoToolbox,
-}
-
-impl HardwareEncoder {
-    fn input_args(&self) -> Vec<String> {
-        match self {
-            Self::Nvenc => vec!["-hwaccel".into(), "cuda".into()],
-            Self::Vaapi(device) => vec!["-vaapi_device".into(), device.display().to_string()],
-            _ => Vec::new(),
-        }
-    }
-
-    fn video_args(&self) -> Vec<String> {
-        match self {
-            Self::Nvenc => vec![
-                "-c:v".into(),
-                "h264_nvenc".into(),
-                "-preset".into(),
-                "p1".into(),
-                "-rc".into(),
-                "vbr".into(),
-                "-cq".into(),
-                "23".into(),
-                "-b:v".into(),
-                "0".into(),
-                "-maxrate".into(),
-                "12M".into(),
-                "-bufsize".into(),
-                "24M".into(),
-                "-forced-idr".into(),
-                "1".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-            ],
-            Self::Qsv => vec![
-                "-c:v".into(),
-                "h264_qsv".into(),
-                "-preset".into(),
-                "veryfast".into(),
-                "-global_quality".into(),
-                "23".into(),
-                "-maxrate".into(),
-                "12M".into(),
-                "-bufsize".into(),
-                "24M".into(),
-                "-pix_fmt".into(),
-                "nv12".into(),
-            ],
-            Self::Vaapi(_) => vec![
-                "-vf".into(),
-                "format=nv12,hwupload".into(),
-                "-c:v".into(),
-                "h264_vaapi".into(),
-                "-qp".into(),
-                "23".into(),
-                "-maxrate".into(),
-                "12M".into(),
-                "-bufsize".into(),
-                "24M".into(),
-            ],
-            Self::VideoToolbox => vec![
-                "-c:v".into(),
-                "h264_videotoolbox".into(),
-                "-b:v".into(),
-                "6M".into(),
-                "-maxrate".into(),
-                "12M".into(),
-                "-bufsize".into(),
-                "24M".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-            ],
-        }
-    }
-
-    async fn works(&self) -> bool {
-        let mut command = Command::new("ffmpeg");
-        command.kill_on_drop(true);
-        command.args(["-hide_banner", "-loglevel", "error"]);
-        for arg in self.input_args() {
-            command.arg(arg);
-        }
-        command.args(["-f", "lavfi", "-i", "color=c=black:s=256x256:r=10:d=0.2", "-frames:v", "2"]);
-        for arg in self.video_args() {
-            command.arg(arg);
-        }
-        command.args(["-f", "null", "-"]);
-        command.stdout(Stdio::null()).stderr(Stdio::null());
-        matches!(
-            tokio::time::timeout(Duration::from_secs(5), command.status()).await,
-            Ok(Ok(status)) if status.success()
-        )
-    }
-}
-
-fn first_vaapi_device() -> Option<PathBuf> {
-    let entries = std::fs::read_dir("/dev/dri").ok()?;
-    let mut devices: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("renderD"))
-        })
-        .collect();
-    devices.sort();
-    devices.into_iter().next()
-}
-
-fn software_video_args() -> Vec<String> {
-    vec![
-        "-c:v".into(),
-        "libx264".into(),
-        "-preset".into(),
-        "ultrafast".into(),
-        "-tune".into(),
-        "zerolatency".into(),
-        "-crf".into(),
-        "22".into(),
-        "-maxrate".into(),
-        "12M".into(),
-        "-bufsize".into(),
-        "24M".into(),
-        "-pix_fmt".into(),
-        "yuv420p".into(),
-        "-force_key_frames".into(),
-        FORCE_KEYFRAMES_EXPR.into(),
-    ]
-}
-
-fn hardware_encoder_candidates() -> Vec<HardwareEncoder> {
-    let requested =
-        std::env::var("TWATCH_VIDEO_ENCODER").ok().map(|value| value.to_ascii_lowercase());
-    match requested.as_deref() {
-        Some("libx264" | "software" | "off") => return Vec::new(),
-        Some("nvenc" | "h264_nvenc") => return vec![HardwareEncoder::Nvenc],
-        Some("qsv" | "h264_qsv") => return vec![HardwareEncoder::Qsv],
-        Some("vaapi" | "h264_vaapi") => {
-            return first_vaapi_device().map(HardwareEncoder::Vaapi).into_iter().collect();
-        }
-        Some("videotoolbox" | "h264_videotoolbox") => return vec![HardwareEncoder::VideoToolbox],
-        _ => {}
-    }
-    let mut candidates = Vec::new();
-    #[cfg(target_os = "macos")]
-    candidates.push(HardwareEncoder::VideoToolbox);
-    candidates.push(HardwareEncoder::Nvenc);
-    candidates.push(HardwareEncoder::Qsv);
-    if let Some(device) = first_vaapi_device() {
-        candidates.push(HardwareEncoder::Vaapi(device));
-    }
-    candidates
-}
-
-async fn detect_hardware_encoder() -> Option<HardwareEncoder> {
-    for candidate in hardware_encoder_candidates() {
-        if candidate.works().await {
-            tracing::info!(
-                encoder = ?candidate,
-                "Using hardware H.264 encoder for transcodes"
-            );
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-struct CachedProbe {
-    probe: ffmpeg::MediaProbe,
-    cached_at: Instant,
-}
 
 struct Session {
     dir: PathBuf,
@@ -269,8 +65,7 @@ impl Drop for Session {
 pub struct TranscodeService {
     root: PathBuf,
     sessions: Mutex<HashMap<String, Session>>,
-    probes: Mutex<HashMap<String, CachedProbe>>,
-    probe_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    probes: ProbeCache,
     key_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     download_keys: Mutex<HashMap<u64, String>>,
     hardware_encoder: Mutex<Option<Option<HardwareEncoder>>>,
@@ -285,8 +80,7 @@ impl TranscodeService {
         Self {
             root,
             sessions: Mutex::new(HashMap::new()),
-            probes: Mutex::new(HashMap::new()),
-            probe_locks: Mutex::new(HashMap::new()),
+            probes: ProbeCache::default(),
             key_locks: Mutex::new(HashMap::new()),
             download_keys: Mutex::new(HashMap::new()),
             hardware_encoder: Mutex::new(None),
@@ -312,7 +106,7 @@ impl TranscodeService {
         if let Some(cached) = slot.as_ref() {
             return cached.clone();
         }
-        let detected = detect_hardware_encoder().await;
+        let detected = encoder::detect_hardware_encoder().await;
         *slot = Some(detected.clone());
         detected
     }
@@ -323,77 +117,7 @@ impl TranscodeService {
     }
 
     async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
-        {
-            let mut probes = self.probes.lock().await;
-            probes.retain(|_, entry| entry.cached_at.elapsed() < TRANSCODE_PROBE_TTL);
-            if let Some(entry) = probes.get(input_url) {
-                return entry.probe.clone();
-            }
-        }
-        // Manifest, metadata, and transcode startup can all request a probe for
-        // the same source at once. Serialize them so ffprobe runs once instead
-        // of racing duplicate probes that delay playback startup.
-        let probe_lock = {
-            let mut locks = self.probe_locks.lock().await;
-            locks.entry(input_url.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
-        };
-        let _probe_guard = probe_lock.lock().await;
-        {
-            let mut probes = self.probes.lock().await;
-            probes.retain(|_, entry| entry.cached_at.elapsed() < TRANSCODE_PROBE_TTL);
-            if let Some(entry) = probes.get(input_url) {
-                return entry.probe.clone();
-            }
-        }
-        let auth_header = token.map(bearer_header);
-        let probe = probe_media(input_url, auth_header.as_deref()).await;
-        let useful = probe.video_codec.is_some()
-            || probe.duration.is_some()
-            || !probe.audio.is_empty()
-            || !probe.chapters.is_empty();
-        if useful {
-            let mut probes = self.probes.lock().await;
-            while probes.len() >= TRANSCODE_MAX_PROBE_CACHE {
-                let Some(oldest) = probes
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.cached_at)
-                    .map(|(key, _)| key.clone())
-                else {
-                    break;
-                };
-                probes.remove(&oldest);
-            }
-            probes.insert(
-                input_url.to_owned(),
-                CachedProbe { probe: probe.clone(), cached_at: Instant::now() },
-            );
-        }
-        probe
-    }
-
-    fn probe_info(probe: ffmpeg::MediaProbe) -> MediaProbeInfo {
-        MediaProbeInfo {
-            duration: probe.duration,
-            audio: probe
-                .audio
-                .into_iter()
-                .map(|stream| AudioTrackInfo {
-                    index: stream.index,
-                    language: stream.language,
-                    title: stream.title,
-                    default: stream.default,
-                })
-                .collect(),
-            chapters: probe
-                .chapters
-                .into_iter()
-                .map(|Chapter { start_time, end_time, title }| ChapterInfo {
-                    start_time,
-                    end_time,
-                    title,
-                })
-                .collect(),
-        }
+        self.probes.get(input_url, token).await
     }
 
     /// Start or reuse a transcode session from the beginning.
@@ -508,110 +232,29 @@ impl TranscodeService {
         }
         let seeking = start_seconds > 0.001;
         let multi_audio = !audio_only && probe.audio.len() > 1;
-        let audio_labels = if multi_audio { hls_audio_labels(&probe.audio) } else { Vec::new() };
+        let audio_labels =
+            if multi_audio { labels::hls_audio_labels(&probe.audio) } else { Vec::new() };
         let log_path = dir.join("ffmpeg.log");
         let log = std::fs::File::create(&log_path)
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
         // H.264 sources are stream-copied from 0. On a nonzero seek they are
         // re-encoded, so allow the hardware encoder there as well.
-        let copy_video = should_copy_video(probe.video_codec.as_deref(), seeking);
+        let copy_video = command::should_copy_video(probe.video_codec.as_deref(), seeking);
         let hardware = if audio_only || copy_video { None } else { self.hardware_encoder().await };
-        let mut command = Command::new("ffmpeg");
-        command.kill_on_drop(true);
-        command.arg("-hide_banner").arg("-loglevel").arg("warning").arg("-y");
-        if let Some(encoder) = &hardware {
-            command.args(encoder.input_args());
-        }
-        // Avoid spending several seconds probing deep into the stream before
-        // the first segment can be produced.
-        command.args(["-analyzeduration", "2000000", "-probesize", "2000000"]);
-        if let Some(header) = &auth_header {
-            command.args(["-headers", header]);
-        }
-        if start_seconds > 0.001 {
-            command.arg("-ss").arg(format!("{start_seconds:.3}"));
-        }
-        command.arg("-i").arg(input_url);
-        if audio_only {
-            command.args(["-map", "0:a:0"]);
-        } else if multi_audio {
-            command.args(["-map", "0:v:0"]);
-            for audio in &probe.audio {
-                command.args(["-map", &format!("0:a:{}", audio.index)]);
-            }
-        } else {
-            command.args(["-map", "0:v:0", "-map", "0:a:0?"]);
-        }
-        command.args(["-sn", "-dn"]);
-
-        if audio_only {
-            command.args(["-vn"]);
-        } else if copy_video {
-            command.args(["-c:v", "copy"]);
-        } else if let Some(encoder) = &hardware {
-            command.args(encoder.video_args());
-            command.args(["-force_key_frames", FORCE_KEYFRAMES_EXPR]);
-        } else {
-            command.args(software_video_args());
-        }
-
-        // Seeking with input `-ss` and stream-copied packets is not exact:
-        // copied audio can start on an earlier packet/cluster and copied H.264
-        // starts at the preceding keyframe. That shifts the effective HLS
-        // timeline origin away from the requested offset and desyncs the
-        // player clock, subtitles, and A/V. Re-encode on seek restarts so both
-        // streams begin at the requested timestamp.
-        let copy_audio = should_copy_audio(&probe.audio, seeking);
-        if copy_audio {
-            command.args(["-c:a", "copy"]);
-        } else {
-            command.args(["-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
-        }
-        if multi_audio {
-            command
-                .args(["-max_muxing_queue_size", "1024"])
-                .args([
-                    "-f",
-                    "hls",
-                    "-hls_time",
-                    "1",
-                    "-hls_init_time",
-                    "1",
-                    "-hls_playlist_type",
-                    "event",
-                    "-hls_list_size",
-                    "0",
-                    "-hls_flags",
-                    "temp_file+independent_segments",
-                    "-master_pl_name",
-                    "index.m3u8",
-                    "-var_stream_map",
-                ])
-                .arg(build_var_stream_map(&probe.audio))
-                .arg("-hls_segment_filename")
-                .arg(dir.join("%v-seg%05d.ts"))
-                .arg(dir.join("%v.m3u8"));
-        } else {
-            command
-                .args([
-                    "-f",
-                    "hls",
-                    "-hls_time",
-                    "1",
-                    "-hls_init_time",
-                    "1",
-                    "-hls_playlist_type",
-                    "event",
-                    "-hls_list_size",
-                    "0",
-                    "-hls_flags",
-                    "temp_file+independent_segments",
-                    "-hls_segment_filename",
-                ])
-                .arg(dir.join("seg%05d.ts"))
-                .arg(dir.join("index.m3u8"));
-        }
-        command.stdout(Stdio::null()).stderr(Stdio::from(log));
+        let mut command = command::build_command(
+            &command::TranscodeCommand {
+                dir: &dir,
+                input_url,
+                auth_header: auth_header.as_deref(),
+                start_seconds,
+                audio_only,
+                multi_audio,
+                audio: &probe.audio,
+                copy_video,
+                hardware: hardware.as_ref(),
+            },
+            log,
+        );
 
         let child = command.spawn().map_err(|error| {
             let _ = std::fs::remove_dir_all(&dir);
@@ -658,7 +301,9 @@ impl TranscodeService {
         let started = Instant::now();
         loop {
             if playlist_ready(&dir).await {
-                if multi_audio && let Err(error) = rewrite_master_names(&dir, &audio_labels).await {
+                if multi_audio
+                    && let Err(error) = hls::rewrite_master_names(&dir, &audio_labels).await
+                {
                     tracing::warn!("Could not label HLS audio tracks: {error}");
                 }
                 let mut sessions = self.sessions.lock().await;
@@ -714,7 +359,7 @@ impl TranscodeService {
 
     /// Probe source metadata without starting an ffmpeg session.
     pub async fn probe(&self, input_url: &str, token: Option<&str>) -> MediaProbeInfo {
-        Self::probe_info(self.cached_probe(input_url, token).await)
+        probe_cache::probe_info(self.cached_probe(input_url, token).await)
     }
 
     /// Read one HLS file.  The key must already have an active session.
@@ -809,118 +454,13 @@ impl TranscodeService {
     }
 }
 
-fn should_copy_video(codec: Option<&str>, seeking: bool) -> bool {
-    !seeking && codec == Some("h264")
-}
-
-fn should_copy_audio(audio: &[AudioStream], seeking: bool) -> bool {
-    if seeking {
-        return false;
-    }
-    if audio.len() > 1 {
-        audio.iter().all(|stream| stream.codec.as_deref() == Some("aac"))
-    } else {
-        audio.first().and_then(|stream| stream.codec.as_deref()) == Some("aac")
-    }
-}
-
-fn build_var_stream_map(audio: &[AudioStream]) -> String {
-    let default_index = audio.iter().position(|stream| stream.default).unwrap_or(0);
-    let mut parts = vec!["v:0,agroup:aud,name:v0".to_owned()];
-    for (position, stream) in audio.iter().enumerate() {
-        let mut part = format!("a:{},agroup:aud,name:a{}", stream.index, stream.index);
-        if let Some(language) = stream.language.as_deref().and_then(hls_language) {
-            part.push_str(",language:");
-            part.push_str(&language);
-        }
-        if position == default_index {
-            part.push_str(",default:yes");
-        }
-        parts.push(part);
-    }
-    parts.join(" ")
-}
-
-fn hls_language(language: &str) -> Option<String> {
-    let language: String =
-        language.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-').collect();
-    (!language.is_empty()).then_some(language)
-}
-
-fn hls_audio_labels(audio: &[AudioStream]) -> Vec<String> {
-    let mut labels: Vec<String> = audio
-        .iter()
-        .enumerate()
-        .map(|(position, stream)| {
-            let title = stream.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
-            let language = language_label(stream.language.as_deref());
-            let label = match (title, language) {
-                (Some(title), Some(language)) if !title.eq_ignore_ascii_case(&language) => {
-                    format!("{language} ({title})")
-                }
-                (Some(title), _) => title.to_owned(),
-                (None, Some(language)) => language,
-                (None, None) => format!("Audio {}", position + 1),
-            };
-            hls_name(&label)
-        })
-        .collect();
-
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for label in &mut labels {
-        let count = counts.entry(label.clone()).or_default();
-        *count += 1;
-        if *count > 1 {
-            *label = format!("{label} {count}");
-        }
-    }
-    labels
-}
-
-fn hls_name(value: &str) -> String {
-    let mut name = String::new();
-    for ch in value.chars() {
-        if ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '(' | ')') {
-            name.push(ch);
-        } else {
-            name.push(' ');
-        }
-    }
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { "Audio".to_owned() } else { name.chars().take(60).collect() }
-}
-
-async fn rewrite_master_names(dir: &Path, labels: &[String]) -> std::io::Result<()> {
-    let path = dir.join("index.m3u8");
-    let text = tokio::fs::read_to_string(&path).await?;
-    let mut output = String::with_capacity(text.len());
-    let mut audio_index = 0usize;
-    for line in text.lines() {
-        if line.starts_with("#EXT-X-MEDIA:TYPE=AUDIO") {
-            let label = labels
-                .get(audio_index)
-                .cloned()
-                .unwrap_or_else(|| format!("Audio {}", audio_index + 1));
-            let old = format!("NAME=\"audio_{}\"", audio_index + 1);
-            let new = format!("NAME=\"{label}\"");
-            output.push_str(&line.replace(&old, &new));
-            audio_index += 1;
-        } else {
-            output.push_str(line);
-        }
-        output.push('\n');
-    }
-    let temp = dir.join("index.m3u8.tmp");
-    tokio::fs::write(&temp, output).await?;
-    tokio::fs::rename(&temp, &path).await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::process::Command;
 
     static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -938,58 +478,6 @@ mod tests {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!("twatch-transcode-{}-{nanos}-{seq}", std::process::id()))
-    }
-
-    #[test]
-    fn nvenc_uses_hardware_decode_and_forced_keyframes() {
-        let input = HardwareEncoder::Nvenc.input_args();
-        assert!(input.windows(2).any(|pair| pair == ["-hwaccel", "cuda"]));
-        let video = HardwareEncoder::Nvenc.video_args();
-        assert!(video.windows(2).any(|pair| pair == ["-forced-idr", "1"]));
-        assert!(video.windows(2).any(|pair| pair == ["-maxrate", "12M"]));
-    }
-
-    #[test]
-    fn hardware_encoders_cap_bitrate() {
-        let vaapi = HardwareEncoder::Vaapi(PathBuf::from("/dev/dri/renderD128"));
-        for video in [
-            HardwareEncoder::Qsv.video_args(),
-            vaapi.video_args(),
-            HardwareEncoder::VideoToolbox.video_args(),
-        ] {
-            assert!(video.windows(2).any(|pair| pair == ["-maxrate", "12M"]));
-            assert!(video.windows(2).any(|pair| pair == ["-bufsize", "24M"]));
-        }
-    }
-
-    #[test]
-    fn software_encoder_uses_fast_preset_and_short_segments() {
-        let video = software_video_args();
-        assert!(video.windows(2).any(|pair| pair == ["-preset", "ultrafast"]));
-        assert!(video.windows(2).any(|pair| pair == ["-tune", "zerolatency"]));
-        assert!(video.windows(2).any(|pair| pair == ["-force_key_frames", FORCE_KEYFRAMES_EXPR]));
-        assert_eq!(FORCE_KEYFRAMES_EXPR, "expr:gte(t,1+n_forced*1)");
-    }
-
-    #[test]
-    fn disables_stream_copy_when_seeking() {
-        assert!(should_copy_video(Some("h264"), false));
-        assert!(!should_copy_video(Some("h264"), true));
-        assert!(!should_copy_video(Some("hevc"), false));
-
-        let aac = AudioStream {
-            index: 0,
-            codec: Some("aac".to_owned()),
-            language: None,
-            title: None,
-            default: true,
-        };
-        assert!(should_copy_audio(std::slice::from_ref(&aac), false));
-        assert!(!should_copy_audio(std::slice::from_ref(&aac), true));
-        let flac = AudioStream { codec: Some("flac".to_owned()), ..aac.clone() };
-        assert!(!should_copy_audio(std::slice::from_ref(&flac), false));
-        assert!(!should_copy_audio(&[aac.clone(), flac.clone()], false));
-        assert!(should_copy_audio(&[aac.clone(), aac], false));
     }
 
     #[tokio::test]
