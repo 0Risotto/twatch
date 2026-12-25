@@ -10,9 +10,10 @@ import { errorMessage } from '@/lib/errors'
 
 import { Button } from '@/components/ui/Button'
 
-import { HIGHLIGHT_COLORS } from './annotationColors'
 import { readerKeyAction } from './keyboard'
+import { COPY_FEEDBACK_MS, DEFAULT_HIGHLIGHT_COLOR, HIGHLIGHT_COLORS } from './readerConstants'
 import { nextScrollGesture, scrollElementBy, type ScrollGesture } from './scroll'
+import { chapterForHref } from './toc'
 import type {
   ReaderAnnotation,
   ReaderHandle,
@@ -46,11 +47,6 @@ function flattenToc(items: NavItem[], depth = 0): TocEntry[] {
     if (item.subitems?.length) result.push(...flattenToc(item.subitems, depth + 1))
   }
   return result
-}
-
-function chapterForHref(toc: TocEntry[], href: string): string | undefined {
-  const normalized = href.split('#')[0]
-  return toc.find(item => item.locator.split('#')[0] === normalized)?.label
 }
 
 export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function EpubReader(
@@ -178,7 +174,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
       })
       rendition.themes.fontSize(`${fontSize}%`)
       rendition.themes.default({
-        '::selection': { background: '#f6d365', color: '#161616' },
+        '::selection': { background: DEFAULT_HIGHLIGHT_COLOR, color: '#161616' },
         body: { 'user-select': 'text' },
       })
       await rendition.display(initialLocator || undefined)
@@ -270,7 +266,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     try {
       await navigator.clipboard.writeText(selection.text)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
+      window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
     } catch {
       setCopied(false)
     }
@@ -293,7 +289,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     if (!selection || !noteText.trim()) return
     onAddAnnotation({
       kind: 'note',
-      color: HIGHLIGHT_COLORS[0],
+      color: DEFAULT_HIGHLIGHT_COLOR,
       locator: selection.locator,
       chapter: selection.chapter,
       text: selection.text,

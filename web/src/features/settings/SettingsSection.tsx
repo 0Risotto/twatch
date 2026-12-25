@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { ChevronDown } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 
@@ -15,11 +16,11 @@ export function SettingsSection({
   defaultOpen = true,
 }: {
   id?: string
-  icon: React.ReactNode
+  icon: ReactNode
   title: string
-  description?: React.ReactNode
-  children: React.ReactNode
-  action?: React.ReactNode
+  description?: ReactNode
+  children: ReactNode
+  action?: ReactNode
   collapsible?: boolean
   defaultOpen?: boolean
 }) {

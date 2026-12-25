@@ -42,7 +42,21 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { readerKeyAction } from '@/features/books/keyboard'
+import {
+  DEFAULT_HIGHLIGHT_COLOR,
+  DEFAULT_PDF_LOCATOR,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FONT_SIZE_STEP,
+} from '@/features/books/readerConstants'
 import { nextScrollGesture, type ScrollGesture } from '@/features/books/scroll'
+import {
+  activeEpubTocId,
+  activePdfTocId,
+  buildTocTree,
+  findAncestorIds,
+  type TocNode,
+} from '@/features/books/toc'
 import type { ReaderHandle, ReaderProgress, TocEntry } from '@/features/books/types'
 import { useReaderState } from '@/features/books/useReaderState'
 
@@ -80,41 +94,6 @@ function readOpenBooks(): string[] {
 
 function writeOpenBooks(ids: string[]): void {
   writeJson(OPEN_BOOKS_KEY, ids.slice(-MAX_OPEN_BOOKS))
-}
-
-interface TocNode extends TocEntry {
-  children: TocNode[]
-}
-
-function buildTocTree(entries: TocEntry[]): TocNode[] {
-  const roots: TocNode[] = []
-  const stack: TocNode[] = []
-
-  for (const entry of entries) {
-    const node: TocNode = { ...entry, children: [] }
-    while (stack.length > 0 && stack[stack.length - 1].depth >= node.depth) stack.pop()
-    const parent = stack[stack.length - 1]
-    if (parent) parent.children.push(node)
-    else roots.push(node)
-    stack.push(node)
-  }
-
-  return roots
-}
-
-function findAncestorIds(nodes: TocNode[], id: string, path: string[] = []): string[] | null {
-  for (const node of nodes) {
-    if (node.id === id) return path
-    const nested = findAncestorIds(node.children, id, [...path, node.id])
-    if (nested !== null) return nested
-  }
-  return null
-}
-
-function pageOfLocator(locator: string): number | null {
-  if (!locator.startsWith('page:')) return null
-  const page = Number(locator.slice(5))
-  return Number.isFinite(page) ? page : null
 }
 
 export function BookPage() {
@@ -192,33 +171,11 @@ export function BookPage() {
   }, [progress.locator, revealPageControls])
 
   const tocTree = useMemo(() => buildTocTree(toc), [toc])
-  const activeTocId = (() => {
-    if (toc.length === 0) return null
-    if (isPdf) {
-      const current = pageOfLocator(progress.locator)
-      if (current === null) return null
-      const candidates = toc
-        .map((item, index) => ({
-          item,
-          index,
-          page: pageOfLocator(item.locator),
-          depth: item.depth,
-        }))
-        .filter((entry): entry is typeof entry & { page: number } => entry.page !== null)
-        .filter(entry => entry.page <= current)
-        .sort((a, b) => a.page - b.page || a.depth - b.depth || a.index - b.index)
-      return candidates.at(-1)?.item.id ?? null
-    }
-    if (isEpub) {
-      const href = progress.href?.split('#')[0]
-      if (href) {
-        const exact = toc.find(item => item.locator.split('#')[0] === href)
-        if (exact) return exact.id
-      }
-      return toc.find(item => item.label === progress.label)?.id ?? null
-    }
-    return null
-  })()
+  const activeTocId = isPdf
+    ? activePdfTocId(toc, progress.locator)
+    : isEpub
+      ? activeEpubTocId(toc, progress.href, progress.label)
+      : null
 
   useEffect(() => {
     setExpanded(new Set())
@@ -383,8 +340,8 @@ export function BookPage() {
     if (!entry || !pageNote.trim()) return
     addAnnotation({
       kind: 'note',
-      color: '#f6d365',
-      locator: progress.locator || 'page:1',
+      color: DEFAULT_HIGHLIGHT_COLOR,
+      locator: progress.locator || DEFAULT_PDF_LOCATOR,
       chapter: progress.label,
       text: '',
       note: pageNote.trim(),
@@ -446,9 +403,12 @@ export function BookPage() {
               label="Decrease font size"
               variant="ghost"
               size="sm"
-              disabled={state.settings.fontSize <= 70}
+              disabled={state.settings.fontSize <= FONT_SIZE_MIN}
               onClick={() =>
-                setSettings({ ...state.settings, fontSize: state.settings.fontSize - 10 })
+                setSettings({
+                  ...state.settings,
+                  fontSize: state.settings.fontSize - FONT_SIZE_STEP,
+                })
               }
             >
               <Minus className="size-3.5" />
@@ -460,9 +420,12 @@ export function BookPage() {
               label="Increase font size"
               variant="ghost"
               size="sm"
-              disabled={state.settings.fontSize >= 180}
+              disabled={state.settings.fontSize >= FONT_SIZE_MAX}
               onClick={() =>
-                setSettings({ ...state.settings, fontSize: state.settings.fontSize + 10 })
+                setSettings({
+                  ...state.settings,
+                  fontSize: state.settings.fontSize + FONT_SIZE_STEP,
+                })
               }
             >
               <Plus className="size-3.5" />

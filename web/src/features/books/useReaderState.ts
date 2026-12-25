@@ -1,43 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { readerBookKey } from '@/lib/config/storageKeys'
-
+import type { StoredReaderState } from './readerStorage'
+import { emptyReaderState, loadReaderState, saveReaderState } from './readerStorage'
 import type { ReaderAnnotation, ReaderBookmark, ReaderProgress, ReaderSettings } from './types'
-
-interface StoredReaderState {
-  progress: ReaderProgress
-  settings: ReaderSettings
-  annotations: ReaderAnnotation[]
-  bookmarks: ReaderBookmark[]
-}
-
-const DEFAULT_PROGRESS: ReaderProgress = { locator: '', percent: 0, label: 'Not started' }
-const DEFAULT_SETTINGS: ReaderSettings = { fontSize: 100, spread: false }
-
-function key(bookId: string) {
-  return readerBookKey(bookId)
-}
-
-function load(bookId: string): StoredReaderState {
-  try {
-    const raw = window.localStorage.getItem(key(bookId))
-    if (!raw) throw new Error('no saved state')
-    const parsed = JSON.parse(raw) as Partial<StoredReaderState>
-    return {
-      progress: { ...DEFAULT_PROGRESS, ...(parsed.progress ?? {}) },
-      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-      annotations: Array.isArray(parsed.annotations) ? parsed.annotations : [],
-      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
-    }
-  } catch {
-    return {
-      progress: DEFAULT_PROGRESS,
-      settings: DEFAULT_SETTINGS,
-      annotations: [],
-      bookmarks: [],
-    }
-  }
-}
 
 function identifier() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -47,27 +12,16 @@ function identifier() {
 
 export function useReaderState(bookId: string | null) {
   const [state, setState] = useState<StoredReaderState>(() =>
-    bookId
-      ? load(bookId)
-      : {
-          progress: DEFAULT_PROGRESS,
-          settings: DEFAULT_SETTINGS,
-          annotations: [],
-          bookmarks: [],
-        },
+    bookId ? loadReaderState(bookId) : emptyReaderState(),
   )
 
   useEffect(() => {
-    if (bookId) setState(load(bookId))
+    if (bookId) setState(loadReaderState(bookId))
   }, [bookId])
 
   useEffect(() => {
     if (!bookId) return
-    try {
-      window.localStorage.setItem(key(bookId), JSON.stringify(state))
-    } catch {
-      // Reading state is best-effort when storage is unavailable.
-    }
+    saveReaderState(bookId, state)
   }, [bookId, state])
 
   const setProgress = useCallback((progress: ReaderProgress) => {

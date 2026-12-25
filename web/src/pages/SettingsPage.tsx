@@ -32,7 +32,14 @@ import { cn } from '@/lib/cn'
 import { GITHUB_REPO_URL } from '@/lib/config/links'
 import { errorMessage } from '@/lib/errors'
 import { queryKeys } from '@/lib/queryKeys'
-import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
+import {
+  applyTheme,
+  DEFAULT_THEME,
+  splitTheme,
+  THEME_BASES,
+  themeLabel,
+  themeName,
+} from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
 import { type MotionPreference, useUiStore } from '@/store/ui'
@@ -47,6 +54,8 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { PageHeader } from '@/components/layout/PageHeader'
 
+import { InlineCode } from '@/features/settings/InlineCode'
+import { PluginBadges } from '@/features/settings/PluginBadges'
 import { ReleaseNotes } from '@/features/settings/ReleaseNotes'
 import { SettingsSection } from '@/features/settings/SettingsSection'
 import { ThemeCard } from '@/features/settings/ThemeCard'
@@ -77,14 +86,6 @@ function tabForHash(hash: string): SettingsTab | null {
     default:
       return null
   }
-}
-
-function Highlight({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded-[4px] border border-[var(--border-soft)] bg-[var(--surface-2)] px-1 py-0.5 font-mono text-[11px] text-[var(--fg)]">
-      {children}
-    </span>
-  )
 }
 
 export function SettingsPage() {
@@ -146,11 +147,11 @@ export function SettingsPage() {
   const [uploadLimit, setUploadLimit] = useState(() => String(config?.uploadLimitKib ?? 0))
   const [streamBuffer, setStreamBuffer] = useState(() => String(config?.streamBufferMib ?? 64))
   const [ratioLimit, setRatioLimit] = useState(() => String(config?.seedRatioLimit ?? 0))
-  const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? 'mono-dark').mode)
+  const [mode, setMode] = useState<ThemeMode>(() => splitTheme(config?.theme ?? DEFAULT_THEME).mode)
   const [activeTab, setActiveTab] = useState<SettingsTab>(
     () => tabForHash(location.hash) ?? 'appearance',
   )
-  const currentBase = splitTheme(config?.theme ?? 'mono-dark').base
+  const currentBase = splitTheme(config?.theme ?? DEFAULT_THEME).base
   const uploadLimitKib = config?.uploadLimitKib
   const streamBufferMib = config?.streamBufferMib
   const seedRatioLimit = config?.seedRatioLimit
@@ -538,7 +539,7 @@ export function SettingsPage() {
                 <div
                   className="hidden items-center gap-0.5 sm:flex"
                   aria-hidden
-                  title={config?.theme ?? 'mono-dark'}
+                  title={config?.theme ?? DEFAULT_THEME}
                 >
                   {[
                     'var(--card)',
@@ -640,7 +641,7 @@ export function SettingsPage() {
           <div className="mb-5 rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-2)] p-4">
             <p className="text-sm font-semibold text-[var(--fg)]">Install from repository</p>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              Local path or HTTPS <Highlight>index.json</Highlight>.
+              Local path or HTTPS <InlineCode>index.json</InlineCode>.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <TextInput
@@ -710,21 +711,25 @@ export function SettingsPage() {
                         </p>
                       )}
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {entry.plugin.types.map(type => (
-                          <Badge key={type} tone="neutral" className="px-2 py-0.5 text-[9px]">
-                            {type}
-                          </Badge>
-                        ))}
-                        {(entry.plugin.releaseSources ?? []).map(source => (
-                          <Badge key={source} tone="success" className="px-2 py-0.5 text-[9px]">
-                            {source}
-                          </Badge>
-                        ))}
-                        {entry.plugin.permissions.map(permission => (
-                          <Badge key={permission} tone="warning" className="px-2 py-0.5 text-[9px]">
-                            {permission}
-                          </Badge>
-                        ))}
+                        <PluginBadges
+                          groups={[
+                            {
+                              items: entry.plugin.types,
+                              tone: 'neutral',
+                              className: 'px-2 py-0.5 text-[9px]',
+                            },
+                            {
+                              items: entry.plugin.releaseSources ?? [],
+                              tone: 'success',
+                              className: 'px-2 py-0.5 text-[9px]',
+                            },
+                            {
+                              items: entry.plugin.permissions,
+                              tone: 'warning',
+                              className: 'px-2 py-0.5 text-[9px]',
+                            },
+                          ]}
+                        />
                       </div>
                       {entry.error && (
                         <p className="mt-1 text-[11px] text-[var(--danger)]">{entry.error}</p>
@@ -759,7 +764,7 @@ export function SettingsPage() {
             <div className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-5 text-xs text-[var(--muted)]">
               No plugins. Add one in{' '}
               <span className="break-all">
-                <Highlight>{config?.pluginsDir ?? 'config/plugins'}</Highlight>
+                <InlineCode>{config?.pluginsDir ?? 'config/plugins'}</InlineCode>
               </span>
               .
             </div>
@@ -978,7 +983,7 @@ export function SettingsPage() {
                   <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-3.5 py-4 text-xs text-[var(--muted)]">
                     No adapters in{' '}
                     <span className="break-all">
-                      <Highlight>{tunnel.data?.adaptersDir ?? 'config/tunnels'}</Highlight>
+                      <InlineCode>{tunnel.data?.adaptersDir ?? 'config/tunnels'}</InlineCode>
                     </span>
                     .
                   </p>
@@ -1118,7 +1123,7 @@ export function SettingsPage() {
                   label="Public base URL"
                   hint={
                     <>
-                      <Highlight>https://host</Highlight> · no path
+                      <InlineCode>https://host</InlineCode> · no path
                     </>
                   }
                 >
@@ -1320,21 +1325,25 @@ function PluginRow({
         <p className="mt-2 text-[13px] leading-relaxed text-[var(--muted)]">{plugin.description}</p>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {plugin.types.map(type => (
-          <Badge key={type} tone="neutral" className="px-2 py-0.5 text-[10px]">
-            {type}
-          </Badge>
-        ))}
-        {plugin.resources.map(resource => (
-          <Badge key={resource} tone="accent" className="px-2 py-0.5 text-[10px]">
-            {resource}
-          </Badge>
-        ))}
-        {(plugin.releaseSources ?? []).map(source => (
-          <Badge key={source} tone="success" className="px-2 py-0.5 text-[10px]">
-            {source}
-          </Badge>
-        ))}
+        <PluginBadges
+          groups={[
+            {
+              items: plugin.types,
+              tone: 'neutral',
+              className: 'px-2 py-0.5 text-[10px]',
+            },
+            {
+              items: plugin.resources,
+              tone: 'accent',
+              className: 'px-2 py-0.5 text-[10px]',
+            },
+            {
+              items: plugin.releaseSources ?? [],
+              tone: 'success',
+              className: 'px-2 py-0.5 text-[10px]',
+            },
+          ]}
+        />
       </div>
       {plugin.error && <p className="mt-2.5 text-xs text-[var(--danger)]">{plugin.error}</p>}
     </div>

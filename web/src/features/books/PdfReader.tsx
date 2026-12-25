@@ -16,7 +16,8 @@ import { errorMessage } from '@/lib/errors'
 
 import { Button } from '@/components/ui/Button'
 
-import { HIGHLIGHT_COLORS } from './annotationColors'
+import { pageFromLocator, pageLocator } from './locator'
+import { COPY_FEEDBACK_MS, DEFAULT_HIGHLIGHT_COLOR, HIGHLIGHT_COLORS } from './readerConstants'
 import { scrollElementBy } from './scroll'
 import type {
   ReaderAnnotation,
@@ -45,12 +46,6 @@ interface PdfSelection {
   rects: ReaderAnnotationRect[]
 }
 
-function pageFromLocator(locator: string | undefined): number {
-  if (!locator?.startsWith('page:')) return 1
-  const value = Number(locator.slice(5))
-  return Number.isFinite(value) && value > 0 ? value : 1
-}
-
 interface OutlineItem {
   title: string
   dest: string | unknown[] | null
@@ -75,7 +70,7 @@ async function flattenOutline(
           id: `pdf-${out.length}`,
           label: item.title || `Section ${out.length + 1}`,
           depth,
-          locator: `page:${index + 1}`,
+          locator: pageLocator(index + 1),
         })
       }
     }
@@ -344,7 +339,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       setSelection(null)
       return
     }
-    setSelection({ page, text, locator: `page:${page}`, rects })
+    setSelection({ page, text, locator: pageLocator(page), rects })
   }, [])
 
   useEffect(() => {
@@ -391,7 +386,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
     try {
       await navigator.clipboard.writeText(selection.text)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
+      window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
     } catch {
       setCopied(false)
     }
@@ -457,7 +452,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
               id: `pdf-page-${page}`,
               label: `Page ${page}`,
               depth: 0,
-              locator: `page:${page}`,
+              locator: pageLocator(page),
             })
           }
         }
@@ -492,7 +487,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
   useEffect(() => {
     if (!numPages) return
     onProgress({
-      locator: `page:${currentPage}`,
+      locator: pageLocator(currentPage),
       percent: Math.round((currentPage / numPages) * 1000) / 10,
       label: `Page ${currentPage} of ${numPages}`,
     })
@@ -633,7 +628,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
                   variant="primary"
                   size="sm"
                   disabled={!noteText.trim()}
-                  onClick={() => saveSelection('note', HIGHLIGHT_COLORS[0], noteText.trim())}
+                  onClick={() => saveSelection('note', DEFAULT_HIGHLIGHT_COLOR, noteText.trim())}
                 >
                   Save note
                 </Button>

@@ -6,6 +6,7 @@ import {
   RefreshCw,
   RotateCw,
 } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { formatBytes, formatSpeed } from '@/lib/format'
 import { releaseUrl, useUpdater } from '@/lib/updater'
@@ -42,7 +43,7 @@ export function UpdaterStatus() {
   const updater = useUpdater()
   const { state, actionError } = updater
 
-  let content: React.ReactNode
+  let content: ReactNode
   if (!updater.supported) {
     content = (
       <div className="space-y-2 text-xs leading-relaxed text-[var(--muted)]">
