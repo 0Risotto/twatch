@@ -3,6 +3,13 @@ import { expect, type Page, test } from '@playwright/test'
 import { ensureFixtures, ffmpegAvailable } from './playerFixtures'
 import { E2E_TOKEN } from './support/env'
 
+async function sliderMax(page: Page): Promise<number> {
+  return page
+    .locator('[role="slider"][aria-label="Seek"]')
+    .first()
+    .evaluate(element => Number(element.getAttribute('aria-valuemax')))
+}
+
 async function libraryEntry(page: Page, name: string) {
   await page.goto('/library')
   await Promise.all([
@@ -252,6 +259,89 @@ test('auto-advances a linked local episode queue through next-up', async ({ page
   })
   await expect(page.getByRole('heading', { name: 'E2E Local Show' })).toBeVisible()
   await expect(page.getByText('S01E02 · Second Episode')).toBeVisible()
+})
+
+test('recovers the fixed HLS duration after a partial metadata response', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'desktop player coverage')
+  if (!(await ffmpegAvailable())) test.skip(true, 'ffmpeg is required for video fixtures')
+  test.setTimeout(45_000)
+  await ensureFixtures()
+  const entry = await libraryEntry(page, 'E2E.Long.HLS.mkv')
+
+  let metaRequests = 0
+  await page.route('**/api/transcode/library/*/meta', async route => {
+    metaRequests += 1
+    if (metaRequests === 1) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ duration: null, audioTracks: [], chapters: [] }),
+      })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
+  await expect(page.getByRole('heading', { name: 'E2E Long HLS' })).toBeVisible()
+  await expect.poll(() => metaRequests, { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => sliderMax(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(11)
+
+  const fixed = await sliderMax(page)
+  expect(fixed).toBeLessThanOrEqual(13)
+  await page.waitForTimeout(2_000)
+  expect(await sliderMax(page)).toBe(fixed)
+})
+
+test('lists embedded bitmap subtitles and burns the selected stream into HLS', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'desktop player coverage')
+  if (!(await ffmpegAvailable())) test.skip(true, 'ffmpeg is required for video fixtures')
+  test.setTimeout(45_000)
+  await ensureFixtures()
+  const entry = await libraryEntry(page, 'E2E.Bitmap.Subtitle.mkv')
+  const playlists: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/api/transcode/library/') && request.url().includes('index.m3u8')) {
+      playlists.push(request.url())
+    }
+  })
+
+  await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
+  await expect(page.getByRole('heading', { name: 'E2E Bitmap Subtitle' })).toBeVisible()
+  await expect
+    .poll(() => playlists.some(url => url.includes('subtitleStream=2')), { timeout: 20_000 })
+    .toBe(true)
+  await page.waitForFunction(
+    () => {
+      const video = document.querySelector('video')
+      return Boolean(video && video.readyState >= 2 && !video.error)
+    },
+    undefined,
+    { timeout: 20_000 },
+  )
+
+  await page.mouse.move(400, 200)
+  await page.getByRole('button', { name: 'Subtitles' }).click()
+  await expect(page.getByRole('button', { name: 'English', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Off', exact: true })).toBeVisible()
+
+  const beforeOff = playlists.length
+  await page.getByRole('button', { name: 'Off', exact: true }).click()
+  await expect
+    .poll(
+      () =>
+        playlists
+          .slice(beforeOff)
+          .some(url => url.includes('index.m3u8') && !url.includes('subtitleStream=')),
+      { timeout: 15_000 },
+    )
+    .toBe(true)
 })
 
 test('double-tap seeks in mobile touch mode', async ({ page, isMobile }) => {
