@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 
-from release_common import manifest_versions
+from release_common import manifest_versions, msrv_versions
 
 
 def main() -> int:
@@ -17,7 +17,17 @@ def main() -> int:
     if len(unique) != 1:
         print(f"\nversion mismatch: {', '.join(unique)}", file=sys.stderr)
         return 1
-    print(f"\nall manifests use {unique[0]}")
+
+    msrvs = msrv_versions()
+    unique_msrv = sorted(set(msrvs.values()))
+    width = max(len(name) for name in msrvs)
+    print()
+    for name, version in msrvs.items():
+        print(f"{name:<{width}}  msrv {version}")
+    if len(unique_msrv) != 1:
+        print(f"\nMSRV mismatch: {', '.join(unique_msrv)}", file=sys.stderr)
+        return 1
+    print(f"\nall manifests use {unique[0]} and MSRV {unique_msrv[0]}")
     return 0
 
 

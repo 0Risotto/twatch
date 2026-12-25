@@ -168,7 +168,8 @@ CI fails if the generated files are stale. Do not edit them by hand.
 
 ## Versions
 
-All manifests must use the same version:
+All manifests (including npm lockfiles) must use the same version, and every
+crate plus `clippy.toml` must declare the same Rust MSRV:
 
 ```bash
 python3 scripts/check-versions.py
