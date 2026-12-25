@@ -52,35 +52,46 @@ export function useHlsPlayback(
   audioCallbackRef.current = options.onAudioController
   const preferenceKeyRef = useRef(options.preferenceKey)
   preferenceKeyRef.current = options.preferenceKey
+  const preferenceKey = options.preferenceKey
+  const applyPreferencesRef = useRef<(() => void) | null>(null)
+  const publishSignatureRef = useRef('')
 
   const selectAudio = useCallback((id: number) => {
     const hls = hlsRef.current
     if (!hls) return
-    hls.audioTrack = id
     const track = (hls.audioTracks ?? []).find(item => item.id === id)
+    if (!track) return
+    hls.audioTrack = id
+    publishSignatureRef.current = ''
     writeHlsPreferences(preferenceKeyRef.current, {
-      audioName: track?.name,
-      audioLang: track?.lang,
+      audioName: track.name,
+      audioLang: track.lang,
     })
   }, [])
 
   const selectQuality = useCallback((id: number | null) => {
     const hls = hlsRef.current
     if (!hls) return
+    if (id !== null && !hls.levels?.[id]) return
     hls.currentLevel = id === null ? -1 : id
+    publishSignatureRef.current = ''
     const level = id === null ? null : hls.levels?.[id]
-    writeHlsPreferences(preferenceKeyRef.current, { qualityHeight: level?.height ?? null })
+    writeHlsPreferences(preferenceKeyRef.current, {
+      qualityHeight: level?.height ?? null,
+      qualityBitrate: level?.bitrate ?? null,
+    })
   }, [])
 
   const publishAudio = useCallback(() => {
     const hls = hlsRef.current
     if (!hls) {
+      publishSignatureRef.current = ''
       audioCallbackRef.current?.(null)
       return
     }
-    const tracks = (hls.audioTracks ?? []).map(track => ({
+    const tracks = (hls.audioTracks ?? []).map((track, index) => ({
       id: track.id,
-      name: track.name || track.lang || `Audio ${track.id + 1}`,
+      name: track.name || track.lang || `Audio ${index + 1}`,
       lang: track.lang ?? '',
       default: Boolean(track.default),
       channels: track.channels,
@@ -96,11 +107,23 @@ export function useHlsPlayback(
       return { id: index, label, height, bitrate }
     })
     if (tracks.length < 2 && qualities.length < 2) {
-      audioCallbackRef.current?.(null)
+      if (publishSignatureRef.current !== 'null') {
+        publishSignatureRef.current = 'null'
+        audioCallbackRef.current?.(null)
+      }
       return
     }
     const selected = hls.audioTrack >= 0 ? hls.audioTrack : null
-    const selectedQuality = hls.currentLevel >= 0 ? hls.currentLevel : null
+    const manual = typeof hls.manualLevel === 'number' ? hls.manualLevel : hls.currentLevel
+    const selectedQuality = manual >= 0 ? manual : null
+    const signature = JSON.stringify({
+      tracks,
+      selected,
+      qualities,
+      selectedQuality,
+    })
+    if (signature === publishSignatureRef.current) return
+    publishSignatureRef.current = signature
     audioCallbackRef.current?.({
       tracks,
       selected,
@@ -114,7 +137,10 @@ export function useHlsPlayback(
   useEffect(() => {
     setHlsError(false)
     setHlsErrorDetails(null)
-    if (!isHls || !source) return
+    if (!isHls || !source) {
+      publishSignatureRef.current = ''
+      return
+    }
     const media = mediaRef.current
     if (!media) return
 
@@ -146,23 +172,33 @@ export function useHlsPlayback(
       const hls = new HlsRuntime({
         enableWorker: true,
         lowLatencyMode: false,
+        startFragPrefetch: true,
+        // The local transcode exposes a single variant; bandwidth probing only
+        // adds a startup round trip.
+        testBandwidth: false,
         backBufferLength: 30,
-        maxBufferLength: 60,
-        maxBufferSize: 120 * 1024 * 1024,
-        maxMaxBufferLength: 120,
+        maxBufferLength: 30,
+        maxBufferSize: 60 * 1000 * 1000,
+        maxMaxBufferLength: 60,
         capLevelToPlayerSize: true,
+        // EVENT playlists stay "live" to hls.js until ENDLIST. Keep the live
+        // edge far away so fast local ffmpeg output cannot trigger forward
+        // synchronizeToLiveEdge seeks while the user is watching from the start.
+        liveSyncDurationCount: 600,
+        liveMaxLatencyDurationCount: 1200,
         manifestLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 90_000,
-            maxLoadTimeMs: 120_000,
+            // Must outlast the server's 45 s transcode startup timeout.
+            maxTimeToFirstByteMs: 55_000,
+            maxLoadTimeMs: 60_000,
             timeoutRetry: {
-              maxNumRetry: 3,
+              maxNumRetry: 2,
               retryDelayMs: 200,
               maxRetryDelayMs: 1_000,
               backoff: 'linear',
             },
             errorRetry: {
-              maxNumRetry: 5,
+              maxNumRetry: 3,
               retryDelayMs: 300,
               maxRetryDelayMs: 2_000,
               backoff: 'linear',
@@ -171,16 +207,16 @@ export function useHlsPlayback(
         },
         playlistLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 60_000,
-            maxLoadTimeMs: 90_000,
+            maxTimeToFirstByteMs: 15_000,
+            maxLoadTimeMs: 25_000,
             timeoutRetry: {
-              maxNumRetry: 3,
+              maxNumRetry: 2,
               retryDelayMs: 200,
               maxRetryDelayMs: 1_000,
               backoff: 'linear',
             },
             errorRetry: {
-              maxNumRetry: 5,
+              maxNumRetry: 3,
               retryDelayMs: 300,
               maxRetryDelayMs: 2_000,
               backoff: 'linear',
@@ -189,16 +225,16 @@ export function useHlsPlayback(
         },
         fragLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 60_000,
-            maxLoadTimeMs: 180_000,
+            maxTimeToFirstByteMs: 20_000,
+            maxLoadTimeMs: 40_000,
             timeoutRetry: {
-              maxNumRetry: 5,
+              maxNumRetry: 3,
               retryDelayMs: 200,
               maxRetryDelayMs: 1_000,
               backoff: 'linear',
             },
             errorRetry: {
-              maxNumRetry: 8,
+              maxNumRetry: 4,
               retryDelayMs: 300,
               maxRetryDelayMs: 2_000,
               backoff: 'linear',
@@ -207,8 +243,30 @@ export function useHlsPlayback(
         },
       })
       hlsRef.current = hls
-      hls.loadSource(source)
-      hls.attachMedia(media)
+      publishSignatureRef.current = ''
+      let destroyed = false
+      let cleanupHandlers: (() => void) | null = null
+      const teardown = () => {
+        if (destroyed) return
+        destroyed = true
+        cleanupHandlers?.()
+        if (hlsRef.current === hls) hlsRef.current = null
+        publishSignatureRef.current = ''
+        audioCallbackRef.current?.(null)
+        try {
+          hls.destroy()
+        } catch {
+          // Ignore teardown failures after a fatal error.
+        }
+      }
+      cleanup = teardown
+      try {
+        hls.attachMedia(media)
+        hls.loadSource(source)
+      } catch (error) {
+        teardown()
+        throw error
+      }
       let lastMediaRecovery = 0
       const onError = (
         _event: string,
@@ -240,11 +298,19 @@ export function useHlsPlayback(
           .filter(Boolean)
           .join(' · ')
         fail(details || 'HLS playback failed')
+        teardown()
       }
       let appliedAudioPreference = false
       let appliedQualityPreference = false
+      let appliedPreferenceKey = preferenceKeyRef.current
       const applyPreferences = () => {
-        const saved = readHlsPreferences(preferenceKeyRef.current)
+        const currentKey = preferenceKeyRef.current
+        if (currentKey !== appliedPreferenceKey) {
+          appliedPreferenceKey = currentKey
+          appliedAudioPreference = false
+          appliedQualityPreference = false
+        }
+        const saved = readHlsPreferences(currentKey)
         if (!saved) return
         if (
           !appliedAudioPreference &&
@@ -257,29 +323,39 @@ export function useHlsPlayback(
           if (match) {
             appliedAudioPreference = true
             hls.audioTrack = match.id
-          } else if (tracks.length > 0) {
-            appliedAudioPreference = true
           }
         }
         if (
           !appliedQualityPreference &&
           Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
         ) {
-          if (saved.qualityHeight === null) {
+          const levels = hls.levels ?? []
+          const auto =
+            saved.qualityHeight === null &&
+            (saved.qualityBitrate === null || saved.qualityBitrate === undefined)
+          if (auto) {
             hls.currentLevel = -1
             appliedQualityPreference = true
           } else {
-            const levels = hls.levels ?? []
-            const index = levels.findIndex(level => level.height === saved.qualityHeight)
+            let index = -1
+            if (saved.qualityBitrate != null) {
+              index = levels.findIndex(
+                level =>
+                  (level.height ?? null) === (saved.qualityHeight ?? null) &&
+                  level.bitrate === saved.qualityBitrate,
+              )
+            }
+            if (index < 0 && saved.qualityHeight != null) {
+              index = levels.findIndex(level => level.height === saved.qualityHeight)
+            }
             if (index >= 0) {
               appliedQualityPreference = true
               hls.currentLevel = index
-            } else if (levels.length > 0) {
-              appliedQualityPreference = true
             }
           }
         }
       }
+      applyPreferencesRef.current = applyPreferences
       const onAudio = () => {
         applyPreferences()
         publishAudio()
@@ -289,17 +365,15 @@ export function useHlsPlayback(
       hls.on(HlsRuntime.Events.AUDIO_TRACKS_UPDATED, onAudio)
       hls.on(HlsRuntime.Events.AUDIO_TRACK_SWITCHED, onAudio)
       hls.on(HlsRuntime.Events.LEVEL_SWITCHED, onAudio)
-      cleanup = () => {
+      cleanupHandlers = () => {
         hls.off(HlsRuntime.Events.ERROR, onError)
         hls.off(HlsRuntime.Events.MANIFEST_PARSED, onAudio)
         hls.off(HlsRuntime.Events.AUDIO_TRACKS_UPDATED, onAudio)
         hls.off(HlsRuntime.Events.AUDIO_TRACK_SWITCHED, onAudio)
         hls.off(HlsRuntime.Events.LEVEL_SWITCHED, onAudio)
-        hlsRef.current = null
-        audioCallbackRef.current?.(null)
-        hls.destroy()
-        media.removeAttribute('src')
-        media.load()
+        if (applyPreferencesRef.current === applyPreferences) {
+          applyPreferencesRef.current = null
+        }
       }
     }
 
@@ -313,6 +387,13 @@ export function useHlsPlayback(
       cleanup?.()
     }
   }, [attempt, isHls, mediaRef, publishAudio, source])
+
+  // A track key can resolve after the HLS source started (catalog metadata
+  // arrives later); re-apply saved audio/quality preferences without
+  // rebuilding the Hls instance.
+  useEffect(() => {
+    applyPreferencesRef.current?.()
+  }, [preferenceKey])
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
 

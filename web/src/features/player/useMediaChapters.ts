@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { fetchMediaMeta, type MediaMetaTarget, transcodeMetaUrl } from '@/lib/mediaMeta'
+
 import type { PlaybackTrack } from './playbackTrack'
 
 export interface MediaChapter {
@@ -8,69 +10,41 @@ export interface MediaChapter {
   title: string
 }
 
-export function mediaMetaUrl(track: PlaybackTrack | null): string | null {
+export function mediaMetaTarget(track: PlaybackTrack | null): MediaMetaTarget | null {
   if (!track) return null
   if (track.source === 'download' && track.download) {
     if (!track.download.streamPath) return null
-    return `/api/transcode/download/${track.download.id}/meta`
+    return { source: 'download', id: String(track.download.id) }
   }
   if (track.source === 'library' && track.library) {
-    return `/api/transcode/library/${encodeURIComponent(track.library.id)}/meta`
+    return { source: 'library', id: track.library.id }
   }
   return null
 }
 
-interface MetaChapter {
-  startTime?: unknown
-  endTime?: unknown
-  title?: unknown
-}
-
-interface MetaResponse {
-  chapters?: unknown
+export function mediaMetaUrl(track: PlaybackTrack | null): string | null {
+  const target = mediaMetaTarget(track)
+  return target ? transcodeMetaUrl(target.source, target.id) : null
 }
 
 export function useMediaChapters(track: PlaybackTrack | null): MediaChapter[] {
-  const key = track?.key ?? ''
-  const streamPath = track?.streamPath ?? null
-  const url = mediaMetaUrl(track)
+  const target = mediaMetaTarget(track)
+  const targetKey = target ? `${target.source}:${target.id}` : ''
   const [chapters, setChapters] = useState<MediaChapter[]>([])
 
   useEffect(() => {
     setChapters([])
-    if (!url) return
-    const controller = new AbortController()
-    void fetch(url, { signal: controller.signal })
-      .then(async response => (response.ok ? ((await response.json()) as MetaResponse) : null))
-      .then(body => {
-        if (controller.signal.aborted || !body || !Array.isArray(body.chapters)) return
-        const next: MediaChapter[] = []
-        for (const [index, raw] of (body.chapters as MetaChapter[]).entries()) {
-          if (
-            typeof raw.startTime !== 'number' ||
-            !Number.isFinite(raw.startTime) ||
-            raw.startTime < 0
-          ) {
-            continue
-          }
-          const start = raw.startTime
-          const end =
-            typeof raw.endTime === 'number' && Number.isFinite(raw.endTime) && raw.endTime >= start
-              ? raw.endTime
-              : start
-          const title =
-            typeof raw.title === 'string' && raw.title.trim()
-              ? raw.title.trim()
-              : `Chapter ${index + 1}`
-          next.push({ start, end, title })
-        }
-        setChapters(next)
-      })
-      .catch(() => {
-        // Chapters are optional metadata.
-      })
-    return () => controller.abort()
-  }, [key, streamPath, url])
+    if (!target) return
+    let active = true
+    void fetchMediaMeta(target).then(meta => {
+      if (active && meta) setChapters(meta.chapters)
+    })
+    return () => {
+      active = false
+    }
+    // target is derived from targetKey; avoid refetching on HLS start offsets.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey])
 
   return chapters
 }

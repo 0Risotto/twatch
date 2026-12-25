@@ -30,14 +30,39 @@ const mockHls = vi.hoisted(() => {
     audioTracks: MockAudioTrack[] = []
     audioTrack = 0
     levels: Array<{ height?: number; width?: number; bitrate?: number }> = []
-    currentLevel = -1
+    private _currentLevel = -1
+    private _manualLevel = -1
+    config: Record<string, unknown> | undefined
+    callOrder: string[] = []
     handlers = new Map<string, Set<(event: string, data?: unknown) => void>>()
-    loadSource = vi.fn()
-    attachMedia = vi.fn()
+    loadSource = vi.fn(() => {
+      this.callOrder.push('loadSource')
+    })
+    attachMedia = vi.fn(() => {
+      this.callOrder.push('attachMedia')
+    })
     destroy = vi.fn()
 
-    constructor() {
+    constructor(config?: Record<string, unknown>) {
+      this.config = config
       MockHls.instances.push(this)
+    }
+
+    get currentLevel() {
+      return this._currentLevel
+    }
+
+    set currentLevel(value: number) {
+      this._currentLevel = value
+      this._manualLevel = value
+    }
+
+    get manualLevel() {
+      return this._manualLevel
+    }
+
+    simulateAutoLevel(level: number) {
+      this._currentLevel = level
     }
 
     on(event: string, handler: (event: string, data?: unknown) => void) {
@@ -220,5 +245,77 @@ describe('useHlsPlayback audio tracks', () => {
     act(() => controller?.selectQuality?.(0))
     const saved = JSON.parse(window.localStorage.getItem('twatch.hls-preferences') ?? '{}')
     expect(saved.Show.qualityHeight).toBe(720)
+  })
+
+  it('uses local-transcode friendly hls.js config and attaches before loading', async () => {
+    const mediaRef = videoRef()
+    renderHook(() => useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef))
+    const instance = await firstInstance()
+    expect(instance.callOrder).toEqual(['attachMedia', 'loadSource'])
+    expect(instance.config).toMatchObject({
+      enableWorker: true,
+      lowLatencyMode: false,
+      startFragPrefetch: true,
+      testBandwidth: false,
+      maxBufferLength: 30,
+      maxBufferSize: 60 * 1000 * 1000,
+      maxMaxBufferLength: 60,
+      liveSyncDurationCount: 600,
+      liveMaxLatencyDurationCount: 1200,
+    })
+    const manifest = (
+      instance.config?.manifestLoadPolicy as { default: { maxTimeToFirstByteMs: number } }
+    ).default
+    expect(manifest.maxTimeToFirstByteMs).toBeGreaterThan(45_000)
+  })
+
+  it('keeps Auto selected during adaptive level switches', async () => {
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, { onAudioController }),
+    )
+    const instance = await firstInstance()
+    instance.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+    await waitFor(() => expect(onAudioController).toHaveBeenCalled())
+    let controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    expect(controller?.selectedQuality).toBeNull()
+
+    act(() => {
+      instance.simulateAutoLevel(1)
+      instance.emit(mockHls.MockHls.Events.LEVEL_SWITCHED)
+    })
+    controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    expect(controller?.selectedQuality).toBeNull()
+
+    act(() => controller?.selectQuality?.(1))
+    act(() => instance.emit(mockHls.MockHls.Events.LEVEL_SWITCHED))
+    await waitFor(() => {
+      controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+      expect(controller?.selectedQuality).toBe(1)
+    })
+  })
+
+  it('destroys the Hls instance and clears the controller on fatal error', async () => {
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    const { result } = renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, { onAudioController }),
+    )
+    const instance = await firstInstance()
+    act(() =>
+      instance.emit(mockHls.MockHls.Events.ERROR, {
+        fatal: true,
+        type: 'networkError',
+        details: 'manifestLoadError',
+      }),
+    )
+    await waitFor(() => expect(result.current.hlsError).toBe(true))
+    expect(instance.destroy).toHaveBeenCalledTimes(1)
+    expect(onAudioController).toHaveBeenLastCalledWith(null)
   })
 })

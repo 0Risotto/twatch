@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { fetchMediaMeta, type MediaMetaTarget } from '@/lib/mediaMeta'
 import { nativeAudioTracksSupported } from '@/lib/useNativeAudioTracks'
 
 import type { PlaybackTrack } from './playbackTrack'
@@ -41,12 +42,12 @@ function needsProbe(track: PlaybackTrack | null): boolean {
   return extension === 'mp4' || extension === 'm4v'
 }
 
-function metaUrl(track: PlaybackTrack): string | null {
+function metaTarget(track: PlaybackTrack): MediaMetaTarget | null {
   if (track.source === 'download' && track.download) {
-    return `/api/transcode/download/${track.download.id}/meta`
+    return { source: 'download', id: String(track.download.id) }
   }
   if (track.source === 'library' && track.library) {
-    return `/api/transcode/library/${encodeURIComponent(track.library.id)}/meta`
+    return { source: 'library', id: track.library.id }
   }
   return null
 }
@@ -74,35 +75,12 @@ export function hlsUrlFor(
 }
 
 async function probe(track: PlaybackTrack): Promise<ProbeResult | null> {
-  const url = metaUrl(track)
-  if (!url) return EMPTY
-
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    if (!response.ok) return null
-    const body = (await response.json()) as { audioTracks?: unknown }
-    if (!Array.isArray(body.audioTracks)) return null
-    const tracks: DirectAudioTrack[] = body.audioTracks.flatMap(value => {
-      if (!value || typeof value !== 'object') return []
-      const candidate = value as Record<string, unknown>
-      if (typeof candidate.index !== 'number') return []
-      return [
-        {
-          index: candidate.index,
-          language: typeof candidate.language === 'string' ? candidate.language : null,
-          title: typeof candidate.title === 'string' ? candidate.title : null,
-          default: candidate.default === true,
-        },
-      ]
-    })
-    return { tracks, useHls: tracks.length > 1 && !NATIVE_AUDIO_TRACKS }
-  } catch {
-    return null
-  } finally {
-    window.clearTimeout(timeout)
-  }
+  const target = metaTarget(track)
+  if (!target) return EMPTY
+  const meta = await fetchMediaMeta(target, { timeoutMs: PROBE_TIMEOUT_MS })
+  if (!meta) return null
+  const tracks: DirectAudioTrack[] = meta.audioTracks
+  return { tracks, useHls: tracks.length > 1 && !NATIVE_AUDIO_TRACKS }
 }
 
 function signature(track: PlaybackTrack): string {
