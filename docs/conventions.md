@@ -30,9 +30,14 @@
 
 ## Nix and CI
 
-- Use the shared web build and source filter helpers.
+- Nix packaging lives in `nix/package.nix` and `nix/electron.nix`; keep the flake
+  outputs (`.#twatchd`, `.#twatch-electron`), versions, and source filters in
+  sync with the workspace and web build.
 - Keep one release version across every manifest; CI checks it.
-- Every commit must pass format, lint, tests, web checks, and Nix evaluation.
+- Every change must pass format, lint, tests, web checks, and generated API type
+  checks in GitHub Actions. The Nix workflow builds `.#twatchd` and
+  `.#twatch-electron` on pushes to `main`/tags and manual dispatch, not on pull
+  requests.
 
 ## Commits
 

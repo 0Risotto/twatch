@@ -20,7 +20,8 @@ contract handles playback.
 - Running native plugins.
 - Bundling an index or a content source.
 - A central remote media database.
-- A SQLite/FTS index before search performance requires it.
+- A full-text (FTS) search index before search performance requires it (the
+  Library uses SQLite for parsed metadata and grouping).
 - Book, comic, or music readers beyond the existing local file support.
 
 ## Three-layer model
@@ -471,8 +472,10 @@ list is included in the API response and shown as a warning in the UI.
 
 ## Local library
 
-The existing library scanner is the built-in local catalog source. It is not
-replaced by a database in the current implementation.
+The existing library scanner is the built-in local catalog source. Its parsed
+display metadata and grouping are persisted in SQLite at
+`$XDG_CONFIG_HOME/twatch/library.db` and served by `/api/library/groups`; catalog
+search still scans the filesystem and merges plugin results.
 
 - Catalog search merges matching video, audio, and book files with plugin results.
   Unmatched files remain standalone `local` items; matched files do not create
@@ -500,7 +503,7 @@ Future work:
 
 - EPUB rendering and document pagination
 - richer local metadata and sidecar support
-- add a persistent cache only when needed
+- full-text search (FTS) once metadata scale requires it
 
 ## Backend layers
 
@@ -526,26 +529,10 @@ web
 
 ## API
 
-```text
-GET  /api/plugins
-POST /api/plugins/rescan
-PATCH /api/plugins/{id}
-DELETE /api/plugins/{id}
-GET /api/plugins/{id}/settings
-PUT /api/plugins/{id}/settings
-POST /api/plugins/repository/preview
-POST /api/plugins/repository/install
-GET  /api/catalog/rows
-GET  /api/catalog/row?pluginId=&catalogId=&page=
-GET  /api/catalog/local?types=
-GET  /api/catalog/search?q=&types=&page=
-GET  /api/catalog/item?pluginId=&type=&id=
-GET  /api/catalog/releases?pluginId=&type=&id=&episodeId=
-POST /api/catalog/origin
-GET  /api/continue-watching
-GET  /api/playback
-GET  /api/plugins/ui
-```
+See [`web-api.md`](web-api.md) for the single route table, parameters, and
+response shapes. Catalog and plugin routes include `/api/plugins*`,
+`/api/catalog/rows|row|local|search|item|releases|origin`,
+`/api/continue-watching`, `/api/playback`, and `/api/plugins/ui`.
 
 ### Aggregated search and caching
 
@@ -568,7 +555,7 @@ removal, or settings changes. Covers remain cached persistently for 30 days.
 - **Library** page: SQLite-backed poster rows that double as watch history — one horizontal row per media category (Movies, TV Shows, Anime, Books, Music, Games), a filter box with search/source/link/sort and genre chips, clean poster cards with only the title underneath (no badges, indicators, progress bars, or descriptions on cards), and a Home-style detail dialog showing poster/metadata/genres/description plus episode lists with thumbnails, season switching, and Play/Delete/Remove history actions. Also includes thumbnail refresh, multi-select local/history removal, rescan, and clear history.
 - **Downloads** page: dedicated transfer management tab with search filter, active/seeding/completed/failed tabs, grouped torrent files, progress/speed/ETA/size metrics, pause/resume, remove with Keep files/Delete files, error display, seeding controls, multi-select clearing, sorting (largest/fastest/name), preview/copy/open-in-library actions, and failed download cleanup. Finished Watch streams are recognized as completed and kept on disk; only explicit Delete files removes media.
 - **Shared UI primitives**: consistent search inputs, toolbar selects, selection checkboxes, segmented tabs, panel/card radii, and modal chrome across Home, Search, Library, Downloads, Settings, Torrent, and Book views.
-- **Player**: direct and HLS playback share one chromeless surface; HLS transcode sessions can restart at the requested seek offset so downloaded/local files seek anywhere immediately while incomplete streams stay clamped to downloaded progress; direct failures fall back to compatibility HLS, high-frequency playback time is isolated from React context updates, transfer-stat snapshots are stabilized so progress ticks do not rerender the player, direct playback starts immediately while the optional audio-track probe runs, HLS transcoding uses short keyframe-aligned segments for faster startup/seeking, linked local episodes join a rich episode queue with thumbnails/overviews, next-up autoplay offers a 10-second countdown, settings expose HLS quality levels (manual-level aware), audio tracks, chapters, subtitle size/delay/background/outline (including ASS/JASSUB overrides), and a 0.25×–4× playback-speed slider with `[`/`]` stepping, `\` reset, live status announcements, and speed preservation across HLS/direct source swaps, retries, and watch-party drift correction; touch mode supports single/double tap, volume swipe, hold-for-speed (never lowering already-faster playback, non-persistent), dragged subtitle files, a `?` shortcuts overlay, mini-player edge snapping and keyboard focus, copyable playback error details, a dev diagnostics overlay, and remembered volume/rate/HLS/subtitle preferences per series/file. Watch parties share the same 0.25×–4× speed range and verify reported participant rates during readiness checks.
+- **Player**: direct and HLS playback share one chromeless surface; HLS transcode sessions can restart at the requested seek offset so downloaded/local files seek anywhere immediately while incomplete streams stay clamped to downloaded progress; direct failures fall back to compatibility HLS, high-frequency playback time is isolated from React context updates, transfer-stat snapshots are stabilized so progress ticks do not rerender the player, direct playback starts immediately while the optional audio-track probe runs, HLS transcoding uses short keyframe-aligned segments for faster startup/seeking, linked local episodes join a rich episode queue with thumbnails/overviews, next-up autoplay offers a 10-second countdown, the player settings overlay exposes HLS quality levels (manual-level aware), audio tracks, chapters, subtitle size/delay/background/outline (including ASS/JASSUB overrides), and a 0.25×–4× playback-speed slider with `[`/`]` stepping, `\` reset, live status announcements, and speed preservation across HLS/direct source swaps, retries, and watch-party drift correction; touch mode supports single/double tap, volume swipe, hold-for-speed (never lowering already-faster playback, non-persistent), dragged subtitle files, a `?` shortcuts overlay, mini-player edge snapping and keyboard focus, copyable playback error details, a dev diagnostics overlay, and remembered volume/rate/HLS/subtitle preferences per series/file. Watch parties share the same 0.25×–4× speed range and verify reported participant rates during readiness checks.
 - **Streaming**: ffprobe metadata and chapters are cached, next queued local episodes and HLS playlists are prefetched, and live stream selections include a lookahead for the next queued torrent file while librqbit prioritizes pieces around the current stream position.
 - **Search** page: the same shared search experience as Home, with query/type/filter state, URL-synced queries, Load more pagination, recent searches and recent filter chips, plugin status latencies, and item/release details. Both surfaces share one component and code path.
 - **Add torrent** dialog: opened from Home, History, or the command palette on any page; previews magnet/`.torrent` links and routes plain titles to Search.
@@ -695,7 +682,7 @@ repository code is fetched only when the user previews and installs it.
 
 ## Deferred decisions
 
-- Persistent local index (SQLite/FTS) and its migration path.
+- Full-text search (FTS) index beyond the current SQLite library metadata store (`library.db`).
 - Remote repository hosting and update policy.
 - Package signing and integrity verification.
 - Whether plugin code should run in a dedicated process rather than an embedded

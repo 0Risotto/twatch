@@ -1,6 +1,6 @@
 # twatch web API
 
-`twatchd` is a local-only Rust gateway. The SPA is static; every operation goes
+`twatchd` is a local-only Rust daemon. The SPA is static; every operation goes
 through this API.
 
 Default address: `http://127.0.0.1:7878`
@@ -46,6 +46,10 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
 | GET | `/api/library/{id}/thumbnail` | Cached JPEG frame thumbnail for local video/audio |
 | POST | `/api/library/delete` | `{ids}` — delete multiple library files and return a `DeleteReport` |
+| DELETE | `/api/library/{id}` | Delete one library file and return a `DeleteReport` |
+| POST | `/api/books/import` | `{url}` — download an HTTP(S) book into the downloads root and return its `LibraryEntry` |
+| GET | `/api/catalog/rows` | Manifest-declared catalog rows for enabled plugins |
+| GET | `/api/catalog/row` | `?pluginId=&catalogId=&page=&query=` — one plugin catalog row |
 | GET | `/api/catalog/local` | Unmatched local files as catalog items |
 | GET | `/api/catalog/search` | Aggregate plugin search with merged local files; returns `nextPage`, `failures`, and per-plugin `pluginStatuses` |
 | GET | `/api/catalog/item` | Full catalog item metadata |
@@ -62,11 +66,21 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/progress/reset` | `{source, url?, libraryId?}` — clear saved resume points for a history entry or local library item |
 | POST | `/api/history/watched` | `{url, watched}` — set watched state and clear resume points |
 | GET | `/api/playback` | Live playback session snapshots |
+| GET | `/api/plugins` | Installed plugins and capabilities |
+| POST | `/api/plugins/rescan` | Rescan the local plugin directory |
+| PATCH | `/api/plugins/{id}` | `{enabled}` — enable or disable a plugin |
+| DELETE | `/api/plugins/{id}` | Remove an installed plugin |
+| GET | `/api/plugins/{id}/settings` | Effective plugin settings |
+| PUT | `/api/plugins/{id}/settings` | `{values}` — save plugin settings |
+| POST | `/api/plugins/repository/preview` | `{url}` — preview repository manifests and permissions |
+| POST | `/api/plugins/repository/install` | `{url, pluginIds}` — install selected plugins |
 | GET | `/api/plugins/ui` | Declarative UI slots currently owned by plugins |
 | GET | `/api/themes` | 56 built-in theme variants (28 bases × dark/light) |
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
-| GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, `uploadLimitKib` (0 = unlimited), `streamBufferMib` (8–2048), and `seedRatioLimit` (0 = no limit) |
+| GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, `uploadLimitKib` (0 = unlimited), `streamBufferMib` (8–2048), `seedRatioLimit` (0 = no limit), `watchPartyEnabled`, `publicPartyLinksEnabled`, and `publicBaseUrl` |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
+| GET | `/api/transcode/download/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a download file |
+| GET | `/api/transcode/library/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a library file |
 | GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
 | GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file |
 | POST | `/api/transcode/download/{id}/lease` | `{clientId}` — renew a client's transcode lease |
@@ -76,6 +90,15 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/transcode/library/{id}/release` | `{clientId}` — release a library transcode lease |
 | POST | `/api/transcode/library/{id}/stop` | Force-stop a library transcode session |
 | GET | `/api/subtitles/{torrentId}/{fileIndex}` | SRT/ASS/SSA/VTT as WebVTT (or `?format=raw`) |
+| GET | `/api/embedded-subtitles/{kind}/{id}` | List embedded subtitle streams for a download or library item (`kind` is `download` or `library`) |
+| GET | `/api/embedded-subtitles/{kind}/{id}/{streamIndex}` | Extract an embedded subtitle stream as WebVTT (or `?format=raw`) |
+| POST | `/api/system/open-folder` | `{target}` — open the `downloads`, `config`, `plugins`, `tunnels`, or `session` folder |
+
+Watch party routes (`/api/party/*`, `/api/party/guest/*`) are listed under
+[Watch parties](#watch-parties-app-to-app-metadata-only); tunnel routes
+(`/api/tunnel/*`) are under [Managed tunnel adapters](#managed-tunnel-adapters).
+Static routes serve the SPA shell: `/`, `/assets/*`, `/favicon.svg`,
+`/theme-boot.js`, and `/tv_ghost_logo.svg`.
 
 All response bodies are camelCase JSON. Errors use:
 
@@ -187,10 +210,12 @@ VTT). The SPA feeds ASS/SSA directly to libass via JASSUB for styled rendering
 and keeps the default WebVTT form as a native `<track>` fallback. SRT and VTT
 use the native WebVTT track path.
 
-No external subtitle provider is contacted. `DownloadSnapshot.subtitles` lists
-the torrent's convertible subtitle files, and the SPA matches them to the
-playing video by episode tag or base name, then attaches them as native
-`<track kind="subtitles">` elements. The player has an Off / track selector,
+No external subtitle provider is contacted. The SPA also lets the user load
+local subtitle files via the file picker or drag-and-drop and remembers them
+per playback item in browser storage; they are never uploaded.
+`DownloadSnapshot.subtitles` lists the torrent's convertible subtitle files,
+and the SPA matches them to the playing video by episode tag or base name, then
+attaches them as native `<track kind="subtitles">` elements. The player has an Off / track selector,
 per-torrent track memory, a ±0.1 s / ±1 s delay control, and three cue sizes.
 Delay is applied to the loaded VTT cues, so it works with the native renderer.
 
