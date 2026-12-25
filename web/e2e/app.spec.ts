@@ -60,15 +60,13 @@ test('shows bundled release notes from Settings about', async ({ page }) => {
   await expect(
     page.getByText('Automatic updates are available in the packaged desktop app.'),
   ).toBeVisible()
-  const current = page.getByRole('button', { name: /v0\.4\.7/ })
+  const current = page.getByRole('button', { name: /v0\.4\.8/ })
   await expect(current).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText(/This release unifies playback speed controls/)).toBeVisible()
-  const previous = page.getByRole('button', { name: /v0\.4\.6/ })
+  await expect(page.getByText(/This release fixes an HLS playback jump/)).toBeVisible()
+  const previous = page.getByRole('button', { name: /v0\.4\.7/ })
   await expect(previous).toHaveAttribute('aria-expanded', 'false')
   await previous.click()
-  await expect(
-    page.getByText(/This release makes watch parties reliable for HLS and transcoded media/),
-  ).toBeVisible()
+  await expect(page.getByText(/This release unifies playback speed controls/)).toBeVisible()
 })
 
 test('redirects retired history URLs to the library', async ({ page }) => {

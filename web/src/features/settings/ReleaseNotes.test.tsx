@@ -10,8 +10,8 @@ afterEach(cleanup)
 describe('ReleaseNotes', () => {
   it('sorts bundled notes newest first and includes the current release', () => {
     expect(RELEASE_NOTES.length).toBeGreaterThan(1)
-    expect(RELEASE_NOTES[0]?.version).toBe('0.4.7')
-    expect(RELEASE_NOTES.some(note => note.version === '0.4.7')).toBe(true)
+    expect(RELEASE_NOTES[0]?.version).toBe('0.4.8')
+    expect(RELEASE_NOTES.some(note => note.version === '0.4.8')).toBe(true)
     const versions = RELEASE_NOTES.map(note => note.version)
     expect(versions).toEqual(
       [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
@@ -19,30 +19,30 @@ describe('ReleaseNotes', () => {
   })
 
   it('expands the installed release by default and toggles older releases', () => {
-    render(<ReleaseNotes currentVersion="0.4.7" />)
+    render(<ReleaseNotes currentVersion="0.4.8" />)
 
-    const current = screen.getByRole('button', { name: /v0\.4\.7/ })
+    const current = screen.getByRole('button', { name: /v0\.4\.8/ })
     expect(current).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Installed')).toBeInTheDocument()
-    expect(screen.getByText(/This release unifies playback speed controls/)).toBeInTheDocument()
-    expect(document.querySelector('strong')?.textContent).toBe('Playback speed controls')
+    expect(screen.getByText(/This release fixes an HLS playback jump/)).toBeInTheDocument()
+    expect(document.querySelector('strong')?.textContent).toBe(
+      'No more forward skips during playback',
+    )
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.6/ })
+    const previous = screen.getByRole('button', { name: /v0\.4\.7/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     expect(
-      screen.queryByText(/This release makes watch parties reliable for HLS and transcoded media/),
+      screen.queryByText(/This release unifies playback speed controls/),
     ).not.toBeInTheDocument()
 
     fireEvent.click(previous)
     expect(previous).toHaveAttribute('aria-expanded', 'true')
-    expect(
-      screen.getByText(/This release makes watch parties reliable for HLS and transcoded media/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/This release unifies playback speed controls/)).toBeInTheDocument()
     expect(current).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('renders links as safe external links without raw markdown', () => {
-    render(<ReleaseNotes currentVersion="0.4.7" />)
+    render(<ReleaseNotes currentVersion="0.4.8" />)
 
     const links = screen.getAllByRole('link')
     expect(links.length).toBeGreaterThan(0)

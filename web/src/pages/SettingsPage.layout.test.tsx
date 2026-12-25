@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.4.7',
+  version: '0.4.8',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,22 +167,20 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.4.7' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.4.8' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.4\.7/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.4\.8/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
-    expect(screen.getByText(/This release unifies playback speed controls/)).toBeInTheDocument()
+    expect(screen.getByText(/This release fixes an HLS playback jump/)).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.6/ })
+    const previous = screen.getByRole('button', { name: /v0\.4\.7/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
     expect(
-      await screen.findByText(
-        /This release makes watch parties reliable for HLS and transcoded media/,
-      ),
+      await screen.findByText(/This release unifies playback speed controls/),
     ).toBeInTheDocument()
   })
 })
