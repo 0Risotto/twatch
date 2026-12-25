@@ -6,6 +6,7 @@
 pub mod books;
 pub mod covers;
 pub mod embedded_subtitles;
+pub mod keyed_lock;
 pub mod library;
 pub mod media;
 pub mod module;

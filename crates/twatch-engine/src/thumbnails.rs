@@ -1,14 +1,15 @@
 //! On-demand cached thumbnails for local library media.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use twatch_core::domain::common::hash::Fnv1a64;
+
+use crate::keyed_lock::KeyedLock;
 
 const MAX_CONCURRENT_JOBS: usize = 2;
 const POSTER_CACHE_VERSION: &str = "poster-v2";
@@ -17,7 +18,7 @@ const FFMPEG_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct ThumbnailService {
     root: PathBuf,
     semaphore: Arc<Semaphore>,
-    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    locks: KeyedLock,
 }
 
 impl ThumbnailService {
@@ -27,7 +28,7 @@ impl ThumbnailService {
         Self {
             root,
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_JOBS)),
-            locks: Mutex::new(HashMap::new()),
+            locks: KeyedLock::new(),
         }
     }
 
@@ -69,13 +70,7 @@ impl ThumbnailService {
             return Ok(destination);
         }
 
-        let lock = {
-            let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-            locks
-                .entry(key.clone())
-                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-                .clone()
-        };
+        let lock = self.locks.lock_for(&key);
         let _guard = lock.lock().await;
         if destination.is_file() {
             return Ok(destination);

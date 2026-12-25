@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
+use crate::keyed_lock::KeyedLock;
 use crate::media::bearer_header;
 
 const TRANSCODE_START_TIMEOUT: Duration = Duration::from_secs(45);
@@ -74,7 +75,7 @@ pub struct TranscodeService {
     root: PathBuf,
     sessions: Mutex<HashMap<String, Session>>,
     probes: ProbeCache,
-    key_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    key_locks: KeyedLock,
     download_keys: Mutex<HashMap<u64, String>>,
     hardware_encoder: Mutex<Option<Option<HardwareEncoder>>>,
 }
@@ -89,7 +90,7 @@ impl TranscodeService {
             root,
             sessions: Mutex::new(HashMap::new()),
             probes: ProbeCache::default(),
-            key_locks: Mutex::new(HashMap::new()),
+            key_locks: KeyedLock::new(),
             download_keys: Mutex::new(HashMap::new()),
             hardware_encoder: Mutex::new(None),
         }
@@ -119,9 +120,8 @@ impl TranscodeService {
         detected
     }
 
-    async fn key_lock(&self, key: &str) -> Arc<Mutex<()>> {
-        let mut locks = self.key_locks.lock().await;
-        locks.entry(key.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
+    fn key_lock(&self, key: &str) -> Arc<Mutex<()>> {
+        self.key_locks.lock_for(key)
     }
 
     async fn cached_probe(
@@ -161,7 +161,7 @@ impl TranscodeService {
         }
         let start_seconds =
             if start_seconds.is_finite() && start_seconds > 0.0 { start_seconds } else { 0.0 };
-        let key_lock = self.key_lock(key).await;
+        let key_lock = self.key_lock(key);
         let _key_guard = key_lock.lock().await;
         let dir = self.root.join(key);
 

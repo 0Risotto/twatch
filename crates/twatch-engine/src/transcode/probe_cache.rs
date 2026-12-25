@@ -1,10 +1,10 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::Mutex;
 
+use crate::keyed_lock::KeyedLock;
 use crate::media::bearer_header;
 
 use super::{TRANSCODE_MAX_PROBE_CACHE, TRANSCODE_PROBE_TTL};
@@ -81,7 +81,7 @@ struct CachedProbe {
 #[derive(Default)]
 pub(super) struct ProbeCache {
     entries: Mutex<HashMap<String, CachedProbe>>,
-    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    locks: KeyedLock,
 }
 
 impl ProbeCache {
@@ -97,10 +97,7 @@ impl ProbeCache {
         // Manifest, metadata, and transcode startup can all request a probe for
         // the same source at once. Serialize them so ffprobe runs once instead
         // of racing duplicate probes that delay playback startup.
-        let probe_lock = {
-            let mut locks = self.locks.lock().await;
-            locks.entry(input_url.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
-        };
+        let probe_lock = self.locks.lock_for(input_url);
         let _probe_guard = probe_lock.lock().await;
         {
             let now = Instant::now();
