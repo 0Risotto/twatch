@@ -9,6 +9,21 @@ import { api } from '@/lib/api'
 import { useCover } from '@/lib/covers'
 import { mediaKind } from '@/lib/fileIcons'
 import { onLiveFrame, sendLiveMessage } from '@/lib/liveSocket'
+import {
+  applyRate,
+  applyTransientRate,
+  clampRate,
+  emitPlayerHud,
+  isTransientRate,
+  LOCAL_RATE_BOUNDS,
+  rateLimitText,
+} from '@/lib/playbackRate'
+import {
+  DOWNLOAD_HEARTBEAT_INTERVAL_MS,
+  PREPARE_TIMEOUT_MS,
+  preparePollDelay,
+  TRANSCODE_LEASE_INTERVAL_MS,
+} from '@/lib/streamTiming'
 import { useHlsDuration } from '@/lib/useHlsDuration'
 
 import { useAppStore } from '@/store/app'
@@ -206,6 +221,18 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     const wasHls = probeWasHls.current
     probeWasHls.current = directAudio.useHls
     if (!directAudio.useHls || wasHls || !track) return
+    const media = mediaRef.current
+    const rate =
+      media && Number.isFinite(media.playbackRate) && !isTransientRate(media)
+        ? clampRate(media.playbackRate)
+        : (rawPlayerRef.current?.state.rate ?? 1)
+    const paused = media
+      ? media.paused
+      : (rawPlayerRef.current?.state.paused ?? restoredPauseRef.current)
+    hlsRestartRateRef.current = rate
+    hlsPauseAfterRestartRef.current = paused
+    hlsRestartPausedRef.current = paused
+    setHlsRestartPaused(paused)
     const resumeAt = rawPlayerRef.current?.clock.getSnapshot().currentTime ?? 0
     if (resumeAt > 5) {
       resumeSuppressedRef.current = true
@@ -226,11 +253,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     const heartbeat = () => {
       if (!cancelled) void api.heartbeatDownload(id).catch(() => {})
     }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') heartbeat()
+    }
     heartbeat()
-    const interval = window.setInterval(heartbeat, 25_000)
+    const interval = window.setInterval(heartbeat, DOWNLOAD_HEARTBEAT_INTERVAL_MS)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [download?.id, download?.isStreaming])
 
@@ -313,15 +345,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const media = mediaRef.current
-    if (!media) return
     if (hlsPauseAfterRestartRef.current) {
       hlsPauseAfterRestartRef.current = false
-      media.pause()
+      media?.pause()
     }
     const rate = hlsRestartRateRef.current
     if (rate !== null) {
       hlsRestartRateRef.current = null
-      if (Number.isFinite(rate) && rate > 0) media.playbackRate = rate
+      if (Number.isFinite(rate) && rate > 0) {
+        if (rawPlayerRef.current?.syncRate) rawPlayerRef.current.syncRate(rate)
+        else applyRate(media, rate)
+      }
     }
     hlsPendingSeekRef.current = null
   }, [streamUrl])
@@ -352,14 +386,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     const release = (keepalive = false) => {
       void api.releaseTranscode(source, transcodeId, clientId, { keepalive }).catch(() => {})
     }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') lease()
+    }
     lease()
-    const timer = window.setInterval(lease, 20_000)
+    const timer = window.setInterval(lease, TRANSCODE_LEASE_INTERVAL_MS)
     const onPageHide = () => release(true)
     window.addEventListener('pagehide', onPageHide)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelled = true
       window.clearInterval(timer)
       window.removeEventListener('pagehide', onPageHide)
+      document.removeEventListener('visibilitychange', onVisible)
       release()
     }
   }, [clientId, transcodeId, transcodeSource])
@@ -387,7 +426,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       let resumeRequested = false
       let attempts = 0
       try {
-        const deadline = Date.now() + 30_000
+        const deadline = Date.now() + PREPARE_TIMEOUT_MS
         let entry = useAppStore.getState().downloads.find(item => item.id === id)
         if (!entry) {
           const list = await api.downloads()
@@ -408,7 +447,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             return
           }
           attempts += 1
-          await new Promise(resolve => setTimeout(resolve, attempts <= 10 ? 150 : 400))
+          await new Promise(resolve => setTimeout(resolve, preparePollDelay(attempts)))
           if (cancelled) return
           const list = await api.downloads()
           if (cancelled) return
@@ -591,6 +630,18 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const hlsActiveRef = useRef(hlsActive)
   hlsActiveRef.current = hlsActive
+  const partySetRate = useCallback((rate: number, options?: { transient?: boolean }) => {
+    if (!Number.isFinite(rate)) return
+    if (options?.transient) {
+      applyTransientRate(mediaRef.current, rate, {
+        restoreRate: rawPlayerRef.current?.state.rate ?? 1,
+        bounds: LOCAL_RATE_BOUNDS,
+      })
+      return
+    }
+    if (rawPlayerRef.current?.syncRate) rawPlayerRef.current.syncRate(rate)
+    else applyRate(mediaRef.current, rate)
+  }, [])
   const partyGetPosition = useCallback(() => {
     const media = mediaRef.current
     const pending = hlsPendingSeekRef.current
@@ -607,8 +658,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     performSeekRef.current(target, options)
   }, [])
   const partyPlayback = useMemo(
-    () => ({ getPosition: partyGetPosition, seekTo: partySeekTo }),
-    [partyGetPosition, partySeekTo],
+    () => ({ getPosition: partyGetPosition, seekTo: partySeekTo, setRate: partySetRate }),
+    [partyGetPosition, partySeekTo, partySetRate],
   )
   const party = useWatchParty({ clientId, track, mediaRef, switchTo, playback: partyPlayback })
   partyRef.current = party
@@ -750,7 +801,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       hlsOffsetRef.current = resumeAt
       setHlsOffset(resumeAt)
     }
-    const paused = restoredPauseRef.current
+    const media = mediaRef.current
+    const rate =
+      media && Number.isFinite(media.playbackRate) && !isTransientRate(media)
+        ? clampRate(media.playbackRate)
+        : (rawPlayerRef.current?.state.rate ?? 1)
+    hlsRestartRateRef.current = rate
+    const paused = media
+      ? media.paused
+      : (rawPlayerRef.current?.state.paused ?? false) || restoredPauseRef.current
     hlsPauseAfterRestartRef.current = paused
     hlsRestartPausedRef.current = paused
     setHlsRestartPaused(paused)
@@ -784,7 +843,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const applyOptions = (element: HTMLMediaElement | null) => {
         if (!options || !element) return
         const rate = options.rate ?? element.playbackRate
-        if (Number.isFinite(rate) && rate > 0) element.playbackRate = rate
+        if (Number.isFinite(rate) && rate > 0) {
+          applyRate(element, rate)
+          rawPlayerRef.current?.syncRate(rate)
+        }
         if (options.paused) {
           element.pause()
         } else if (element.paused) {
@@ -803,25 +865,20 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         resumeSuppressedRef.current = true
         setResumeSuppressed(true)
         if (shouldRestartHls(bounded)) {
-          const hasStarted = rawPlayerRef.current?.diagnostics.timeToFirstFrameMs != null
-          const mediaReady = Boolean(media && media.readyState >= 2)
           const paused =
             options?.paused ??
-            (hlsRestartPausedRef.current
-              ? true
-              : hasStarted
-                ? mediaReady
-                  ? Boolean(media?.paused)
-                  : false
-                : restoredPauseRef.current)
+            (media ? media.paused : hlsRestartPausedRef.current || restoredPauseRef.current)
           const rate =
-            options?.rate ?? (media && Number.isFinite(media.playbackRate) ? media.playbackRate : 1)
-          hlsRestartRateRef.current = rate
+            options?.rate ??
+            (media && Number.isFinite(media.playbackRate) && !isTransientRate(media)
+              ? media.playbackRate
+              : (rawPlayerRef.current?.state.rate ?? 1))
+          hlsRestartRateRef.current = clampRate(rate)
           const pendingSeek = { target: bounded, media }
           hlsPendingSeekRef.current = pendingSeek
           window.setTimeout(() => {
             if (hlsPendingSeekRef.current === pendingSeek) hlsPendingSeekRef.current = null
-          }, 0)
+          }, 5_000)
           hlsPauseAfterRestartRef.current = paused
           hlsRestartPausedRef.current = paused
           setHlsRestartPaused(paused)
@@ -1000,11 +1057,21 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         requestSeek(target)
       },
       setRate: (rate: number) => {
+        if (!Number.isFinite(rate)) return
+        const next = clampRate(rate)
         if (partyRef.current?.hasMedia) {
-          partyRef.current.requestRate(rate)
+          partyRef.current.requestRate(next)
           return
         }
-        player.setRate(rate)
+        player.setRate(next)
+      },
+      previewRate: (rate: number) => {
+        if (partyRef.current?.hasMedia) return
+        player.previewRate(rate)
+      },
+      endPreview: () => {
+        if (partyRef.current?.hasMedia) return
+        player.endPreview()
       },
     }),
     [hlsActive, hlsDuration, mediaRef, player, requestSeek],
@@ -1080,7 +1147,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     next: playNext,
     prev: playPrev,
     setRate: policyPlayer.setRate,
-    rate: () => mediaRef.current?.playbackRate ?? 1,
+    rate: () => player.state.rate,
+    rateBounds: LOCAL_RATE_BOUNDS,
+    rateRepeat: !party.hasMedia,
+    onRateLimit: (direction, bounds) => emitPlayerHud(rateLimitText(direction, bounds)),
   })
 
   useEffect(() => {
@@ -1153,28 +1223,31 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const dockActive = Boolean(track && streamUrl && (audio || inlineVideo || transcodePath))
 
+  const liveMedia = useMemo(() => {
+    if (!track) return null
+    return {
+      id: track.key,
+      source: track.source,
+      title: track.title,
+      filename: track.media.filename,
+      kind: track.media.kind,
+      torrentName: track.torrentName,
+      fileIndex: track.fileIndex,
+      queue: track.queue.map(file => ({
+        index: file.index,
+        name: file.name,
+        size: file.size,
+      })),
+    }
+  }, [track])
+
   const liveSnapshot = useMemo<PlaybackSnapshot>(() => {
     const state = player.state
     return {
       clientId,
       sessionId: track?.key ?? 'idle',
       active: dockActive,
-      media: track
-        ? {
-            id: track.key,
-            source: track.source,
-            title: track.title,
-            filename: track.media.filename,
-            kind: track.media.kind,
-            torrentName: track.torrentName,
-            fileIndex: track.fileIndex,
-            queue: track.queue.map(file => ({
-              index: file.index,
-              name: file.name,
-              size: file.size,
-            })),
-          }
-        : null,
+      media: liveMedia,
       position: 0,
       duration: state.duration,
       paused: state.paused,
@@ -1191,7 +1264,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       subtitleTrack: subtitles.selected,
       updatedAtMs: 0,
     }
-  }, [clientId, dockActive, player.state, subtitles.selected, track])
+  }, [
+    clientId,
+    dockActive,
+    liveMedia,
+    player.state,
+    subtitles.selected,
+    track?.key,
+    track?.download?.totalSize,
+  ])
   const liveSnapshotRef = useRef(liveSnapshot)
   liveSnapshotRef.current = liveSnapshot
 
@@ -1216,18 +1297,38 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    let wasActive = false
+    const liveSignature = (snapshot: PlaybackSnapshot) =>
+      [
+        snapshot.active ? 1 : 0,
+        snapshot.sessionId,
+        snapshot.media?.id ?? '',
+        snapshot.media?.queue.length ?? 0,
+        snapshot.position.toFixed(3),
+        snapshot.duration.toFixed(3),
+        snapshot.paused ? 1 : 0,
+        snapshot.buffering ? 1 : 0,
+        snapshot.rate,
+        snapshot.volume,
+        snapshot.muted ? 1 : 0,
+        snapshot.buffered
+          .map(range => `${range.start.toFixed(2)}-${range.end.toFixed(2)}`)
+          .join(','),
+        snapshot.downloadedBytes ?? '',
+        snapshot.totalBytes ?? '',
+        snapshot.downloadProgress ?? '',
+        snapshot.downloadSpeed ?? '',
+        snapshot.peers ?? '',
+        snapshot.subtitleTrack ?? '',
+        snapshot.media?.fileIndex ?? '',
+      ].join('|')
     let lastSignature = ''
-    let lastSentAt = 0
     const send = (force = false) => {
       const snapshot = buildLiveSnapshot()
-      if (!force && !snapshot.active && !wasActive) return
-      const signature = JSON.stringify({ ...snapshot, updatedAtMs: 0 })
-      const now = Date.now()
-      if (!force && signature === lastSignature && now - lastSentAt < 1_000) return
-      wasActive = snapshot.active
+      if (!force && !snapshot.active && lastSignature === '') return
+      const signature = liveSignature(snapshot)
+      if (!force && signature === lastSignature) return
       lastSignature = signature
-      lastSentAt = now
+      const now = Date.now()
       sendLiveMessage({
         type: 'playback.state',
         state: { ...snapshot, updatedAtMs: now },

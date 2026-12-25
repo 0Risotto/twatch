@@ -8,9 +8,9 @@ import type { LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 
-import { PlayerPage } from '@/pages/PlayerPage'
+import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
-import { PlaybackProvider } from './PlaybackProvider'
+import { PlayerPage } from './PlayerPage'
 
 import { mediaForFiles } from '@/test/fixtures'
 

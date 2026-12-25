@@ -16,7 +16,14 @@ function touchEvent(x: number, y: number, target: EventTarget = document.body) {
   } as unknown as ReactTouchEvent<HTMLElement>
 }
 
-function setup(overrides: { getRate?: () => number } = {}) {
+function setup(
+  overrides: {
+    getRate?: () => number
+    canHold?: boolean
+    previewRate?: (rate: number) => void
+    endPreview?: () => void
+  } = {},
+) {
   const actions = {
     enabled: true,
     toggle: vi.fn(),
@@ -25,6 +32,9 @@ function setup(overrides: { getRate?: () => number } = {}) {
     setVolume: vi.fn(),
     getRate: overrides.getRate ?? vi.fn(() => 1),
     setRate: vi.fn(),
+    previewRate: overrides.previewRate,
+    endPreview: overrides.endPreview,
+    canHold: overrides.canHold,
   }
   return { actions, ...renderHook(() => usePlayerTouchGestures(actions)) }
 }
@@ -122,5 +132,104 @@ describe('usePlayerTouchGestures', () => {
     })
     expect(actions.toggle).not.toHaveBeenCalled()
     button.remove()
+  })
+
+  it('uses preview callbacks for a hold without persisting it', () => {
+    vi.useFakeTimers()
+    const previewRate = vi.fn()
+    const endPreview = vi.fn()
+    const { actions, result } = setup({
+      getRate: () => 1.25,
+      previewRate,
+      endPreview,
+    })
+    act(() => {
+      result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    expect(previewRate).toHaveBeenCalledWith(2)
+    expect(actions.setRate).not.toHaveBeenCalled()
+    act(() => result.current.handlers.onTouchEnd())
+    expect(endPreview).toHaveBeenCalledTimes(1)
+    expect(actions.toggle).not.toHaveBeenCalled()
+  })
+
+  it('never lowers an already faster rate on long press', () => {
+    vi.useFakeTimers()
+    const previewRate = vi.fn()
+    const endPreview = vi.fn()
+    const { result } = setup({
+      getRate: () => 3,
+      previewRate,
+      endPreview,
+    })
+    act(() => {
+      result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    expect(previewRate).not.toHaveBeenCalled()
+    expect(result.current.feedback).toBe('3× speed')
+    act(() => result.current.handlers.onTouchEnd())
+    expect(endPreview).not.toHaveBeenCalled()
+  })
+
+  it('restores a hold on blur, multi-touch, and unmount', () => {
+    vi.useFakeTimers()
+    const first = setup({
+      getRate: () => 1.5,
+      previewRate: vi.fn(),
+      endPreview: vi.fn(),
+    })
+    act(() => {
+      first.result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    act(() => window.dispatchEvent(new Event('blur')))
+    expect(first.actions.endPreview).toHaveBeenCalledTimes(1)
+
+    const second = setup({
+      getRate: () => 1.5,
+      previewRate: vi.fn(),
+      endPreview: vi.fn(),
+    })
+    act(() => {
+      second.result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    const multi = {
+      ...touchEvent(210, 160),
+      touches: [
+        { clientX: 200, clientY: 150 },
+        { clientX: 240, clientY: 190 },
+      ],
+    } as unknown as ReactTouchEvent<HTMLElement>
+    act(() => second.result.current.handlers.onTouchStart(multi))
+    expect(second.actions.endPreview).toHaveBeenCalledTimes(1)
+
+    const third = setup({
+      getRate: () => 1.5,
+      previewRate: vi.fn(),
+      endPreview: vi.fn(),
+    })
+    act(() => {
+      third.result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    third.unmount()
+    expect(third.actions.endPreview).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks hold when the watch party controls speed', () => {
+    vi.useFakeTimers()
+    const previewRate = vi.fn()
+    const { actions, result } = setup({ canHold: false, previewRate })
+    act(() => {
+      result.current.handlers.onTouchStart(touchEvent(200, 150))
+      vi.advanceTimersByTime(520)
+    })
+    expect(previewRate).not.toHaveBeenCalled()
+    expect(result.current.feedback).toBe('Watch party controls speed')
+    act(() => result.current.handlers.onTouchEnd())
+    expect(actions.toggle).not.toHaveBeenCalled()
   })
 })

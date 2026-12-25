@@ -319,6 +319,8 @@ export function useSubtitleTracks(
   const jassubRef = useRef<JASSUBType | null>(null)
   const timingOffsetRef = useRef(offset - delay)
   timingOffsetRef.current = offset - delay
+  const restoredPreferenceRef = useRef<string | null>(null)
+  const preferenceDirtyRef = useRef(false)
 
   const selectedTrack = tracks.find(track => track.name === selected) ?? null
   const selectedIndex = selectedTrack?.index ?? null
@@ -367,11 +369,19 @@ export function useSubtitleTracks(
     setAssFailed(false)
   }, [selected, selectedExtension, selectedExternalContent, streamPath, torrentId])
 
-  // Restore the last choice for this series or file.
+  // Restore the last choice for this series or file once per key; later
+  // asynchronous track discovery must not clobber in-session user changes.
   useEffect(() => {
     if (!preferenceKey || tracks.length === 0) {
       setSelected(null)
       return
+    }
+    if (restoredPreferenceRef.current === preferenceKey && preferenceDirtyRef.current) {
+      return
+    }
+    if (restoredPreferenceRef.current !== preferenceKey) {
+      restoredPreferenceRef.current = preferenceKey
+      preferenceDirtyRef.current = false
     }
     const current = tracksRef.current
     const saved = readStore()[preferenceKey]
@@ -576,6 +586,14 @@ export function useSubtitleTracks(
       video.addEventListener('loadeddata', resize)
       video.addEventListener('canplay', resize)
       video.addEventListener('playing', resize)
+      // JASSUB's on-demand renderer only listens to requestVideoFrameCallback;
+      // explicitly resync its clock/rate on rate and transport transitions.
+      const resyncClock = () => syncAssClock(active, video, timingOffsetRef.current)
+      video.addEventListener('ratechange', resyncClock)
+      video.addEventListener('play', resyncClock)
+      video.addEventListener('pause', resyncClock)
+      video.addEventListener('seeking', resyncClock)
+      video.addEventListener('seeked', resyncClock)
       const onReady = () => {
         resize()
         applyAssStyleRef.current(active)
@@ -592,6 +610,11 @@ export function useSubtitleTracks(
         video.removeEventListener('loadeddata', resize)
         video.removeEventListener('canplay', resize)
         video.removeEventListener('playing', resize)
+        video.removeEventListener('ratechange', resyncClock)
+        video.removeEventListener('play', resyncClock)
+        video.removeEventListener('pause', resyncClock)
+        video.removeEventListener('seeking', resyncClock)
+        video.removeEventListener('seeked', resyncClock)
         active?.removeEventListener('ready', onReady)
         active?.removeEventListener('error', fail)
         try {
@@ -708,16 +731,37 @@ export function useSubtitleTracks(
     writeStore(store)
   }, [background, delay, outline, preferenceKey, selected, size, trackKey, tracks.length])
 
-  const selectTrack = useCallback((name: string | null) => setSelected(name), [])
-  const adjustDelay = useCallback(
-    (delta: number) =>
-      setDelay(previous => {
-        const next = Math.round((previous + delta) * 10) / 10
-        return Math.max(-60, Math.min(60, next))
-      }),
-    [],
-  )
-  const resetDelay = useCallback(() => setDelay(0), [])
+  const selectTrack = useCallback((name: string | null) => {
+    preferenceDirtyRef.current = true
+    setSelected(name)
+  }, [])
+  const adjustDelay = useCallback((delta: number) => {
+    preferenceDirtyRef.current = true
+    setDelay(previous => {
+      const next = Math.round((previous + delta) * 10) / 10
+      return Math.max(-60, Math.min(60, next))
+    })
+  }, [])
+  const resetDelay = useCallback(() => {
+    preferenceDirtyRef.current = true
+    setDelay(0)
+  }, [])
+  const updateDelay = useCallback<typeof setDelay>(value => {
+    preferenceDirtyRef.current = true
+    setDelay(value)
+  }, [])
+  const updateSize = useCallback<typeof setSize>(value => {
+    preferenceDirtyRef.current = true
+    setSize(value)
+  }, [])
+  const updateBackground = useCallback<typeof setBackground>(value => {
+    preferenceDirtyRef.current = true
+    setBackground(value)
+  }, [])
+  const updateOutline = useCallback<typeof setOutline>(value => {
+    preferenceDirtyRef.current = true
+    setOutline(value)
+  }, [])
 
   return useMemo(
     () => ({
@@ -727,15 +771,15 @@ export function useSubtitleTracks(
       selected,
       selectTrack,
       delay,
-      setDelay,
+      setDelay: updateDelay,
       adjustDelay,
       resetDelay,
       size,
-      setSize,
+      setSize: updateSize,
       background,
-      setBackground,
+      setBackground: updateBackground,
       outline,
-      setOutline,
+      setOutline: updateOutline,
       selectedIsAss,
     }),
     [
@@ -749,10 +793,10 @@ export function useSubtitleTracks(
       selectTrack,
       selected,
       selectedIsAss,
-      setBackground,
-      setDelay,
-      setOutline,
-      setSize,
+      updateBackground,
+      updateDelay,
+      updateOutline,
+      updateSize,
       size,
       tracks,
     ],

@@ -31,11 +31,10 @@ import { RangeSlider } from '@/components/ui/RangeSlider'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
+import { SpeedButton } from './SpeedControl'
 import type { MediaChapter } from './useMediaChapters'
 import type { MediaPlayerState } from './useMediaPlayer'
 import type { SubtitleBackground, SubtitleSize, SubtitleSource } from './useSubtitleTracks'
-
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
 interface PlayerControlsProps {
   state: MediaPlayerState
@@ -52,6 +51,7 @@ interface PlayerControlsProps {
   audio: HlsAudioController | null
   externalSubtitleName: string | null
   autoFullscreen: boolean
+  partyActive?: boolean
   allowPip?: boolean
   bufferingVisible?: boolean
   downloadId?: number | null
@@ -126,6 +126,7 @@ export function PlayerControls({
   audio,
   externalSubtitleName,
   autoFullscreen,
+  partyActive = false,
   allowPip = true,
   bufferingVisible = false,
   downloadId = null,
@@ -171,7 +172,6 @@ export function PlayerControls({
   }, [menu])
 
   const selectedTrack = tracks.find(track => track.name === selectedSubtitle) ?? null
-  const currentSpeed = state.rate
   const volumeIcon =
     state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
 
@@ -285,6 +285,7 @@ export function PlayerControls({
               <span className="size-3 animate-spin rounded-full border-2 border-white/20 border-t-white/80" />
             </span>
           )}
+          <SpeedButton rate={state.rate} onRate={onRate} partyActive={partyActive} />
           <div className="relative">
             <button
               type="button"
@@ -638,30 +639,7 @@ export function PlayerControls({
                     <div className="my-2 border-t border-white/10" />
                   </>
                 )}
-                <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
-                  Speed
-                </p>
-                <div className="flex flex-wrap gap-1 px-1">
-                  {SPEEDS.map(speed => (
-                    <button
-                      key={speed}
-                      type="button"
-                      onClick={() => {
-                        onRate(speed)
-                        setMenu(null)
-                      }}
-                      className={cn(
-                        'rounded-[8px] px-2 py-1 text-xs hover:bg-white/10',
-                        Math.abs(currentSpeed - speed) < 0.01
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-white/65',
-                      )}
-                    >
-                      {speed}×
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-2 border-t border-white/10 pt-2">
+                <div className="border-t border-white/10 pt-2">
                   {allowPip && (
                     <button
                       type="button"

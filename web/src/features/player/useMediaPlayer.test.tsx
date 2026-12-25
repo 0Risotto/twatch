@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { applyTransientRate } from '@/lib/playbackRate'
 
 import { downloadTrack } from './playbackTrack'
 import { useMediaPlayer } from './useMediaPlayer'
@@ -272,5 +273,237 @@ describe('useMediaPlayer bug fixes', () => {
     act(() => result.current.toggleMute())
     expect(media.muted).toBe(false)
     expect(media.volume).toBeGreaterThan(0)
+  })
+})
+
+describe('useMediaPlayer playback speed integration', () => {
+  function readRatePrefs(): Record<string, { rate?: number }> {
+    return JSON.parse(window.localStorage.getItem('twatch.playback-preferences') ?? '{}')
+  }
+
+  function rateEventMedia(duration = 100): HTMLVideoElement {
+    const media = document.createElement('video')
+    let currentTime = 0
+    let playbackRate = 1
+    let defaultPlaybackRate = 1
+    Object.defineProperty(media, 'duration', { configurable: true, value: duration })
+    Object.defineProperty(media, 'currentTime', {
+      configurable: true,
+      get: () => currentTime,
+      set: value => {
+        currentTime = value
+      },
+    })
+    Object.defineProperty(media, 'playbackRate', {
+      configurable: true,
+      get: () => playbackRate,
+      set: value => {
+        const previous = playbackRate
+        playbackRate = value
+        if (previous !== value) media.dispatchEvent(new Event('ratechange'))
+      },
+    })
+    Object.defineProperty(media, 'defaultPlaybackRate', {
+      configurable: true,
+      get: () => defaultPlaybackRate,
+      set: value => {
+        defaultPlaybackRate = value
+      },
+    })
+    return media
+  }
+
+  afterEach(() => {
+    window.localStorage.clear()
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, 'mediaSession')
+  })
+
+  it('re-applies the canonical speed when the media element is replaced', () => {
+    const ref: { current: HTMLMediaElement | null } = { current: rateEventMedia() }
+    const first = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const second = downloadTrack(
+      makeDownload({
+        id: 1,
+        torrentName: 'SpeedTorrent',
+        streamPath: '/api/stream/7/0?part=2',
+      }),
+    )
+    const { result, rerender } = renderHook(
+      ({ track, offset }: { track: ReturnType<typeof downloadTrack>; offset: number }) =>
+        useMediaPlayer(track, ref, { timeOffset: offset }),
+      { initialProps: { track: first, offset: 0 } },
+    )
+
+    act(() => result.current.setRate(1.5))
+    const nextMedia = rateEventMedia()
+    ref.current = nextMedia
+    rerender({ track: second, offset: 120 })
+
+    expect(nextMedia.playbackRate).toBe(1.5)
+    expect(nextMedia.defaultPlaybackRate).toBe(1.5)
+    expect(result.current.state.rate).toBe(1.5)
+  })
+
+  it('keeps the current speed across an unrelated track switch without saved prefs', () => {
+    const media = rateEventMedia()
+    const ref = { current: media as HTMLMediaElement | null }
+    const first = downloadTrack(makeDownload({ id: 1, torrentName: 'TorrentA' }))
+    const second = downloadTrack(
+      makeDownload({
+        id: 2,
+        torrentName: 'TorrentB',
+        fileNames: ['other.mp4'],
+        label: 'other.mp4',
+      }),
+    )
+    const { result, rerender } = renderHook(
+      ({ track }: { track: ReturnType<typeof downloadTrack> }) => useMediaPlayer(track, ref, {}),
+      { initialProps: { track: first } },
+    )
+
+    act(() => result.current.setRate(1.5))
+    rerender({ track: second })
+
+    expect(result.current.state.rate).toBe(1.5)
+    expect(media.playbackRate).toBe(1.5)
+  })
+
+  it('ignores non-finite rates and clamps out-of-range values', () => {
+    const media = rateEventMedia()
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+
+    act(() => result.current.setRate(Number.NaN))
+    expect(media.playbackRate).toBe(1)
+    act(() => result.current.setRate(9))
+    expect(media.playbackRate).toBe(4)
+    act(() => result.current.setRate(0.1))
+    expect(media.playbackRate).toBe(0.25)
+  })
+
+  it('re-applies the speed after retry calls media.load()', () => {
+    const media = rateEventMedia()
+    media.play = vi.fn(async () => undefined)
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+    act(() => result.current.setRate(1.5))
+    media.load = vi.fn(() => {
+      media.playbackRate = 1
+    })
+
+    act(() => result.current.retry())
+    expect(media.playbackRate).toBe(1.5)
+    act(() => {
+      media.dispatchEvent(new Event('loadedmetadata'))
+    })
+    expect(media.playbackRate).toBe(1.5)
+  })
+
+  it('does not persist or display transient drift nudges', () => {
+    const media = rateEventMedia()
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'Test Torrent' }))
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+    act(() => result.current.setRate(1.5))
+    expect(readRatePrefs()['Test Torrent']?.rate).toBe(1.5)
+
+    act(() => {
+      applyTransientRate(media, 1.5 * 1.03, { restoreRate: 1.5, durationMs: 1_000 })
+    })
+    expect(result.current.state.rate).toBe(1.5)
+    expect(readRatePrefs()['Test Torrent']?.rate).toBe(1.5)
+  })
+
+  it('previews a hold rate without persisting it and restores the base rate', () => {
+    const media = rateEventMedia()
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'Test Torrent' }))
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+    act(() => result.current.setRate(1.5))
+
+    act(() => result.current.previewRate(2))
+    expect(media.playbackRate).toBe(2)
+    expect(result.current.state.rate).toBe(1.5)
+    expect(readRatePrefs()['Test Torrent']?.rate).toBe(1.5)
+
+    act(() => result.current.endPreview())
+    expect(media.playbackRate).toBe(1.5)
+  })
+
+  it('sets preservesPitch when the speed changes', () => {
+    const media = rateEventMedia()
+    const pitch: { value: boolean } = { value: false }
+    Object.defineProperty(media, 'preservesPitch', {
+      configurable: true,
+      get: () => pitch.value,
+      set: value => {
+        pitch.value = value
+      },
+    })
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+    act(() => result.current.setRate(1.5))
+    expect(pitch.value).toBe(true)
+  })
+
+  it('updates Media Session playbackState and position rate', async () => {
+    const setPositionState = vi.fn()
+    const setActionHandler = vi.fn()
+    const mediaSession = {
+      metadata: null as MediaMetadata | null,
+      playbackState: 'none' as MediaSessionPlaybackState,
+      setPositionState,
+      setActionHandler,
+    }
+    Object.defineProperty(navigator, 'mediaSession', { configurable: true, value: mediaSession })
+    vi.stubGlobal(
+      'MediaMetadata',
+      class {
+        title = ''
+        artist = ''
+        album = ''
+        artwork: unknown[] = []
+        constructor(init: Partial<MediaMetadata>) {
+          Object.assign(this, init)
+        }
+      },
+    )
+    const media = rateEventMedia(100)
+    Object.defineProperty(media, 'readyState', { configurable: true, get: () => 2 })
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const { result, unmount } = renderHook(() => useMediaPlayer(track, ref, {}))
+
+    act(() => media.dispatchEvent(new Event('timeupdate')))
+    expect(setPositionState).toHaveBeenCalledWith(expect.objectContaining({ playbackRate: 1 }))
+
+    setPositionState.mockClear()
+    act(() => result.current.setRate(1.5))
+    act(() => media.dispatchEvent(new Event('ratechange')))
+    expect(setPositionState).toHaveBeenCalledWith(expect.objectContaining({ playbackRate: 1.5 }))
+
+    act(() => media.dispatchEvent(new Event('play')))
+    expect(mediaSession.playbackState).toBe('playing')
+    act(() => media.dispatchEvent(new Event('pause')))
+    expect(mediaSession.playbackState).toBe('paused')
+    unmount()
+  })
+
+  it('does not tear down media listeners when advertised duration arrives', async () => {
+    const media = rateEventMedia()
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(makeDownload({ id: 1, torrentName: 'SpeedTorrent' }))
+    const removeSpy = vi.spyOn(media, 'removeEventListener')
+    const { rerender } = renderHook(
+      ({ duration }: { duration: number | null }) => useMediaPlayer(track, ref, { duration }),
+      { initialProps: { duration: null as number | null } },
+    )
+    removeSpy.mockClear()
+    rerender({ duration: 100 })
+    expect(removeSpy).not.toHaveBeenCalledWith('timeupdate', expect.any(Function))
   })
 })

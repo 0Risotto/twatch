@@ -1,5 +1,13 @@
 import { useEffect, useRef } from 'react'
 
+import {
+  DEFAULT_PLAYBACK_RATE,
+  isNormalRate,
+  LOCAL_RATE_BOUNDS,
+  type RateBounds,
+  stepRate,
+} from '@/lib/playbackRate'
+
 interface ShortcutActions {
   enabled: boolean
   toggle: () => void
@@ -16,6 +24,15 @@ interface ShortcutActions {
   prev: () => void
   setRate: (rate: number) => void
   rate: () => number
+  rateBounds?: RateBounds
+  rateRepeat?: boolean
+  onRateLimit?: (direction: 1 | -1, bounds: RateBounds) => void
+}
+
+const ALT_GRAPH_KEYS: Record<string, string> = {
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
 }
 
 function isInteractive(target: EventTarget | null): boolean {
@@ -42,11 +59,14 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
     if (!enabled) return
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const altGraph = Boolean(event.getModifierState?.('AltGraph'))
+      // AltGr reports ctrlKey+altKey on Windows/Linux; keep bracket shortcuts
+      // usable on layouts where AltGr+8/9/ß produces [ ] \.
+      if (event.metaKey || (event.ctrlKey && !altGraph) || (event.altKey && !altGraph)) return
       if (isInteractive(event.target)) return
       const current = actionsRef.current
 
-      const key = event.key
+      const key = altGraph ? (ALT_GRAPH_KEYS[event.code] ?? event.key) : event.key
       if (event.repeat) {
         const repeatable = new Set([
           'ArrowLeft',
@@ -57,14 +77,11 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
           'J',
           'l',
           'L',
-          's',
-          'S',
-          'r',
-          'R',
           '[',
           ']',
         ])
         if (!repeatable.has(key)) return
+        if (current.rateRepeat === false && (key === '[' || key === ']')) return
       }
       let handled = false
 
@@ -142,15 +159,17 @@ export function usePlayerShortcuts(actions: ShortcutActions): void {
           handled = true
           break
         case '[':
-          current.setRate(current.rate() - 0.25)
+        case ']': {
+          const direction: 1 | -1 = key === ']' ? 1 : -1
+          const bounds = current.rateBounds ?? LOCAL_RATE_BOUNDS
+          const result = stepRate(current.rate(), direction, bounds)
+          if (result.changed) current.setRate(result.rate)
+          else if (!event.repeat) current.onRateLimit?.(direction, bounds)
           handled = true
           break
-        case ']':
-          current.setRate(current.rate() + 0.25)
-          handled = true
-          break
+        }
         case '\\':
-          current.setRate(1)
+          if (!isNormalRate(current.rate())) current.setRate(DEFAULT_PLAYBACK_RATE)
           handled = true
           break
         case 'Home':

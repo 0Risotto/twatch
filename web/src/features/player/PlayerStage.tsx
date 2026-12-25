@@ -9,6 +9,8 @@ import type { QueueFile } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
+import { fetchMediaMeta } from '@/lib/mediaMeta'
+import { LOCAL_RATE_BOUNDS, PLAYER_HUD_EVENT, rateStatusText } from '@/lib/playbackRate'
 import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { useAppStore } from '@/store/app'
@@ -23,6 +25,7 @@ import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
 import { compactPlayerTitle } from './playerTitle'
 import { PluginOverlay } from './PluginOverlay'
+import { SpeedButton, SpeedHud } from './SpeedControl'
 import { useMediaChapters } from './useMediaChapters'
 import type { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerHeading } from './usePlayerHeading'
@@ -43,8 +46,8 @@ const PLAYER_SHORTCUTS: Array<[string, string]> = [
   ['P', 'Picture in picture'],
   ['C', 'Cycle subtitles'],
   ['N / B', 'Next / previous file'],
-  ['[ / ]', 'Playback speed − / +'],
-  ['\\', 'Reset speed'],
+  ['[ / ]', 'Speed − / + 0.25× (0.25×–4×)'],
+  ['\\', 'Reset speed to 1×'],
   ['Home / End', 'Start / end of video'],
   ['D', 'Toggle diagnostics (dev)'],
   ['?', 'Toggle this help'],
@@ -198,14 +201,13 @@ function DiagnosticsOverlay({
   player,
   mediaRef,
   track,
-  bufferAhead,
 }: {
   player: Player
   mediaRef: RefObject<HTMLMediaElement | null>
   track: PlaybackTrack
-  bufferAhead: number
 }) {
   const [droppedFrames, setDroppedFrames] = useState(0)
+  const [bufferAhead, setBufferAhead] = useState(0)
   const liveDownload = useAppStore(state =>
     track.download ? (state.downloads.find(item => item.id === track.download?.id) ?? null) : null,
   )
@@ -219,6 +221,7 @@ function DiagnosticsOverlay({
         | null
       const quality = media?.getVideoPlaybackQuality?.()
       setDroppedFrames(quality?.droppedVideoFrames ?? media?.webkitDroppedFrameCount ?? 0)
+      setBufferAhead(measureBufferAhead(media))
     }
     read()
     const timer = window.setInterval(read, 500)
@@ -295,6 +298,7 @@ interface PlayerStageProps {
   onRemoveExternalSubtitle: () => void
   autoFullscreen: boolean
   onToggleAutoFullscreen: () => void
+  partyActive?: boolean
   compact?: boolean
   autoPlay?: boolean
   onExpand?: () => void
@@ -327,6 +331,7 @@ export function PlayerStage({
   onRemoveExternalSubtitle,
   autoFullscreen,
   onToggleAutoFullscreen,
+  partyActive = false,
   compact = false,
   autoPlay = true,
   onExpand,
@@ -341,8 +346,10 @@ export function PlayerStage({
   const [dragOver, setDragOver] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
-  const [bufferAhead, setBufferAhead] = useState(0)
   const [showBuffering, setShowBuffering] = useState(false)
+  const [speedHud, setSpeedHud] = useState<string | null>(null)
+  const speedHudTimer = useRef(0)
+  const lastRateRef = useRef(state.rate)
   const [resumedNotice, setResumedNotice] = useState(false)
   const [copiedError, setCopiedError] = useState(false)
   const hideTimer = useRef(0)
@@ -411,11 +418,27 @@ export function PlayerStage({
   }, [streamUrl])
 
   useEffect(() => {
-    const read = () => setBufferAhead(measureBufferAhead(mediaRef.current))
-    read()
-    const timer = window.setInterval(read, 500)
-    return () => window.clearInterval(timer)
-  }, [mediaRef, streamUrl])
+    if (Object.is(state.rate, lastRateRef.current)) return
+    lastRateRef.current = state.rate
+    window.clearTimeout(speedHudTimer.current)
+    setSpeedHud(rateStatusText(state.rate))
+    speedHudTimer.current = window.setTimeout(() => setSpeedHud(null), 900)
+  }, [state.rate])
+
+  useEffect(() => {
+    const onHud = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail
+      if (!message) return
+      window.clearTimeout(speedHudTimer.current)
+      setSpeedHud(message)
+      speedHudTimer.current = window.setTimeout(() => setSpeedHud(null), 1_400)
+    }
+    window.addEventListener(PLAYER_HUD_EVENT, onHud)
+    return () => {
+      window.removeEventListener(PLAYER_HUD_EVENT, onHud)
+      window.clearTimeout(speedHudTimer.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!nextThumbnail) return
@@ -492,12 +515,13 @@ export function PlayerStage({
       : null
 
   useEffect(() => {
-    if (!nextLibraryEntry) return
+    if (!nextLibraryEntry || nextLibraryEntry.media.kind === 'image') return
     const entryId = nextLibraryEntry.id
-    const metaUrl = `/api/transcode/library/${encodeURIComponent(entryId)}/meta`
     if (!prefetchedMeta.current.has(entryId)) {
       prefetchedMeta.current.add(entryId)
-      void fetch(metaUrl).catch(() => prefetchedMeta.current.delete(entryId))
+      void fetchMediaMeta({ source: 'library', id: entryId }).then(meta => {
+        if (!meta) prefetchedMeta.current.delete(entryId)
+      })
     }
     const playlistUrl =
       nextLibraryEntry.media.playback === 'hls' ? nextLibraryEntry.media.streamPath : null
@@ -505,7 +529,12 @@ export function PlayerStage({
     const startPlaylist = () => {
       if (prefetchedPlaylist.current.has(entryId)) return
       prefetchedPlaylist.current.add(entryId)
-      void fetch(playlistUrl).catch(() => prefetchedPlaylist.current.delete(entryId))
+      void fetch(playlistUrl).then(
+        response => {
+          if (!response.ok) prefetchedPlaylist.current.delete(entryId)
+        },
+        () => prefetchedPlaylist.current.delete(entryId),
+      )
     }
     const check = (time: number) => {
       const duration = player.state.duration
@@ -527,7 +556,7 @@ export function PlayerStage({
       try {
         const snapshot = await api.prewarmFile(nextQueueFile.index)
         if (snapshot.media.playback === 'hls' && snapshot.id != null) {
-          void fetch(`/api/transcode/download/${snapshot.id}/meta`).catch(() => {})
+          void fetchMediaMeta({ source: 'download', id: String(snapshot.id) })
           void fetch(`/api/transcode/download/${snapshot.id}/index.m3u8`).catch(() => {})
         }
       } catch {
@@ -609,8 +638,12 @@ export function PlayerStage({
     skip: player.skip,
     getVolume: () => mediaRef.current?.volume ?? player.state.volume,
     setVolume: player.setVolume,
-    getRate: () => mediaRef.current?.playbackRate ?? player.state.rate,
+    getRate: () => player.state.rate,
     setRate: player.setRate,
+    previewRate: player.previewRate,
+    endPreview: player.endPreview,
+    rateBounds: LOCAL_RATE_BOUNDS,
+    canHold: !partyActive,
   })
 
   return (
@@ -941,13 +974,10 @@ export function PlayerStage({
       <PluginOverlay compact={compact} />
 
       {!compact && diagnosticsOpen && (
-        <DiagnosticsOverlay
-          player={player}
-          mediaRef={mediaRef}
-          track={track}
-          bufferAhead={bufferAhead}
-        />
+        <DiagnosticsOverlay player={player} mediaRef={mediaRef} track={track} />
       )}
+
+      {!compact && <SpeedHud message={speedHud} />}
 
       {!compact && resumedNotice && (
         <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-[10px] border border-white/15 bg-black/85 px-3 py-2 text-xs text-white/85 shadow-xl">
@@ -974,7 +1004,12 @@ export function PlayerStage({
       )}
 
       {touchGestures.feedback && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-white/15 bg-black/80 px-4 py-2.5 text-[15px] font-semibold text-white shadow-xl">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-white/15 bg-black/80 px-4 py-2.5 text-[15px] font-semibold text-white shadow-xl"
+        >
           {touchGestures.feedback}
         </div>
       )}
@@ -1005,12 +1040,20 @@ export function PlayerStage({
           onClick={() => setShortcutsOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="player-shortcuts-title"
             className="w-full max-w-[560px] rounded-[14px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
             onClick={event => event.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">
               <div>
-                <h3 className="text-lg font-semibold tracking-[-0.02em]">Player shortcuts</h3>
+                <h3
+                  id="player-shortcuts-title"
+                  className="text-lg font-semibold tracking-[-0.02em]"
+                >
+                  Player shortcuts
+                </h3>
                 <p className="mt-0.5 text-xs text-white/45">Press Esc or ? to close</p>
               </div>
               <button
@@ -1073,6 +1116,13 @@ export function PlayerStage({
                   </p>
                   <CompactPlayerClock clock={player.clock} duration={state.duration} />
                 </div>
+                <SpeedButton
+                  rate={state.rate}
+                  onRate={player.setRate}
+                  partyActive={partyActive}
+                  portal
+                  className="shrink-0"
+                />
                 {onExpand && (
                   <button
                     type="button"
@@ -1119,6 +1169,7 @@ export function PlayerStage({
                 audio={audioController}
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
+                partyActive={partyActive}
                 allowPip={kind === 'video'}
                 bufferingVisible={showBuffering}
                 downloadId={track.download?.id ?? null}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { TouchEvent as ReactTouchEvent } from 'react'
 
+import { formatRate, holdRateFor, type RateBounds } from '@/lib/playbackRate'
+
 const DOUBLE_TAP_MS = 320
 const SINGLE_TAP_MS = 340
 const LONG_PRESS_MS = 500
@@ -15,6 +17,11 @@ export interface TouchGestureActions {
   setVolume: (volume: number) => void
   getRate: () => number
   setRate: (rate: number) => void
+  /** Temporary hold preview; falls back to setRate when omitted. */
+  previewRate?: (rate: number) => void
+  endPreview?: () => void
+  rateBounds?: RateBounds
+  canHold?: boolean
 }
 
 interface GestureState {
@@ -26,18 +33,23 @@ interface GestureState {
   vertical: boolean
   moved: boolean
   longPress: boolean
+  holdApplied: boolean
 }
 
 function isInteractive(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    Boolean(target.closest('button, input, a, select, [role="slider"], [data-player-controls]'))
+    Boolean(
+      target.closest(
+        'button, input, a, select, [role="slider"], [role="dialog"], [data-player-controls]',
+      ),
+    )
   )
 }
 
 /**
  * Mobile video gestures: single tap play/pause, double tap ±10s, vertical
- * swipe volume, and long press for temporary 2× playback.
+ * swipe volume, and long press for temporary faster playback.
  */
 export function usePlayerTouchGestures(actions: TouchGestureActions) {
   const actionsRef = useRef(actions)
@@ -62,19 +74,67 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
     window.clearTimeout(tapTimer.current)
   }, [])
 
+  const finishHold = useCallback(
+    (active: GestureState | null, clearFeedback = true) => {
+      if (!active?.longPress) return
+      if (active.holdApplied) {
+        const current = actionsRef.current
+        if (current.endPreview) current.endPreview()
+        else current.setRate(active.startRate)
+      }
+      if (clearFeedback) showFeedback(null, 0)
+    },
+    [showFeedback],
+  )
+
   useEffect(
     () => () => {
       clearTimers()
       window.clearTimeout(feedbackTimer.current)
+      const active = gesture.current
+      gesture.current = null
+      if (active?.longPress && active.holdApplied) {
+        if (actionsRef.current.endPreview) actionsRef.current.endPreview()
+        else actionsRef.current.setRate(active.startRate)
+      }
     },
     [clearTimers],
   )
 
+  // Backgrounding or losing focus must never strand a temporary hold rate.
+  useEffect(() => {
+    if (!actions.enabled) return
+    const cancelActive = () => {
+      const active = gesture.current
+      gesture.current = null
+      lastTap.current = null
+      clearTimers()
+      window.clearTimeout(tapTimer.current)
+      finishHold(active)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') cancelActive()
+    }
+    window.addEventListener('blur', cancelActive)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('blur', cancelActive)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [actions.enabled, clearTimers, finishHold])
+
   const onTouchStart = (event: ReactTouchEvent<HTMLElement>) => {
     if (!actionsRef.current.enabled) return
-    if (isInteractive(event.target)) {
-      clearTimers()
+    if (isInteractive(event.target) || event.touches.length > 1 || gesture.current) {
+      const active = gesture.current
       gesture.current = null
+      lastTap.current = null
+      clearTimers()
+      window.clearTimeout(tapTimer.current)
+      finishHold(active)
+      if (event.touches.length > 1 || isInteractive(event.target)) {
+        showFeedback(null, 0)
+      }
       return
     }
     const touch = event.touches[0]
@@ -109,6 +169,7 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
       vertical: false,
       moved: false,
       longPress: false,
+      holdApplied: false,
     }
     gesture.current = next
     window.clearTimeout(longPressTimer.current)
@@ -116,14 +177,30 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
       const active = gesture.current
       if (!active || active.moved || active.vertical) return
       active.longPress = true
-      actionsRef.current.setRate(2)
-      showFeedback('2× speed', 0)
+      const current = actionsRef.current
+      if (current.canHold === false) {
+        showFeedback('Watch party controls speed', 1_200)
+        return
+      }
+      const target = holdRateFor(active.startRate, current.rateBounds)
+      if (target !== active.startRate) {
+        active.holdApplied = true
+        if (current.previewRate) current.previewRate(target)
+        else current.setRate(target)
+      }
+      showFeedback(`${formatRate(target)} speed`, 0)
     }, LONG_PRESS_MS)
   }
 
   const onTouchMove = (event: ReactTouchEvent<HTMLElement>) => {
     const active = gesture.current
     if (!active || active.longPress) return
+    if (event.touches.length > 1) {
+      gesture.current = null
+      clearTimers()
+      showFeedback(null, 0)
+      return
+    }
     const touch = event.touches[0]
     if (!touch) return
     const deltaX = touch.clientX - active.startX
@@ -148,8 +225,7 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
     gesture.current = null
     if (!active) return
     if (active.longPress) {
-      actionsRef.current.setRate(active.startRate)
-      showFeedback(null, 0)
+      finishHold(active)
       return
     }
     if (active.vertical || active.moved) {
@@ -165,12 +241,11 @@ export function usePlayerTouchGestures(actions: TouchGestureActions) {
 
   const onTouchCancel = () => {
     clearTimers()
+    window.clearTimeout(tapTimer.current)
     const active = gesture.current
     gesture.current = null
-    if (active?.longPress) {
-      actionsRef.current.setRate(active.startRate)
-    }
-    if (active) showFeedback(null, 0)
+    finishHold(active)
+    showFeedback(null, 0)
   }
 
   return {

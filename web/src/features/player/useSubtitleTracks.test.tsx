@@ -116,6 +116,32 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(mockState.instances).toHaveLength(1)
   })
 
+  it('resyncs the ASS clock when playback rate or transport state changes', async () => {
+    mockState.instances.length = 0
+    const { media, mediaRef, containerRef, canvasRef } = refs()
+    Object.defineProperty(media, 'paused', { configurable: true, get: () => false })
+    const { unmount } = renderHook(() =>
+      useSubtitleTracks(downloadTrack(download), mediaRef, containerRef, canvasRef, null),
+    )
+    await waitFor(() => expect(mockState.instances).toHaveLength(1))
+    const instance = mockState.instances[0]
+    instance.setCurrentTime.mockClear()
+
+    act(() => {
+      media.playbackRate = 1.5
+      media.dispatchEvent(new Event('ratechange'))
+    })
+    expect(instance.setCurrentTime).toHaveBeenLastCalledWith(expect.any(Boolean), 0, 1.5)
+    instance.setCurrentTime.mockClear()
+    act(() => media.dispatchEvent(new Event('seeking')))
+    expect(instance.setCurrentTime).toHaveBeenCalled()
+
+    unmount()
+    instance.setCurrentTime.mockClear()
+    act(() => media.dispatchEvent(new Event('ratechange')))
+    expect(instance.setCurrentTime).not.toHaveBeenCalled()
+  })
+
   it('destroys JASSUB when subtitles are turned off', async () => {
     mockState.instances.length = 0
     const { mediaRef, containerRef, canvasRef } = refs()

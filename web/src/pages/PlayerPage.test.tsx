@@ -244,9 +244,10 @@ describe('PlayerPage media modes', () => {
     act(() => {
       firstVideo.volume = 0.35
       fireEvent(firstVideo, new Event('volumechange'))
-      firstVideo.playbackRate = 1.5
-      fireEvent(firstVideo, new Event('ratechange'))
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Playback speed: 1×' }))
+    fireEvent.click(screen.getByRole('button', { name: '1.5×' }))
+    await waitFor(() => expect(firstVideo.playbackRate).toBe(1.5))
     await waitFor(() =>
       expect(window.localStorage.getItem('twatch.playback-preferences')).toContain('Test Torrent'),
     )

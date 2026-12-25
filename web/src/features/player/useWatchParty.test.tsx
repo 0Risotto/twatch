@@ -209,6 +209,32 @@ describe('useWatchParty sync timeline', () => {
     expect(media.currentTime).toBe(2)
   })
 
+  it('clamps requested rates to the shared 0.25x-4x range', async () => {
+    const media = mediaElement()
+    const playback = { getPosition: () => 0, seekTo: vi.fn() }
+    const { result } = renderHook(() =>
+      useWatchParty({
+        clientId: 'local',
+        track: makeTrack(),
+        mediaRef: { current: media },
+        switchTo: vi.fn(),
+        playback,
+      }),
+    )
+    await act(async () => {
+      await result.current.createRoom()
+    })
+    const socket = FakeWebSocket.instances[0]
+    act(() => socket.emitOpen())
+    act(() => result.current.requestRate(9))
+    act(() => result.current.requestRate(0.1))
+    const rates = socket.sent
+      .map(line => JSON.parse(line) as { action?: { kind?: string; rate?: number } })
+      .filter(message => message.action?.kind === 'setRate')
+      .map(message => message.action?.rate)
+    expect(rates).toEqual([4, 0.25])
+  })
+
   it('uses source time for drift so HLS offset does not trigger a bad seek', async () => {
     const media = mediaElement()
     media.currentTime = 0

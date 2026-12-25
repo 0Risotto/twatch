@@ -3,6 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import { api } from '@/lib/api'
+import {
+  applyPreservePitch,
+  applyRate,
+  applyTransientRate,
+  clampRate,
+  clearTransientRate,
+  DEFAULT_PLAYBACK_RATE,
+  isTransientRate,
+} from '@/lib/playbackRate'
 import { readPlaybackPreferences, writePlaybackPreferences } from '@/lib/playerPreferences'
 
 import type { PlaybackTrack } from './playbackTrack'
@@ -140,6 +149,9 @@ export function useMediaPlayer(
   advertisedDurationRef.current = advertisedDuration ?? null
   const resumePositionRef = useRef<number | null>(null)
   const lastPositionState = useRef(0)
+  const canonicalRateRef = useRef(DEFAULT_PLAYBACK_RATE)
+  const lastPersistedRateRef = useRef<number | null>(null)
+  const previewBaseRef = useRef<number | null>(null)
   const lastTrack = useRef<string | null>(null)
   const lastSource = useRef<string | null>(null)
   const resumeApplied = useRef(false)
@@ -176,7 +188,7 @@ export function useMediaPlayer(
         ((media === mediaRef.current && media.isConnected) || media.currentTime > 0.001),
       )
       const currentTime = hasMediaTime && media ? media.currentTime + offset : positionRef.current
-      let duration = Math.max(lastDurationRef.current, advertisedDuration ?? 0)
+      let duration = Math.max(lastDurationRef.current, advertisedDurationRef.current ?? 0)
       if (hasMediaTime && media && Number.isFinite(media.duration) && media.duration > 0) {
         duration = Math.max(duration, media.duration + offset)
       }
@@ -199,7 +211,7 @@ export function useMediaPlayer(
         // Progress is best-effort; a later tick will retry.
       })
     },
-    [advertisedDuration, label, mediaRef, offset, url],
+    [label, mediaRef, offset, url],
   )
   const saveProgress = useCallback(
     (force = false) => persistProgress(mediaRef.current, force),
@@ -227,13 +239,23 @@ export function useMediaPlayer(
     const saved = readPlaybackPreferences(preferenceKey)
     const media = mediaRef.current
     const nextVolume =
-      typeof saved.volume === 'number' ? Math.max(0, Math.min(1, saved.volume)) : state.volume
+      typeof saved.volume === 'number' && Number.isFinite(saved.volume)
+        ? Math.max(0, Math.min(1, saved.volume))
+        : state.volume
     const nextMuted = typeof saved.muted === 'boolean' ? saved.muted : state.muted
-    const nextRate = typeof saved.rate === 'number' ? Math.max(0.25, Math.min(4, saved.rate)) : 1
+    // Remembered rate for the title wins, otherwise keep the current session
+    // speed instead of snapping unrelated files back to 1×.
+    const nextRate =
+      typeof saved.rate === 'number' && Number.isFinite(saved.rate)
+        ? clampRate(saved.rate)
+        : clampRate(canonicalRateRef.current)
+    canonicalRateRef.current = nextRate
+    lastPersistedRateRef.current = saved.rate !== undefined ? nextRate : null
+    previewBaseRef.current = null
     if (media) {
       media.volume = nextVolume
       media.muted = nextMuted
-      media.playbackRate = nextRate
+      applyRate(media, nextRate)
     }
     if (nextVolume > 0 && !nextMuted) lastAudibleVolume.current = nextVolume
     setState({
@@ -258,10 +280,22 @@ export function useMediaPlayer(
     clock.setTime(offset)
     clock.setBuffered([])
     seekStartedAt.current = null
+    // VideoSurface remounts its element when the source changes (including
+    // direct→HLS fallback and HLS seek restarts). Re-apply the canonical speed
+    // so the fresh element does not start at 1×.
+    const media = mediaRef.current
+    if (media && previewBaseRef.current == null && !isTransientRate(media)) {
+      applyRate(media, canonicalRateRef.current)
+    }
     setState(previous =>
-      updateIfChanged(previous, { error: false, errorDetails: null, waiting: false }),
+      updateIfChanged(previous, {
+        error: false,
+        errorDetails: null,
+        waiting: false,
+        rate: canonicalRateRef.current,
+      }),
     )
-  }, [clock, offset, streamPath, track?.key])
+  }, [clock, mediaRef, offset, streamPath, track?.key])
 
   useEffect(() => {
     const media = mediaRef.current
@@ -285,6 +319,55 @@ export function useMediaPlayer(
       return duration
     }
 
+    const syncMediaSessionPlaybackState = (value: MediaSessionPlaybackState) => {
+      if (!('mediaSession' in navigator)) return
+      try {
+        navigator.mediaSession.playbackState = value
+      } catch {
+        // Some engines expose mediaSession without a writable playbackState.
+      }
+    }
+
+    const syncMediaSessionPosition = (force = false) => {
+      if (
+        !('mediaSession' in navigator) ||
+        typeof navigator.mediaSession.setPositionState !== 'function'
+      ) {
+        return
+      }
+      if (media.readyState < 1 || !Number.isFinite(media.duration) || media.duration <= 0) return
+      const now = performance.now()
+      if (!force && now - lastPositionState.current < 1_000) return
+      lastPositionState.current = now
+      const total = totalDuration()
+      if (!(total > 0)) return
+      const position = media.currentTime + offsetRef.current
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: total,
+          position: Math.min(Math.max(0, position), total),
+          playbackRate: Number.isFinite(media.playbackRate)
+            ? clampRate(media.playbackRate)
+            : canonicalRateRef.current,
+        })
+      } catch {
+        // Some browsers reject position state without full metadata.
+      }
+    }
+
+    const ensureCanonicalRate = () => {
+      if (previewBaseRef.current != null || isTransientRate(media)) return
+      const desired = canonicalRateRef.current
+      if (
+        Math.abs(media.playbackRate - desired) > 0.0001 ||
+        media.defaultPlaybackRate !== desired
+      ) {
+        applyRate(media, desired)
+      } else {
+        applyPreservePitch(media, true)
+      }
+    }
+
     const sync = () => {
       const duration = updatePosition()
       clock.setBuffered(readBuffered(media, offsetRef.current))
@@ -294,7 +377,10 @@ export function useMediaPlayer(
           duration: duration || previous.duration,
           volume: media.volume,
           muted: media.muted,
-          rate: media.playbackRate,
+          rate:
+            isTransientRate(media) || previewBaseRef.current != null
+              ? previous.rate
+              : media.playbackRate,
           waiting: media.readyState >= 3 ? false : previous.waiting,
         }),
       )
@@ -309,6 +395,8 @@ export function useMediaPlayer(
     const onPlay = () => {
       markActivity()
       sync()
+      syncMediaSessionPlaybackState('playing')
+      syncMediaSessionPosition(false)
       setState(previous =>
         updateIfChanged(previous, {
           waiting: media.readyState >= 3 ? false : true,
@@ -319,6 +407,8 @@ export function useMediaPlayer(
     const onPause = () => {
       sync()
       persistProgress(media, true)
+      syncMediaSessionPlaybackState('paused')
+      syncMediaSessionPosition(true)
       setState(previous => updateIfChanged(previous, { waiting: false }))
     }
     const onTimeUpdate = () => {
@@ -327,22 +417,7 @@ export function useMediaPlayer(
       clock.setTime(displayTime)
       const total = totalDuration()
       if (total > 0) lastDurationRef.current = total
-      if ('mediaSession' in navigator && Number.isFinite(media.duration) && media.duration > 0) {
-        const now = performance.now()
-        // `timeupdate` fires several times per second; keep the OS media
-        // position roughly in sync without doing platform work on every tick.
-        if (now - lastPositionState.current < 1_000) return
-        lastPositionState.current = now
-        try {
-          navigator.mediaSession.setPositionState({
-            duration: total,
-            position: Math.min(displayTime, total),
-            playbackRate: media.playbackRate,
-          })
-        } catch {
-          // Some browsers reject position state without full metadata.
-        }
-      }
+      syncMediaSessionPosition(false)
     }
     const onProgress = () => clock.setBuffered(readBuffered(media, offsetRef.current))
     const onWaiting = () => {
@@ -367,6 +442,7 @@ export function useMediaPlayer(
     const onSeeked = () => {
       window.clearTimeout(seekRecoveryTimer.current)
       sync()
+      syncMediaSessionPosition(true)
       const started = seekStartedAt.current
       if (started == null) return
       seekStartedAt.current = null
@@ -421,6 +497,7 @@ export function useMediaPlayer(
       }
     }
     const onCanPlay = () => {
+      ensureCanonicalRate()
       applyResume()
       sync()
       setState(previous =>
@@ -437,8 +514,25 @@ export function useMediaPlayer(
       writePlaybackPreferences(preferenceKey, { volume: media.volume, muted: media.muted })
     }
     const onRate = () => {
-      setState(previous => updateIfChanged(previous, { rate: media.playbackRate }))
-      writePlaybackPreferences(preferenceKey, { rate: media.playbackRate })
+      // Party drift nudges and long-press previews are transient; never let
+      // them update the canonical speed or overwrite stored preferences.
+      if (isTransientRate(media) || previewBaseRef.current != null) return
+      const rate = media.playbackRate
+      if (!Number.isFinite(rate) || rate <= 0) {
+        applyRate(media, canonicalRateRef.current)
+        return
+      }
+      if (Math.abs(rate - canonicalRateRef.current) > 0.0001) {
+        // A source reload/attachMedia reset while the element is not ready is
+        // programmatic; restore the canonical rate instead of adopting 1×.
+        if (media.readyState < 1) {
+          applyRate(media, canonicalRateRef.current)
+          return
+        }
+        canonicalRateRef.current = clampRate(rate)
+      }
+      setState(previous => updateIfChanged(previous, { rate: canonicalRateRef.current }))
+      syncMediaSessionPosition(true)
     }
     const onError = () => {
       sync()
@@ -448,12 +542,14 @@ export function useMediaPlayer(
       )
     }
     const onLoaded = () => {
+      ensureCanonicalRate()
       sync()
       applyResume()
     }
     const onEnded = () => {
       sync()
       persistProgress(media, true)
+      syncMediaSessionPlaybackState('none')
       onEndedRef.current?.()
     }
     const onFullscreen = () =>
@@ -482,7 +578,9 @@ export function useMediaPlayer(
     media.addEventListener('enterpictureinpicture', onEnterPip)
     media.addEventListener('leavepictureinpicture', onLeavePip)
 
+    ensureCanonicalRate()
     sync()
+    syncMediaSessionPlaybackState(media.paused ? 'paused' : 'playing')
     if (media.readyState >= 1) applyResume()
 
     return () => {
@@ -508,12 +606,13 @@ export function useMediaPlayer(
       media.removeEventListener('leavepictureinpicture', onLeavePip)
     }
   }, [
-    advertisedDuration,
     clock,
     isHlsSource,
     mediaRef,
+    offset,
     persistProgress,
     preferenceKey,
+    state.error,
     streamPath,
     track?.key,
   ])
@@ -524,7 +623,7 @@ export function useMediaPlayer(
     const media = mediaRef.current
     if (!media) return
     const timer = window.setInterval(() => {
-      if (media.readyState < 1) return
+      if (document.visibilityState === 'hidden' || media.readyState < 1) return
       const paused = media.paused
       const waiting = media.readyState >= 3 || paused ? false : undefined
       setState(previous => {
@@ -534,7 +633,7 @@ export function useMediaPlayer(
         if (nextPaused === previous.paused && nextWaiting === previous.waiting) return previous
         return { ...previous, paused: nextPaused, waiting: nextWaiting }
       })
-    }, 500)
+    }, 1_000)
     return () => window.clearInterval(timer)
   }, [mediaRef, streamPath, track?.key])
 
@@ -565,12 +664,18 @@ export function useMediaPlayer(
   useEffect(() => {
     if (!('mediaSession' in navigator) || !label) return
     const media = mediaRef.current
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: label,
-      artist: torrentName,
-      album: 'twatch',
-      artwork: artworkUrl ? [{ src: artworkUrl, sizes: '512x512' }] : [],
-    })
+    try {
+      if (typeof MediaMetadata !== 'undefined') {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: label,
+          artist: torrentName,
+          album: 'twatch',
+          artwork: artworkUrl ? [{ src: artworkUrl, sizes: '512x512' }] : [],
+        })
+      }
+    } catch {
+      // Media Session metadata is optional platform integration.
+    }
     const seekTo = (time: number) => {
       const target = Math.max(0, time)
       if (onSeekRef.current) {
@@ -621,6 +726,11 @@ export function useMediaPlayer(
     }
     return () => {
       navigator.mediaSession.metadata = null
+      try {
+        navigator.mediaSession.playbackState = 'none'
+      } catch {
+        // Ignore engines without writable playbackState.
+      }
       for (const [action] of handlers) {
         try {
           navigator.mediaSession.setActionHandler(action, null)
@@ -735,7 +845,7 @@ export function useMediaPlayer(
   const setVolume = useCallback(
     (volume: number) => {
       const media = mediaRef.current
-      if (!media) return
+      if (!media || !Number.isFinite(volume)) return
       const next = Math.max(0, Math.min(1, volume))
       if (next > 0) lastAudibleVolume.current = next
       media.volume = next
@@ -757,11 +867,68 @@ export function useMediaPlayer(
     media.muted = !media.muted
   }, [mediaRef])
 
+  const previewRate = useCallback(
+    (rate: number) => {
+      if (!Number.isFinite(rate)) return
+      const next = clampRate(rate)
+      if (previewBaseRef.current == null) previewBaseRef.current = canonicalRateRef.current
+      applyTransientRate(mediaRef.current, next, { durationMs: null })
+    },
+    [mediaRef],
+  )
+
+  const endPreview = useCallback(() => {
+    const base = previewBaseRef.current
+    if (base == null) return
+    previewBaseRef.current = null
+    applyRate(mediaRef.current, base)
+  }, [mediaRef])
+
+  const applyCanonicalRate = useCallback(
+    (rate: number) => {
+      if (!Number.isFinite(rate)) return
+      const next = clampRate(rate)
+      previewBaseRef.current = null
+      clearTransientRate(mediaRef.current)
+      canonicalRateRef.current = next
+      applyRate(mediaRef.current, next)
+      setState(previous => updateIfChanged(previous, { rate: next }))
+    },
+    [mediaRef],
+  )
+
+  /** Update the player/room rate without overwriting stored user preferences. */
+  const syncRate = useCallback(
+    (rate: number) => {
+      applyCanonicalRate(rate)
+    },
+    [applyCanonicalRate],
+  )
+
   const setRate = useCallback(
     (rate: number) => {
-      const media = mediaRef.current
-      if (!media) return
-      media.playbackRate = Math.max(0.25, Math.min(4, rate))
+      if (!Number.isFinite(rate)) return
+      const next = clampRate(rate)
+      applyCanonicalRate(next)
+      if (
+        preferenceKey &&
+        (lastPersistedRateRef.current == null ||
+          Math.abs(lastPersistedRateRef.current - next) > 0.0001)
+      ) {
+        lastPersistedRateRef.current = next
+        writePlaybackPreferences(preferenceKey, { rate: next })
+      }
+    },
+    [applyCanonicalRate, preferenceKey],
+  )
+
+  // Restore the canonical speed if the player unmounts mid-hold preview.
+  useEffect(
+    () => () => {
+      const base = previewBaseRef.current
+      if (base == null) return
+      previewBaseRef.current = null
+      applyRate(mediaRef.current, base)
     },
     [mediaRef],
   )
@@ -784,6 +951,7 @@ export function useMediaPlayer(
       updateIfChanged(previous, { error: false, errorDetails: null, waiting: true }),
     )
     const resume = () => {
+      applyRate(media, canonicalRateRef.current)
       if (resumeAt > 1) {
         try {
           const mediaTarget = Math.max(0, resumeAt - offsetRef.current)
@@ -793,12 +961,25 @@ export function useMediaPlayer(
           // Metadata may still be unavailable; start from the beginning.
         }
       }
-      void media.play().catch(() => {
-        // The autoplay policy may require a direct click; the controls stay visible.
-      })
+      const playing = media.play?.()
+      if (playing && typeof playing.catch === 'function') {
+        void playing.catch(() => {
+          // The autoplay policy may require a direct click; the controls stay visible.
+        })
+      }
     }
     media.addEventListener('loadedmetadata', resume, { once: true })
+    try {
+      applyRate(media, canonicalRateRef.current)
+    } catch {
+      // Ignore detached element state; the loadedmetadata handler re-applies.
+    }
     media.load()
+    try {
+      applyRate(media, canonicalRateRef.current)
+    } catch {
+      // Ignore detached element state; the loadedmetadata handler re-applies.
+    }
   }, [clock, mediaRef])
 
   const togglePiP = useCallback(async () => {
@@ -828,6 +1009,9 @@ export function useMediaPlayer(
       setVolume,
       toggleMute,
       setRate,
+      syncRate,
+      previewRate,
+      endPreview,
       toggleFullscreen,
       togglePiP,
       retry,
@@ -836,8 +1020,10 @@ export function useMediaPlayer(
     [
       clock,
       diagnostics,
+      endPreview,
       pause,
       play,
+      previewRate,
       retry,
       saveProgress,
       seek,
@@ -845,6 +1031,7 @@ export function useMediaPlayer(
       setVolume,
       skip,
       state,
+      syncRate,
       toggle,
       toggleFullscreen,
       toggleMute,

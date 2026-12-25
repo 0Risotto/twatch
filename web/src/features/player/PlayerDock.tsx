@@ -188,8 +188,12 @@ export function PlayerDock({
     }
 
     let frame = 0
+    let lastBounds = ''
     const update = () => {
       const bounds = slot.getBoundingClientRect()
+      const signature = `${bounds.top}:${bounds.left}:${bounds.width}:${bounds.height}`
+      if (signature === lastBounds) return
+      lastBounds = signature
       setRect({
         top: bounds.top,
         left: bounds.left,
@@ -305,6 +309,7 @@ export function PlayerDock({
         onRemoveExternalSubtitle={removeExternalSubtitle}
         autoFullscreen={autoFullscreen}
         onToggleAutoFullscreen={toggleAutoFullscreen}
+        partyActive={Boolean(playback.party.room)}
         compact={mode === 'mini'}
         autoPlay={autoPlay}
         onExpand={() => navigate(playerPath)}

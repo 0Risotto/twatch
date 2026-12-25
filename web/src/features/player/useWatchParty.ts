@@ -13,6 +13,13 @@ import type {
 } from '@/types/party'
 
 import { api } from '@/lib/api'
+import {
+  applyRate,
+  applyTransientRate,
+  clampRate,
+  formatRate,
+  isTransientRate,
+} from '@/lib/playbackRate'
 
 import { useAppStore } from '@/store/app'
 
@@ -94,7 +101,7 @@ function describeAction(action: PartyAction): string {
         Math.floor(action.position % 60),
       ).padStart(2, '0')}`
     case 'setRate':
-      return `change speed to ${action.rate}×`
+      return `change speed to ${formatRate(action.rate)}`
     case 'next':
       return 'skip to the next episode'
     case 'prev':
@@ -152,6 +159,8 @@ export interface PartyPlaybackAdapter {
   getPosition: () => number
   /** Seek on the shared timeline through the player's HLS-aware seek path. */
   seekTo: (target: number, options: { paused: boolean; rate: number }) => void
+  /** Apply the room base rate, or a short-lived drift nudge that must not persist. */
+  setRate?: (rate: number, options?: { transient?: boolean }) => void
 }
 
 interface UseWatchPartyOptions {
@@ -179,6 +188,7 @@ export function useWatchParty({
   const [busy, setBusy] = useState(false)
   const roomRef = useRef<PartyRoomSnapshot | null>(null)
   const localStateRef = useRef<PartyLocalState | null>(null)
+  const localStateSignatureRef = useRef('')
   const trackRef = useRef(track)
   const switchToRef = useRef(switchTo)
   const playbackRef = useRef(playback)
@@ -189,6 +199,7 @@ export function useWatchParty({
   const pendingApplyTimerRef = useRef<number | null>(null)
   const pendingApplyRevisionRef = useRef<number | null>(null)
   const lastHardSeekRef = useRef(0)
+  const appliedBaseRateRef = useRef<number | null>(null)
   const switchingQueueRef = useRef<string | null>(null)
   const switchingQueueAtRef = useRef(0)
   const attachingRef = useRef<string | null>(null)
@@ -203,6 +214,7 @@ export function useWatchParty({
     if (next?.code !== roomRef.current?.code) {
       appliedRevisionRef.current = 0
       lastHardSeekRef.current = 0
+      appliedBaseRateRef.current = null
       pendingApplyRevisionRef.current = null
       if (pendingApplyTimerRef.current !== null) {
         window.clearTimeout(pendingApplyTimerRef.current)
@@ -298,15 +310,37 @@ export function useWatchParty({
       if (!media || media.readyState < 1) return
 
       const adapter = playbackRef.current
+      const baseRate = clampRate(playback.rate)
+      const applyMediaRate = (rate: number, transient = false) => {
+        const next = clampRate(rate)
+        if (adapter.setRate) {
+          adapter.setRate(transient ? rate : next, { transient })
+          return
+        }
+        if (transient) {
+          applyTransientRate(media, rate, { restoreRate: baseRate })
+        } else {
+          applyRate(media, next)
+        }
+      }
       const effectiveNow = Date.now() + offsetRef.current
       const target = Math.max(0, targetPosition(playback, effectiveNow))
+      if (
+        appliedBaseRateRef.current == null ||
+        Math.abs(appliedBaseRateRef.current - baseRate) > 0.001
+      ) {
+        // Apply the room's base rate synchronously before any drift nudge so
+        // a rate change lands exactly even when the apply timer is late.
+        appliedBaseRateRef.current = baseRate
+        applyMediaRate(baseRate)
+      }
       if (playback.paused) {
         if (!media.paused) media.pause()
-        if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
-          media.playbackRate = playback.rate
+        if (!isTransientRate(media) && Math.abs(media.playbackRate - baseRate) > 0.001) {
+          applyMediaRate(baseRate)
         }
         if (force || Math.abs(adapter.getPosition() - target) > 0.25) {
-          adapter.seekTo(target, { paused: true, rate: playback.rate })
+          adapter.seekTo(target, { paused: true, rate: baseRate })
         }
         appliedRevisionRef.current = playback.revision
         return
@@ -316,18 +350,20 @@ export function useWatchParty({
       const wallNow = Date.now()
       if (force || Math.abs(drift) > 1.25) {
         if (force || wallNow - lastHardSeekRef.current > 1_200) {
-          adapter.seekTo(target, { paused: false, rate: playback.rate })
+          adapter.seekTo(target, { paused: false, rate: baseRate })
           lastHardSeekRef.current = wallNow
           appliedRevisionRef.current = playback.revision
           return
         }
-        media.playbackRate = playback.rate
-      } else if (media.readyState >= 3 && !media.paused && Math.abs(drift) > 0.2) {
+        applyMediaRate(baseRate)
+      } else if (media.readyState >= 3 && !media.paused && Math.abs(drift) > 0.25) {
         const nudge = drift > 0 ? 1.03 : 0.97
-        media.playbackRate = Math.min(4, Math.max(0.25, playback.rate * nudge))
-      } else if (media.readyState < 3 || Math.abs(drift) <= 0.2) {
-        if (Math.abs(media.playbackRate - playback.rate) > 0.001) {
-          media.playbackRate = playback.rate
+        // The transient setter restores the base rate automatically if the
+        // room closes or no further tick arrives.
+        applyMediaRate(baseRate * nudge, true)
+      } else if (media.readyState < 3 || Math.abs(drift) <= 0.25) {
+        if (isTransientRate(media) || Math.abs(media.playbackRate - baseRate) > 0.001) {
+          applyMediaRate(baseRate)
         }
       }
       if (media.paused) {
@@ -426,6 +462,7 @@ export function useWatchParty({
   const roomCode = room?.code ?? null
   useEffect(() => {
     if (!enabled || !roomCode) {
+      localStateSignatureRef.current = ''
       setLocalState(null)
       return
     }
@@ -433,18 +470,25 @@ export function useWatchParty({
     const poll = async () => {
       try {
         const state = await api.partyState()
-        if (!cancelled) setLocalState(state)
+        if (cancelled) return
+        // serverTimeMs changes every poll; compare the meaningful payload so an
+        // unchanged room does not rerender the provider/context at 2.5 Hz.
+        const { serverTimeMs: _serverTimeMs, ...stable } = state
+        const signature = JSON.stringify(stable)
+        if (signature === localStateSignatureRef.current) return
+        localStateSignatureRef.current = signature
+        setLocalState(state)
       } catch {
         // The next poll or party socket frame will recover.
       }
     }
     void poll()
-    const timer = window.setInterval(() => void poll(), 400)
+    const timer = window.setInterval(() => void poll(), 800)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [enabled, roomCode, room?.media, room?.playback.queueIndex, room?.playback.revision])
+  }, [enabled, roomCode])
 
   // Drift correction and participant progress heartbeats.
   useEffect(() => {
@@ -513,6 +557,11 @@ export function useWatchParty({
         snapshot.media && appliedRevision > 0 && appliedRevision < snapshot.playback.revision
           ? appliedRevision
           : snapshot.playback.revision
+      const baseRate = isTransientRate(media)
+        ? snapshot.playback.rate
+        : media && Number.isFinite(media.playbackRate)
+          ? clampRate(media.playbackRate)
+          : snapshot.playback.rate
       sendMessage({
         type: 'heartbeat',
         position,
@@ -522,6 +571,7 @@ export function useWatchParty({
         revision: heartbeatRevision,
         localReady,
         downloadProgress,
+        rate: baseRate,
       })
     }
     tick()
@@ -601,7 +651,10 @@ export function useWatchParty({
         filename: currentTrack.media.filename,
         position: playbackRef.current.getPosition(),
         paused: element?.paused ?? true,
-        rate: element?.playbackRate ?? 1,
+        rate:
+          element && Number.isFinite(element.playbackRate) && !isTransientRate(element)
+            ? clampRate(element.playbackRate)
+            : clampRate(snapshot.playback.rate),
       })
       updateRoom(updated)
     } catch (error) {
@@ -708,7 +761,15 @@ export function useWatchParty({
   const requestRate = useCallback(
     (rate: number) => {
       if (!Number.isFinite(rate)) return
-      sendCommand({ kind: 'setRate', rate })
+      const next = clampRate(rate)
+      if (
+        roomRef.current &&
+        Math.abs(roomRef.current.playback.rate - next) < 0.001 &&
+        !roomRef.current.pending
+      ) {
+        return
+      }
+      sendCommand({ kind: 'setRate', rate: next })
     },
     [sendCommand],
   )

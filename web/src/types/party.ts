@@ -55,6 +55,7 @@ export interface PartyParticipant {
   ready: boolean
   localReady: boolean
   downloadProgress: number
+  rate?: number | null
   updatedAtMs: number
   isOwner: boolean
 }
@@ -66,6 +67,7 @@ export interface PartyWaiting {
   driftSeconds: number
   localReady: boolean
   downloadProgress: number
+  rate?: number | null
 }
 
 export type PartyAction =

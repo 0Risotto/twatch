@@ -52,9 +52,11 @@ test('plays a local MP4, persists progress, resumes, and exposes player overlays
     const video = document.querySelector('video')
     return Boolean(video && video.readyState >= 1)
   })
-  await page.locator('video').evaluate(video => {
-    ;(video as HTMLVideoElement).playbackRate = 3
-  })
+  await page.getByRole('button', { name: 'Playback speed: 1×' }).click()
+  await page.getByRole('button', { name: '3×' }).click()
+  await expect
+    .poll(() => page.locator('video').evaluate(video => (video as HTMLVideoElement).playbackRate))
+    .toBe(3)
   const play = page.getByRole('button', { name: 'Play', exact: true }).first()
   if (await play.isVisible().catch(() => false)) await play.click()
   await page.waitForFunction(
@@ -80,6 +82,7 @@ test('plays a local MP4, persists progress, resumes, and exposes player overlays
 
   await page.goto(`/player?library=${encodeURIComponent(entry.id)}`)
   await expect(page.getByText('Resumed playback')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('button', { name: 'Playback speed: 3×' })).toBeVisible()
   await page.getByRole('button', { name: 'Start over' }).click()
   await expect(page.getByText('Resumed playback')).not.toBeVisible()
   await page.locator('video').evaluate(video => (video as HTMLVideoElement).pause())
