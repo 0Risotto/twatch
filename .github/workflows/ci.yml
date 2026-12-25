@@ -16,10 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check-versions.py
-      - name: Sync release notes
-        run: |
-          python3 scripts/sync-release-notes.py
-          git diff --exit-code -- web/src/content/releases
+      - name: Check release notes
+        run: python3 scripts/sync-release-notes.py --check
 
   build:
     name: Build

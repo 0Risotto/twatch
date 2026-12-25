@@ -14,23 +14,9 @@
   sqlite,
 }:
 let
-  version = "0.4.8";
+  shared = import ./lib.nix { inherit lib; };
 
-  sourceFilter =
-    path: type:
-    let
-      base = baseNameOf (toString path);
-    in
-    !(builtins.elem base [
-      ".git"
-      ".playwright-mcp"
-      ".vite"
-      "coverage"
-      "dist"
-      "node_modules"
-      "target"
-      "web-dist"
-    ]);
+  inherit (shared) version sourceFilter;
 
   web = buildNpmPackage {
     pname = "twatch-web";
@@ -97,11 +83,8 @@ rustPlatform.buildRustPackage {
     }
   '';
 
-  meta = {
+  meta = shared.mkMeta {
     description = "twatch daemon with the embedded web console";
-    homepage = "https://github.com/0Risotto/twatch";
-    license = lib.licenses.asl20;
     mainProgram = "twatchd";
-    platforms = lib.platforms.linux;
   };
 }

@@ -7,7 +7,7 @@
   twatchd,
 }:
 let
-  version = "0.4.8";
+  shared = import ./lib.nix { inherit lib; };
   desktopItem = makeDesktopItem {
     name = "twatch";
     desktopName = "twatch";
@@ -24,19 +24,10 @@ let
 in
 stdenv.mkDerivation {
   pname = "twatch-electron";
-  inherit version;
+  inherit (shared) version;
   src = lib.cleanSourceWith {
     src = ../electron;
-    filter =
-      path: type:
-      let
-        base = baseNameOf (toString path);
-      in
-      !(builtins.elem base [
-        "node_modules"
-        "dist"
-        "resources"
-      ]);
+    filter = shared.electronSourceFilter;
   };
 
   nativeBuildInputs = [ makeWrapper ];
@@ -58,11 +49,8 @@ stdenv.mkDerivation {
     runHook postInstall
   '';
 
-  meta = {
+  meta = shared.mkMeta {
     description = "Electron desktop application for twatch";
-    homepage = "https://github.com/0Risotto/twatch";
-    license = lib.licenses.asl20;
     mainProgram = "twatch-electron";
-    platforms = lib.platforms.linux;
   };
 }

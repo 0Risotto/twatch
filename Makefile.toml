@@ -33,14 +33,14 @@ command = "cargo"
 args = ["test", "--all-features", "--workspace", "--release"]
 
 [tasks.coverage]
-description = "Generate code coverage report with tarpaulin"
+description = "Generate code coverage report with cargo llvm-cov and enforce CI threshold"
 command = "cargo"
-args = ["tarpaulin", "--out", "Html", "--out", "Xml", "--out", "Lcov", "--all-features", "--workspace", "--skip-clean"]
+args = ["llvm-cov", "--workspace", "--all-features", "--lcov", "--output-path", "lcov.info", "--fail-under-lines", "50"]
 
 [tasks.coverage-html]
-description = "Generate HTML coverage report only"
+description = "Generate HTML coverage report with cargo llvm-cov"
 command = "cargo"
-args = ["tarpaulin", "--out", "Html", "--all-features", "--workspace", "--skip-clean"]
+args = ["llvm-cov", "--workspace", "--all-features", "--html", "--open"]
 
 [tasks.check-all]
 description = "Run all checks: fmt, lint, and test"
@@ -66,6 +66,21 @@ description = "Generate documentation"
 command = "cargo"
 args = ["doc", "--all-features", "--no-deps", "--open"]
 
+[tasks.check-versions]
+description = "Check release manifests use one version"
+command = "python3"
+args = ["scripts/check-versions.py"]
+
+[tasks.sync-release-notes]
+description = "Sync release notes into the web bundle"
+command = "python3"
+args = ["scripts/sync-release-notes.py"]
+
+[tasks.release-notes-check]
+description = "Check release notes are synced (read-only)"
+command = "python3"
+args = ["scripts/sync-release-notes.py", "--check"]
+
 [tasks.web-install]
 description = "Install web dependencies"
 command = "npm"
@@ -84,12 +99,91 @@ command = "npm"
 args = ["test"]
 working_directory = "web"
 
+[tasks.web-test-coverage]
+description = "Run web tests with coverage"
+command = "npm"
+args = ["run", "test:coverage"]
+working_directory = "web"
+
 [tasks.web-typecheck]
 description = "Typecheck the web SPA"
 command = "npm"
 args = ["run", "typecheck"]
 working_directory = "web"
 
+[tasks.web-format]
+description = "Format the web SPA"
+command = "npm"
+args = ["run", "format"]
+working_directory = "web"
+
+[tasks.web-format-check]
+description = "Check web SPA formatting"
+command = "npm"
+args = ["run", "format:check"]
+working_directory = "web"
+
+[tasks.web-lint]
+description = "Lint the web SPA"
+command = "npm"
+args = ["run", "lint"]
+working_directory = "web"
+
+[tasks.web-lint-fix]
+description = "Auto-fix web SPA lint issues"
+command = "npm"
+args = ["run", "lint:fix"]
+working_directory = "web"
+
+[tasks.web-arch-check]
+description = "Check web SPA import architecture"
+command = "npm"
+args = ["run", "arch:check"]
+working_directory = "web"
+
+[tasks.web-e2e]
+description = "Run web end-to-end tests with Playwright"
+command = "npx"
+args = ["playwright", "test"]
+working_directory = "web"
+
+[tasks.web-audit]
+description = "Audit web dependencies"
+command = "npm"
+args = ["audit", "--audit-level=moderate"]
+working_directory = "web"
+
+[tasks.electron-install]
+description = "Install Electron shell test dependencies"
+command = "npm"
+args = ["ci", "--ignore-scripts"]
+working_directory = "electron"
+
+[tasks.electron-check]
+description = "Syntax-check Electron shell scripts"
+command = "bash"
+args = ["-c", 'for file in main.js preload.js updater.js lib/*.js scripts/prepare-media.cjs; do node --check "$file"; done']
+working_directory = "electron"
+
+[tasks.electron-test]
+description = "Run Electron shell tests"
+command = "npm"
+args = ["test"]
+working_directory = "electron"
+
+[tasks.electron-audit]
+description = "Audit Electron dependencies"
+command = "npm"
+args = ["audit", "--audit-level=moderate"]
+working_directory = "electron"
+
 [tasks.check-all-web]
 description = "Run all web checks"
-dependencies = ["web-typecheck", "web-test", "web-build"]
+dependencies = [
+  "web-format-check",
+  "web-lint",
+  "web-arch-check",
+  "web-typecheck",
+  "web-test-coverage",
+  "web-build",
+]

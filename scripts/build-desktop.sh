@@ -29,16 +29,17 @@ esac
 
 cd "$ROOT/electron"
 npm ci
+npm run prepare:media
 
 case "$TARGET" in
   linux)
-    npx electron-builder --linux AppImage deb
+    npx electron-builder --publish never --linux AppImage deb
     ;;
   win)
-    npx electron-builder --win portable nsis
+    npx electron-builder --publish never --win portable nsis
     ;;
   dir)
-    npx electron-builder --dir
+    npx electron-builder --publish never --dir
     ;;
   *)
     echo "Unknown target: $TARGET (expected linux, win or dir)" >&2

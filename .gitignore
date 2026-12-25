@@ -5,6 +5,8 @@
 lcov.info
 tarpaulin-report.html
 cobertura.xml
+__pycache__/
+*.pyc
 /crates/*/bindings
 
 # Web client
