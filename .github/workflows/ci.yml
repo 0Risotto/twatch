@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check-versions.py
+      - name: Check Rust architecture boundaries
+        run: python3 scripts/check-architecture.py
       - name: Check release notes
         run: python3 scripts/sync-release-notes.py --check
 

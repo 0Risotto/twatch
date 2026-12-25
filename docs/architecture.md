@@ -36,7 +36,8 @@ L4  twatchd                     composition root, CLI, lifecycle, wiring
 Dependencies point downward: L4 may depend on L1–L3; L3 may use L1/L2 types and
 services but should not construct adapters; L2 depends on L1 (including pure
 `twatch-party` for the outbound party client); L1 has no workspace dependencies
-and no filesystem/network/process I/O.
+and no filesystem/network/process I/O. `scripts/check-architecture.py` enforces
+the crate dependency matrix and transport/adapter dependency bans in CI.
 
 Current status: `twatch-engine` owns the concrete adapters — librqbit stream
 session, storage/plugins/covers, SQLite `LibraryStore`, HLS transcode,

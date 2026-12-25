@@ -42,9 +42,14 @@ description = "Generate HTML coverage report with cargo llvm-cov"
 command = "cargo"
 args = ["llvm-cov", "--workspace", "--all-features", "--html", "--open"]
 
+[tasks.rust-arch-check]
+description = "Check Rust crate layering and adapter boundaries"
+command = "python3"
+args = ["scripts/check-architecture.py"]
+
 [tasks.check-all]
-description = "Run all checks: fmt, lint, and test"
-dependencies = ["fmt-check", "lint", "test"]
+description = "Run all checks: fmt, arch, lint, and test"
+dependencies = ["fmt-check", "rust-arch-check", "lint", "test"]
 
 [tasks.build]
 description = "Build the project"

@@ -19,6 +19,7 @@ Canonical local commands (the matching `Makefile.toml` tasks are available via
 `cargo make`):
 
 ```bash
+python3 scripts/check-architecture.py
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --workspace -- -D warnings
 cargo test --workspace --all-features
