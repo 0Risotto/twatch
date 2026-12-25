@@ -31,7 +31,7 @@ import { RangeSlider } from '@/components/ui/RangeSlider'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
-import { SpeedButton } from './SpeedControl'
+import { SpeedSlider } from './SpeedControl'
 import type { MediaChapter } from './useMediaChapters'
 import type { MediaPlayerState } from './useMediaPlayer'
 import type { SubtitleBackground, SubtitleSize, SubtitleSource } from './useSubtitleTracks'
@@ -51,7 +51,6 @@ interface PlayerControlsProps {
   audio: HlsAudioController | null
   externalSubtitleName: string | null
   autoFullscreen: boolean
-  partyActive?: boolean
   allowPip?: boolean
   bufferingVisible?: boolean
   downloadId?: number | null
@@ -126,7 +125,6 @@ export function PlayerControls({
   audio,
   externalSubtitleName,
   autoFullscreen,
-  partyActive = false,
   allowPip = true,
   bufferingVisible = false,
   downloadId = null,
@@ -285,7 +283,6 @@ export function PlayerControls({
               <span className="size-3 animate-spin rounded-full border-2 border-white/20 border-t-white/80" />
             </span>
           )}
-          <SpeedButton rate={state.rate} onRate={onRate} partyActive={partyActive} />
           <div className="relative">
             <button
               type="button"
@@ -612,6 +609,11 @@ export function PlayerControls({
                     <div className="my-1 border-t border-white/10" />
                   </>
                 )}
+                <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">
+                  Speed
+                </p>
+                <SpeedSlider rate={state.rate} onRate={onRate} />
+                <div className="my-1 border-t border-white/10" />
                 {chapters.length > 1 && (
                   <>
                     <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/50">

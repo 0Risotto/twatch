@@ -176,16 +176,20 @@ export function useHlsPlayback(
         // The local transcode exposes a single variant; bandwidth probing only
         // adds a startup round trip.
         testBandwidth: false,
+        // Each transcode session starts at playlist time 0 (seek offsets are
+        // handled by the server's `start=` parameter), so never use hls.js's
+        // live-edge start heuristic.
+        startPosition: 0,
         backBufferLength: 30,
         maxBufferLength: 30,
         maxBufferSize: 60 * 1000 * 1000,
         maxMaxBufferLength: 60,
         capLevelToPlayerSize: true,
-        // EVENT playlists stay "live" to hls.js until ENDLIST. Keep the live
-        // edge far away so fast local ffmpeg output cannot trigger forward
-        // synchronizeToLiveEdge seeks while the user is watching from the start.
-        liveSyncDurationCount: 600,
-        liveMaxLatencyDurationCount: 1200,
+        // EVENT playlists remain "live" to hls.js until ENDLIST and local
+        // ffmpeg can run far ahead of playback. Keep hls.js's default infinite
+        // liveMaxLatencyDurationCount; a finite value makes
+        // synchronizeToLiveEdge jump forward over content once the transcoder
+        // gets that far ahead.
         manifestLoadPolicy: {
           default: {
             // Must outlast the server's 45 s transcode startup timeout.

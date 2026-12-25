@@ -25,7 +25,7 @@ import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
 import { compactPlayerTitle } from './playerTitle'
 import { PluginOverlay } from './PluginOverlay'
-import { SpeedButton, SpeedHud } from './SpeedControl'
+import { SpeedHud } from './SpeedControl'
 import { useMediaChapters } from './useMediaChapters'
 import type { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerHeading } from './usePlayerHeading'
@@ -1116,13 +1116,6 @@ export function PlayerStage({
                   </p>
                   <CompactPlayerClock clock={player.clock} duration={state.duration} />
                 </div>
-                <SpeedButton
-                  rate={state.rate}
-                  onRate={player.setRate}
-                  partyActive={partyActive}
-                  portal
-                  className="shrink-0"
-                />
                 {onExpand && (
                   <button
                     type="button"
@@ -1169,7 +1162,6 @@ export function PlayerStage({
                 audio={audioController}
                 externalSubtitleName={externalSubtitleName}
                 autoFullscreen={autoFullscreen}
-                partyActive={partyActive}
                 allowPip={kind === 'video'}
                 bufferingVisible={showBuffering}
                 downloadId={track.download?.id ?? null}

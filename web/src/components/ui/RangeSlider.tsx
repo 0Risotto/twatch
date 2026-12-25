@@ -6,6 +6,7 @@ interface RangeSliderProps {
   value: number
   onChange: (value: number) => void
   ariaLabel: string
+  ariaValueText?: string
   min?: number
   max?: number
   step?: number
@@ -17,6 +18,7 @@ export function RangeSlider({
   value,
   onChange,
   ariaLabel,
+  ariaValueText,
   min = 0,
   max = 1,
   step = 0.01,
@@ -35,6 +37,7 @@ export function RangeSlider({
       disabled={disabled}
       onChange={event => onChange(Number(event.target.value))}
       aria-label={ariaLabel}
+      aria-valuetext={ariaValueText}
       style={{ '--range-fill': `${percent}%` } as CSSProperties}
       className={cn('range-slider', className)}
     />

@@ -257,12 +257,15 @@ describe('useHlsPlayback audio tracks', () => {
       lowLatencyMode: false,
       startFragPrefetch: true,
       testBandwidth: false,
+      startPosition: 0,
       maxBufferLength: 30,
       maxBufferSize: 60 * 1000 * 1000,
       maxMaxBufferLength: 60,
-      liveSyncDurationCount: 600,
-      liveMaxLatencyDurationCount: 1200,
     })
+    // EVENT playlists grow while ffmpeg runs ahead; finite live latency
+    // settings cause hls.js to jump forward over unwatched content.
+    expect(instance.config?.liveMaxLatencyDurationCount).toBeUndefined()
+    expect(instance.config?.liveSyncDurationCount).toBeUndefined()
     const manifest = (
       instance.config?.manifestLoadPolicy as { default: { maxTimeToFirstByteMs: number } }
     ).default
