@@ -15,13 +15,14 @@
   },
   "license": "Apache-2.0",
   "main": "main.js",
+  "type": "commonjs",
   "scripts": {
     "start": "electron .",
     "prepare:media": "node scripts/prepare-media.cjs",
     "dist": "npm run prepare:media && electron-builder --publish never",
     "dist:linux": "npm run prepare:media && electron-builder --publish never --linux AppImage deb",
     "dist:win": "npm run prepare:media && electron-builder --publish never --win portable nsis",
-    "test": "node --test updater.test.cjs"
+    "test": "node --test updater.test.cjs preload.test.cjs constants.test.cjs paths.test.cjs updater-policy.test.cjs updater-state.test.cjs"
   },
   "devDependencies": {
     "electron": "45.8.2",

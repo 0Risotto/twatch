@@ -5,13 +5,23 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const {
+  APP_ID,
+  APP_NAME,
+  DAEMON_PROTOCOL,
+  ENV,
+  FILE_NAMES,
+  TIMEOUTS,
+  WINDOW_DEFAULTS,
+} = require('./lib/constants');
+const paths = require('./lib/paths');
 const { createUpdaterController } = require('./updater');
 
-app.setName('twatch');
+app.setName(APP_NAME);
 
 // Chromium's Wayland Ozone backend rejects Vulkan presentation on Linux.
 // Fall back to GL/EGL unless the user explicitly opts back into Vulkan.
-if (process.platform === 'linux' && process.env.TWATCH_ENABLE_VULKAN !== '1') {
+if (process.platform === 'linux' && process.env[ENV.TWATCH_ENABLE_VULKAN] !== '1') {
   const disabled = new Set(
     (app.commandLine.getSwitchValue('disable-features') || '')
       .split(',')
@@ -32,24 +42,25 @@ let quitting = false;
 let opened = false;
 
 function mediaToolDir() {
-  if (app.isPackaged) return process.resourcesPath;
-  return path.join(__dirname, 'resources');
+  return paths.mediaToolDir({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appDir: __dirname,
+  });
 }
 
 function daemonBinary() {
-  if (process.env.TWATCHD_BIN) return process.env.TWATCHD_BIN;
-  if (app.isPackaged) {
-    return path.join(
-      process.resourcesPath,
-      process.platform === 'win32' ? 'twatchd.exe' : 'twatchd',
-    );
-  }
-  return process.platform === 'win32' ? 'twatchd.exe' : 'twatchd';
+  return paths.daemonBinaryPath({
+    env: process.env,
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    platform: process.platform,
+  });
 }
 
 function daemonLogPath() {
   try {
-    return path.join(app.getPath('logs'), 'twatchd.log');
+    return paths.daemonLogPath(app.getPath('logs'));
   } catch {
     return null;
   }
@@ -98,7 +109,11 @@ const SSD_DESKTOPS = new Set([
 ]);
 
 function desktopTokens() {
-  return [process.env.XDG_CURRENT_DESKTOP, process.env.XDG_SESSION_DESKTOP, process.env.DESKTOP_SESSION]
+  return [
+    process.env[ENV.XDG_CURRENT_DESKTOP],
+    process.env[ENV.XDG_SESSION_DESKTOP],
+    process.env[ENV.DESKTOP_SESSION],
+  ]
     .filter(Boolean)
     .join(':')
     .split(':')
@@ -108,8 +123,8 @@ function desktopTokens() {
 
 function shouldUseFramelessWindow() {
   if (process.platform !== 'linux') return false;
-  if (process.env.NIRI_SOCKET) return true;
-  if (String(process.env.XDG_SESSION_TYPE || '').toLowerCase() !== 'wayland') return false;
+  if (process.env[ENV.NIRI_SOCKET]) return true;
+  if (String(process.env[ENV.XDG_SESSION_TYPE] || '').toLowerCase() !== 'wayland') return false;
   const tokens = desktopTokens();
   if (tokens.some(token => SSD_DESKTOPS.has(token))) return false;
   return tokens.some(token => CSD_DESKTOPS.has(token));
@@ -122,7 +137,7 @@ function stopDaemon() {
   }
 }
 
-function stopDaemonAndWait(timeoutMs = 5_000) {
+function stopDaemonAndWait(timeoutMs = TIMEOUTS.DAEMON_STOP_TIMEOUT_MS) {
   return new Promise(resolve => {
     const child = daemon;
     const owned = Boolean(child && daemonOwned && !child.killed);
@@ -164,15 +179,10 @@ function createWindow(url) {
 
   const frameless = shouldUseFramelessWindow();
   const options = {
-    width: 1280,
-    height: 820,
-    minWidth: 900,
-    minHeight: 600,
-    show: false,
-    backgroundColor: '#131722',
-    icon: path.join(__dirname, 'icon.png'),
+    ...WINDOW_DEFAULTS,
+    icon: path.join(__dirname, FILE_NAMES.ICON),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, FILE_NAMES.PRELOAD),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -216,13 +226,13 @@ function createWindow(url) {
 }
 
 function handleDaemonLine(line) {
-  const match = line.match(/https?:\/\/[^\s]+/);
+  const match = line.match(DAEMON_PROTOCOL.URL_PATTERN);
   if (!match) return;
-  if (line.includes('twatchd listening on')) {
+  if (line.includes(DAEMON_PROTOCOL.LISTENING_ON)) {
     createWindow(match[0]);
     return;
   }
-  if (line.includes('twatchd is already running at')) {
+  if (line.includes(DAEMON_PROTOCOL.ALREADY_RUNNING_AT)) {
     daemonOwned = false;
     createWindow(match[0]);
   }
@@ -253,7 +263,7 @@ function startDaemon() {
   daemon = spawn(binary, ['--port', '0'], {
     env: {
       ...process.env,
-      PATH: [mediaToolDir(), process.env.PATH].filter(Boolean).join(path.delimiter),
+      PATH: [mediaToolDir(), process.env[ENV.PATH]].filter(Boolean).join(path.delimiter),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -300,7 +310,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    if (process.platform === 'win32') app.setAppUserModelId('io.github.risotto.twatch');
+    if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
     Menu.setApplicationMenu(null);
     updater = createUpdaterController({
       app,

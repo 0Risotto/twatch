@@ -10,6 +10,7 @@ files:
   - main.js
   - preload.js
   - updater.js
+  - lib/**/*
   - package.json
   - icon.png
 

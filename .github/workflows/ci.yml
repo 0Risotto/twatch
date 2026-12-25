@@ -103,10 +103,10 @@ jobs:
       - name: Check Electron shell scripts
         working-directory: electron
         run: |
-          node --check main.js
-          node --check preload.js
-          node --check updater.js
-      - name: Test Electron updater
+          for file in main.js preload.js updater.js lib/*.js scripts/prepare-media.cjs; do
+            node --check "$file"
+          done
+      - name: Test Electron shell
         working-directory: electron
         run: npm test
 

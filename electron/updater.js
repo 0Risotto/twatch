@@ -1,50 +1,27 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
-const INSTALL_DELAY_MS = 150;
-
-function errorMessage(error) {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string' && error) return error;
-  return 'Update failed';
-}
-
-function readPackageType(resourcesPath) {
-  if (!resourcesPath) return null;
-  try {
-    const identity = path.join(resourcesPath, 'package-type');
-    if (!fs.existsSync(identity)) return null;
-    return fs.readFileSync(identity, 'utf8').trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-function disabledInfo({ app, env, platform, resourcesPath }) {
-  if (env.TWATCH_DISABLE_UPDATER === '1') {
-    return {
-      reason: 'managed',
-      managedBy: env.TWATCH_UPDATE_MANAGED_BY || 'your system package manager',
-    };
-  }
-  if (!app.isPackaged) return { reason: 'development' };
-  if (platform === 'win32' && (env.PORTABLE_EXECUTABLE_FILE || env.PORTABLE_EXECUTABLE_DIR)) {
-    return { reason: 'portable' };
-  }
-  if (platform === 'linux' && !env.APPIMAGE) {
-    const packageType = readPackageType(resourcesPath);
-    if (!packageType || !['deb', 'rpm', 'pacman'].includes(packageType)) {
-      return { reason: 'unsupported' };
-    }
-  }
-  if (platform === 'darwin' && !env.TWATCH_ALLOW_MAC_UPDATER) {
-    return { reason: 'unsupported' };
-  }
-  return null;
-}
+const {
+  IPC_CHANNELS,
+  TIMEOUTS,
+  UPDATER_DEFAULTS,
+  UPDATER_REASON,
+  UPDATER_STATUS,
+} = require('./lib/constants');
+const { disabledInfo } = require('./lib/updater-policy');
+const {
+  applyStatePatch,
+  availablePatch,
+  checkingPatch,
+  createInitialState,
+  downloadProgressPatch,
+  downloadedPatch,
+  errorMessage,
+  errorPatch,
+  installingPatch,
+  notAvailablePatch,
+  shouldAutoCheck,
+  startingDownloadPatch,
+} = require('./lib/updater-state');
 
 function createUpdaterController(options) {
   const {
@@ -57,8 +34,8 @@ function createUpdaterController(options) {
     resourcesPath = process.resourcesPath,
     loadUpdater = () => require('electron-updater'),
     logger = console,
-    checkIntervalMs = CHECK_INTERVAL_MS,
-    installDelayMs = INSTALL_DELAY_MS,
+    checkIntervalMs = TIMEOUTS.UPDATER_CHECK_INTERVAL_MS,
+    installDelayMs = TIMEOUTS.UPDATER_INSTALL_DELAY_MS,
   } = options;
 
   const currentVersion = app.getVersion();
@@ -68,39 +45,20 @@ function createUpdaterController(options) {
   let initialized = false;
   let listeners = [];
 
-  let state = {
-    status: 'idle',
-    reason: null,
-    managedBy: null,
-    currentVersion,
-    version: null,
-    progress: null,
-    bytesPerSecond: null,
-    transferred: null,
-    total: null,
-    message: null,
-    checkedAt: null,
-    canCheck: true,
-    canDownload: false,
-    canInstall: false,
-  };
+  let state = createInitialState(currentVersion);
 
   function broadcast() {
     const win = getWindow();
     if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return;
     try {
-      win.webContents.send('twatch:update-state', state);
+      win.webContents.send(IPC_CHANNELS.UPDATE_STATE, state);
     } catch {
       // Window may be closing.
     }
   }
 
   function apply(patch) {
-    const next = { ...state, ...patch, currentVersion };
-    next.canCheck = !['disabled', 'checking', 'downloading', 'installing'].includes(next.status);
-    next.canDownload = next.status === 'available';
-    next.canInstall = next.status === 'downloaded';
-    state = next;
+    state = applyStatePatch(state, patch, currentVersion);
     broadcast();
     return state;
   }
@@ -121,32 +79,32 @@ function createUpdaterController(options) {
 
   async function check() {
     if (!updater || !state.canCheck) return state;
-    apply({ status: 'checking', message: null });
+    apply(checkingPatch());
     try {
       await updater.checkForUpdates();
     } catch (error) {
-      if (state.status === 'checking') {
-        apply({ status: 'error', message: errorMessage(error), checkedAt: Date.now() });
+      if (state.status === UPDATER_STATUS.CHECKING) {
+        apply(errorPatch(error));
       }
     }
     return state;
   }
 
   async function download() {
-    if (!updater || state.status !== 'available') return state;
-    apply({ status: 'downloading', progress: 0, bytesPerSecond: null, transferred: null, total: null });
+    if (!updater || state.status !== UPDATER_STATUS.AVAILABLE) return state;
+    apply(startingDownloadPatch());
     try {
       await updater.downloadUpdate();
     } catch (error) {
-      apply({ status: 'error', message: errorMessage(error) });
+      apply({ status: UPDATER_STATUS.ERROR, message: errorMessage(error) });
     }
     return state;
   }
 
   async function install() {
-    if (!updater || state.status !== 'downloaded' || installing) return state;
+    if (!updater || state.status !== UPDATER_STATUS.DOWNLOADED || installing) return state;
     installing = true;
-    apply({ status: 'installing', message: null });
+    apply(installingPatch());
     try {
       await stopDaemon();
     } catch (error) {
@@ -157,16 +115,16 @@ function createUpdaterController(options) {
         updater.quitAndInstall(false, true);
       } catch (error) {
         installing = false;
-        apply({ status: 'error', message: errorMessage(error) });
+        apply({ status: UPDATER_STATUS.ERROR, message: errorMessage(error) });
       }
     }, installDelayMs);
     return state;
   }
 
-  handle('twatch:update-get-state', () => state);
-  handle('twatch:update-check', () => check());
-  handle('twatch:update-download', () => download());
-  handle('twatch:update-install', () => install());
+  handle(IPC_CHANNELS.UPDATE_GET_STATE, () => state);
+  handle(IPC_CHANNELS.UPDATE_CHECK, () => check());
+  handle(IPC_CHANNELS.UPDATE_DOWNLOAD, () => download());
+  handle(IPC_CHANNELS.UPDATE_INSTALL, () => install());
 
   function init() {
     if (initialized) return state;
@@ -174,7 +132,7 @@ function createUpdaterController(options) {
     const disabled = disabledInfo({ app, env, platform, resourcesPath });
     if (disabled) {
       apply({
-        status: 'disabled',
+        status: UPDATER_STATUS.DISABLED,
         reason: disabled.reason,
         managedBy: disabled.managedBy || null,
         message: null,
@@ -187,16 +145,17 @@ function createUpdaterController(options) {
       updater = loaded.autoUpdater || loaded;
     } catch (error) {
       apply({
-        status: 'disabled',
-        reason: 'unavailable',
+        status: UPDATER_STATUS.DISABLED,
+        reason: UPDATER_REASON.UNAVAILABLE,
         message: errorMessage(error),
       });
       return state;
     }
 
-    updater.autoDownload = false;
-    updater.autoInstallOnAppQuit = true;
-    updater.allowPrerelease = false;
+    updater.autoDownload = UPDATER_DEFAULTS.autoDownload;
+    updater.autoInstallOnAppQuit = UPDATER_DEFAULTS.autoInstallOnAppQuit;
+    updater.allowPrerelease = UPDATER_DEFAULTS.allowPrerelease;
+    // Host shim expected by updater tests/electron-updater wiring.
     updater.crossOriginHeaders = () => [];
     updater.logger = {
       info: (...args) => logger.info('[updater]', ...args),
@@ -209,56 +168,16 @@ function createUpdaterController(options) {
       updater.on(event, handler);
       listeners.push([event, handler]);
     };
-    on('checking-for-update', () => apply({ status: 'checking', message: null }));
-    on('update-available', info =>
-      apply({
-        status: 'available',
-        version: info?.version ?? null,
-        message: null,
-        checkedAt: Date.now(),
-        progress: null,
-        bytesPerSecond: null,
-        transferred: null,
-        total: null,
-      }),
-    );
-    on('update-not-available', () =>
-      apply({
-        status: 'not-available',
-        version: null,
-        message: null,
-        checkedAt: Date.now(),
-      }),
-    );
-    on('download-progress', progress =>
-      apply({
-        status: 'downloading',
-        progress: Number.isFinite(progress?.percent) ? progress.percent : null,
-        bytesPerSecond: Number.isFinite(progress?.bytesPerSecond) ? progress.bytesPerSecond : null,
-        transferred: Number.isFinite(progress?.transferred) ? progress.transferred : null,
-        total: Number.isFinite(progress?.total) ? progress.total : null,
-      }),
-    );
-    on('update-downloaded', info =>
-      apply({
-        status: 'downloaded',
-        version: info?.version ?? state.version,
-        progress: 100,
-        message: null,
-        checkedAt: Date.now(),
-      }),
-    );
-    on('error', error =>
-      apply({
-        status: 'error',
-        message: errorMessage(error),
-        checkedAt: Date.now(),
-      }),
-    );
+    on('checking-for-update', () => apply(checkingPatch()));
+    on('update-available', info => apply(availablePatch(info)));
+    on('update-not-available', () => apply(notAvailablePatch()));
+    on('download-progress', progress => apply(downloadProgressPatch(progress)));
+    on('update-downloaded', info => apply(downloadedPatch(info, state.version)));
+    on('error', error => apply(errorPatch(error)));
 
     void check();
     timer = globalThis.setInterval(() => {
-      if (state.status === 'idle' || state.status === 'not-available' || state.status === 'error') {
+      if (shouldAutoCheck(state.status)) {
         void check();
       }
     }, checkIntervalMs);

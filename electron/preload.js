@@ -1,5 +1,8 @@
 'use strict';
 
+// Sandboxed preload scripts cannot require local modules, so these channel
+// literals intentionally stay self-contained. Keep them in sync with
+// electron/lib/constants.js IPC_CHANNELS (verified by preload.test.cjs).
 const { contextBridge, ipcRenderer } = require('electron');
 
 const listeners = new Set();

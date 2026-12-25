@@ -206,3 +206,30 @@ test('surfaces updater errors and allows retrying a check', async () => {
     controller.dispose();
   }
 });
+
+test('disposes updater listeners and reports unavailable when loading fails', () => {
+  const { controller, updater } = controllerFor();
+  controller.init();
+  assert.equal(updater.listenerCount('update-available'), 1);
+  assert.equal(updater.listenerCount('error'), 1);
+  controller.dispose();
+  controller.dispose();
+  assert.equal(updater.listenerCount('update-available'), 0);
+  assert.equal(updater.listenerCount('error'), 0);
+
+  const failed = controllerFor({
+    options: {
+      loadUpdater: () => {
+        throw new Error('missing electron-updater');
+      },
+    },
+  });
+  try {
+    const state = failed.controller.init();
+    assert.equal(state.status, 'disabled');
+    assert.equal(state.reason, 'unavailable');
+    assert.equal(state.message, 'missing electron-updater');
+  } finally {
+    failed.controller.dispose();
+  }
+});
