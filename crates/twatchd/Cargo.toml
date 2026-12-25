@@ -4,7 +4,7 @@ name = "twatchd"
 version = "0.4.8"
 edition = "2024"
 rust-version = "1.89"
-description = "twatch daemon — Rust gateway for the twatch web UI"
+description = "twatch daemon (headless composition root)"
 
 [dependencies]
 twatch-core = { path = "../twatch-core" }
@@ -12,7 +12,6 @@ twatch-engine = { path = "../twatch-engine" }
 twatch-server = { path = "../twatch-server" }
 anyhow = "1"
 fs2 = "0.4"
-librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 open = "5"
 shaku = { version = "0.6", features = ["thread_safe"] }
 tokio = { version = "1", features = ["full"] }

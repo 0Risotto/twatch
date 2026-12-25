@@ -1,7 +1,7 @@
 //! Pure domain layer — entities, value objects, and service ports.
 //!
-//! No I/O, no tokio, no UI dependencies.  Concrete adapters live in
-//! [`crate::service`]; presentation lives in [`crate::ui`].
+//! No HTTP or UI dependencies.  Concrete adapters live in `twatch-engine`;
+//! use-case orchestration lives in [`crate::gateway`].
 
 pub mod catalog;
 pub mod common;

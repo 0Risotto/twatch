@@ -1,5 +1,4 @@
 use std::hash::{Hash, Hasher};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -9,20 +8,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::error::ApiError;
+use crate::media::source::{base_url, source_url, wait_for_download_stream};
 use crate::state::AppState;
 use crate::transcode::{AudioTrackInfo, ChapterInfo, TranscodeService};
-
-fn base_url(headers: &HeaderMap) -> String {
-    let host =
-        headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or("127.0.0.1:7878");
-    let scheme =
-        headers.get("x-forwarded-proto").and_then(|value| value.to_str().ok()).unwrap_or("http");
-    format!("{scheme}://{host}")
-}
-
-fn source_url(base_url: &str, path: &str) -> String {
-    format!("{}{}", base_url.trim_end_matches('/'), path)
-}
 
 pub(super) fn library_key(id: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -71,29 +59,9 @@ async fn download_input(
     id: u64,
     headers: &HeaderMap,
 ) -> Result<(String, String), ApiError> {
-    use twatch_core::gateway::DownloadState;
-
-    const READY_TIMEOUT: Duration = Duration::from_secs(8);
-    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
-    loop {
-        let download = state.gateway.downloads().into_iter().find(|download| download.id == id);
-        let Some(download) = download else {
-            return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
-        };
-        if let Some(stream_path) = download.stream_path {
-            let key = stream_key(&stream_path);
-            return Ok((key, source_url(&base_url(headers), &stream_path)));
-        }
-        let preparing = download.is_streaming
-            && matches!(
-                download.state,
-                DownloadState::Starting | DownloadState::Downloading | DownloadState::Streaming
-            );
-        if !preparing || tokio::time::Instant::now() >= deadline {
-            return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let stream_path = wait_for_download_stream(&state.gateway, id).await?;
+    let key = stream_key(&stream_path);
+    Ok((key, source_url(&base_url(headers), &stream_path)))
 }
 
 async fn library_input(

@@ -7,9 +7,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use shaku::{Component, Module, ModuleBuildContext};
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use twatch_core::config::{atomic, paths};
 use twatch_core::domain::history::HistoryEntry;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::torrent::same_torrent;
@@ -35,7 +35,7 @@ impl StorageState {
     pub fn new(config_dir: PathBuf, history_filename: &str) -> Result<Self> {
         fs::create_dir_all(&config_dir).context("Failed to create config directory")?;
 
-        let path = config_dir.join(history_filename);
+        let path = paths::history_file(&config_dir, history_filename);
 
         let data = if path.exists() {
             let contents = fs::read_to_string(&path).context("Failed to read history file")?;
@@ -58,28 +58,20 @@ impl StorageState {
             self.data.history.drain(0..excess);
         }
 
-        let json = serde_json::to_string_pretty(&self.data).context("Failed to serialize")?;
-
-        // Write atomically: first to a temp file, then rename.
-        // Use 0o600 to prevent other users from reading history.
-        let tmp = self.path.with_extension("tmp");
-        {
-            let mut f = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&tmp)
-                .context("Failed to open temp history file")?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                f.set_permissions(std::fs::Permissions::from_mode(0o600)).ok();
-            }
-            f.write_all(json.as_bytes()).context("Failed to write history")?;
-            f.flush().context("Failed to flush history")?;
-        }
-        fs::rename(&tmp, &self.path).context("Failed to rename history file")?;
-        Ok(())
+        // Write atomically with 0o600 permissions so other users cannot read
+        // history.
+        atomic::write_json_atomic(
+            &self.path,
+            &self.data,
+            &atomic::AtomicJsonContext {
+                serialize: "Failed to serialize",
+                create_dir: None,
+                open_temp: "Failed to open temp history file",
+                write: "Failed to write history",
+                flush: "Failed to flush history",
+                rename: "Failed to rename history file",
+            },
+        )
     }
 }
 

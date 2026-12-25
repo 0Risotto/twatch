@@ -3,10 +3,12 @@
 //! Defaults use per-user `XDG` directories.
 //! Persisted to `$XDG_CONFIG_HOME/twatch/config.json`.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 use std::path::PathBuf;
+
+pub mod atomic;
+pub mod paths;
 
 /// Constructed via [`Config::load()`], which merges a JSON config file
 /// with these defaults.
@@ -63,7 +65,7 @@ const fn default_stream_buffer_mib() -> u64 {
 }
 
 fn default_history_filename() -> String {
-    "history.json".into()
+    paths::HISTORY_FILE.into()
 }
 
 fn default_web_theme() -> String {
@@ -82,7 +84,7 @@ impl Default for Config {
             session_path: cache_dir.join("session"),
             config_dir,
             download_dir,
-            history_filename: "history.json".to_string(),
+            history_filename: paths::HISTORY_FILE.to_string(),
             web_theme: "mono-dark".to_string(),
             seed_after_completion: true,
             upload_limit_kib: 0,
@@ -110,7 +112,7 @@ impl Config {
     #[must_use]
     pub fn load_from(config_dir: &std::path::Path) -> Self {
         let default = Self::default();
-        let config_path = config_dir.join("config.json");
+        let config_path = paths::config_file(config_dir);
 
         let loaded = std::fs::read_to_string(&config_path).ok().and_then(|contents| {
             serde_json::from_str::<Config>(&contents)
@@ -131,29 +133,18 @@ impl Config {
     ///
     /// Uses the same atomic-write strategy as the history store.
     pub fn save(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.config_dir).context("Failed to create config directory")?;
-
-        let path = self.config_dir.join("config.json");
-        let json = serde_json::to_string_pretty(self).context("Failed to serialize config")?;
-
-        let tmp = self.config_dir.join("config.tmp");
-        {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&tmp)
-                .context("Failed to open temp config file")?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                f.set_permissions(std::fs::Permissions::from_mode(0o600)).ok();
-            }
-            f.write_all(json.as_bytes()).context("Failed to write config")?;
-            f.flush().context("Failed to flush config")?;
-        }
-        std::fs::rename(&tmp, &path).context("Failed to rename config file")?;
-        Ok(())
+        atomic::write_json_atomic(
+            &paths::config_file(&self.config_dir),
+            self,
+            &atomic::AtomicJsonContext {
+                serialize: "Failed to serialize config",
+                create_dir: Some("Failed to create config directory"),
+                open_temp: "Failed to open temp config file",
+                write: "Failed to write config",
+                flush: "Failed to flush config",
+                rename: "Failed to rename config file",
+            },
+        )
     }
 }
 

@@ -7,4 +7,5 @@ pub mod covers;
 pub mod module;
 pub mod plugin;
 pub mod service;
+pub mod session;
 pub mod stream;

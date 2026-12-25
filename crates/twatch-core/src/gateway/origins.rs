@@ -8,15 +8,12 @@ use crate::domain::history::PlaybackProgress;
 
 use super::*;
 
-const LOCAL_PROGRESS_FILE: &str = "local-progress.json";
-const CATALOG_ORIGINS_FILE: &str = "catalog-origins.json";
-
 pub(super) fn load_local_progress(config_dir: &Path) -> BTreeMap<String, PlaybackProgress> {
-    load_json(&config_dir.join(LOCAL_PROGRESS_FILE))
+    load_json(&paths::local_progress_file(config_dir))
 }
 
 pub(super) fn load_catalog_origins(config_dir: &Path) -> BTreeMap<String, CatalogOrigin> {
-    load_json(&config_dir.join(CATALOG_ORIGINS_FILE))
+    load_json(&paths::catalog_origins_file(config_dir))
 }
 
 fn load_json<T>(path: &Path) -> BTreeMap<String, T>
@@ -81,7 +78,7 @@ impl Gateway {
         {
             let mut origins = self.catalog_origins.write().unwrap_or_else(|e| e.into_inner());
             origins.insert(key, origin);
-            write_private_json(&config_dir.join(CATALOG_ORIGINS_FILE), &*origins)?;
+            write_private_json(&paths::catalog_origins_file(&config_dir), &*origins)?;
         }
         Ok(())
     }
@@ -110,7 +107,7 @@ impl Gateway {
         let config_dir = self.config().config_dir;
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
         local.insert(library_id.to_owned(), progress);
-        log_save(write_private_json(&config_dir.join(LOCAL_PROGRESS_FILE), &*local));
+        log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
     }
 
     pub(super) fn clear_local_progress(&self, library_id: &str) {
@@ -118,7 +115,7 @@ impl Gateway {
         let mut local = self.local_progress.write().unwrap_or_else(|e| e.into_inner());
         let removed = local.remove(library_id).is_some();
         if removed {
-            log_save(write_private_json(&config_dir.join(LOCAL_PROGRESS_FILE), &*local));
+            log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
         }
         drop(local);
         self.progress_sessions
@@ -134,7 +131,7 @@ impl Gateway {
             return;
         }
         local.clear();
-        log_save(write_private_json(&config_dir.join(LOCAL_PROGRESS_FILE), &*local));
+        log_save(write_private_json(&paths::local_progress_file(&config_dir), &*local));
     }
 }
 

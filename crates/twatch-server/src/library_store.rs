@@ -10,6 +10,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use twatch_core::domain::catalog::{CatalogOrigin, MediaType};
+use twatch_core::domain::common::hash::fnv1a64;
 use twatch_core::gateway::{
     DownloadState, LibraryCatalogLink, LibraryEntry, MediaDescriptor, MediaId, MediaKind,
     PlaybackMode,
@@ -513,12 +514,7 @@ fn guess_media_kind(name: &str) -> MediaKind {
 }
 
 fn stable_hash(value: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in value.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+    format!("{:016x}", fnv1a64(value.as_bytes()))
 }
 
 fn apply_origin(group: &mut GroupRecord, origin: &CatalogOrigin) {
@@ -1167,12 +1163,7 @@ fn found_updated_ms(value: u64) -> Option<u64> {
 }
 
 fn stable_hash_number(value: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in value.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    fnv1a64(value.as_bytes())
 }
 
 pub fn library_groups(state: &AppState) -> Result<LibraryGroupsResponse, ApiError> {

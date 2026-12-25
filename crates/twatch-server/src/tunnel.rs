@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex as AsyncMutex;
+use twatch_core::config::paths;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -97,8 +98,8 @@ pub struct TunnelManager {
 impl TunnelManager {
     #[must_use]
     pub fn new(config_dir: &Path, local_url: impl Into<String>) -> Self {
-        let adapters_dir = config_dir.join("tunnels");
-        let config_path = config_dir.join("tunnel-config.json");
+        let adapters_dir = paths::tunnels_dir(config_dir);
+        let config_path = paths::tunnel_config_file(config_dir);
         let mut inner = Inner { state: Some(TunnelState::Stopped), ..Inner::default() };
         if let Ok(raw) = std::fs::read_to_string(&config_path)
             && let Ok(saved) = serde_json::from_str::<SavedTunnelConfig>(&raw)

@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use axum::Json;
 use axum::extract::State;
 
+use twatch_core::config::paths;
 use twatch_core::gateway::ConfigView;
 use twatch_core::theme::{self, ThemeSpec};
 
@@ -72,8 +73,8 @@ fn folder_target(state: &AppState, target: &str) -> Result<PathBuf, ApiError> {
     let path = match target {
         "downloads" => config.download_dir,
         "config" => config.config_dir.clone(),
-        "plugins" => config.config_dir.join("plugins"),
-        "tunnels" => config.config_dir.join("tunnels"),
+        "plugins" => paths::plugins_dir(&config.config_dir),
+        "tunnels" => paths::tunnels_dir(&config.config_dir),
         "session" => config.session_path,
         _ => return Err(ApiError::bad_request("Unknown folder target")),
     };

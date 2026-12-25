@@ -1,5 +1,6 @@
 //! Domain-agnostic utilities shared across domains.
 
+pub mod hash;
 pub mod paging;
 pub mod spawner;
 

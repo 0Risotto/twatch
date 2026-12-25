@@ -14,7 +14,7 @@ use shaku::HasComponent;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use twatch_core::config::Config;
+use twatch_core::config::{Config, paths};
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::gateway::Gateway;
@@ -101,7 +101,7 @@ fn print_help() {
 
 fn load_or_create_token(config_dir: &Path) -> Result<String> {
     std::fs::create_dir_all(config_dir).context("Failed to create config directory")?;
-    let path = config_dir.join("server-token");
+    let path = paths::token_file(config_dir);
     if let Ok(token) = std::fs::read_to_string(&path) {
         let token = token.trim().to_owned();
         if !token.is_empty() {
@@ -131,13 +131,13 @@ fn web_dir(arg: Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn running_url(config_dir: &Path) -> Option<String> {
-    let url = std::fs::read_to_string(config_dir.join("twatchd.url")).ok()?;
+    let url = std::fs::read_to_string(paths::running_url_file(config_dir)).ok()?;
     let url = url.trim();
     (!url.is_empty()).then(|| url.to_owned())
 }
 
 fn write_running_url(config_dir: &Path, url: &str) -> Result<()> {
-    std::fs::write(config_dir.join("twatchd.url"), format!("{url}\n"))
+    std::fs::write(paths::running_url_file(config_dir), format!("{url}\n"))
         .context("Failed to record the twatchd URL")?;
     Ok(())
 }
@@ -177,7 +177,7 @@ async fn run() -> Result<()> {
 
     // Discord-style single-instance behavior: the lock belong to the daemon,
     // not to a network port.  A second launch opens the running instance.
-    let lock_path = config.config_dir.join("twatchd.lock");
+    let lock_path = paths::lock_file(&config.config_dir);
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -197,7 +197,7 @@ async fn run() -> Result<()> {
         Err(error) => return Err(error).context("Failed to lock the twatchd instance"),
     }
     let _lock = lock;
-    let _ = std::fs::remove_file(config.config_dir.join("twatchd.url"));
+    let _ = std::fs::remove_file(paths::running_url_file(&config.config_dir));
 
     let bind = SocketAddr::new(args.bind, args.port);
     let allow_remote = args.allow_remote || !args.bind.is_loopback();
@@ -214,40 +214,9 @@ async fn run() -> Result<()> {
     let url = format!("http://{local_addr}");
     write_running_url(&config.config_dir, &url)?;
 
-    // Streams and batch downloads share one durable output root.  librqbit
-    // keeps a single handle (and one output folder) per info hash, so using
-    // the downloads directory for both avoids surprise cache/downloads splits
-    // when a stream and a download share the same torrent.
-    let session = librqbit::Session::new_with_opts(
-        config.download_dir.clone(),
-        librqbit::SessionOptions {
-            dht: Some(librqbit::DhtSessionConfig {
-                persistence: Some(librqbit::dht::DhtPersistenceConfig {
-                    config_filename: Some(config.session_path.join("dht.json")),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            fastresume: true,
-            listen: Some(librqbit::ListenerOptions {
-                enable_upnp_port_forwarding: true,
-                ..Default::default()
-            }),
-            concurrent_init_limit: Some(8),
-            connect: Some(librqbit::ConnectionOptions {
-                peer_opts: Some(librqbit::PeerConnectionOptions {
-                    connect_timeout: Some(Duration::from_secs(6)),
-                    read_write_timeout: Some(Duration::from_secs(15)),
-                    keep_alive_interval: Some(Duration::from_secs(25)),
-                    max_request_window: None,
-                }),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    )
-    .await
-    .context("Failed to create librqbit session")?;
+    let session = twatch_engine::session::create(&config)
+        .await
+        .context("Failed to create librqbit session")?;
     let stream = StreamService::new(session.clone());
 
     let storage = StorageState::new(config.config_dir.clone(), &config.history_filename)?;
@@ -309,6 +278,6 @@ async fn run() -> Result<()> {
         ServerConfig { bind: local_addr, web_dir: web_dir(args.web_dir), token, allow_remote };
 
     let result = twatch_server::serve(listener, gateway, stream, server_config).await;
-    let _ = std::fs::remove_file(config.config_dir.join("twatchd.url"));
+    let _ = std::fs::remove_file(paths::running_url_file(&config.config_dir));
     result
 }

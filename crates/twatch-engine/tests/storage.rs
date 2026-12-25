@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Mutex;
+use twatch_core::domain::history::display_name;
 use twatch_core::domain::history::ports::HistoryPort;
-use twatch_core::model::display_name;
 use twatch_engine::service::storage::{RealStorage, StorageState};
 
 fn test_storage(tmp: &std::path::Path, file: &str) -> RealStorage {

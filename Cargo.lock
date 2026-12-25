@@ -3535,7 +3535,6 @@ dependencies = [
  "axum",
  "futures-util",
  "librqbit",
- "regex",
  "reqwest 0.12.28",
  "rquickjs",
  "serde",
@@ -3544,7 +3543,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
- "ts-rs",
  "twatch-core",
 ]
 
@@ -3593,7 +3591,6 @@ version = "0.4.8"
 dependencies = [
  "anyhow",
  "fs2",
- "librqbit",
  "open",
  "shaku",
  "tokio",

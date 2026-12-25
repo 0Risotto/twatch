@@ -9,6 +9,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 
+use twatch_core::config::paths;
 use twatch_core::gateway::{LibraryEntry, LibraryRoot};
 
 use crate::error::ApiError;
@@ -37,7 +38,7 @@ pub async fn import_book(
     let filename =
         filename(&url).ok_or_else(|| ApiError::bad_request("book URL has no file name"))?;
     let config = state.gateway.config();
-    let books_dir = config.download_dir.join("books");
+    let books_dir = paths::books_dir(&config.download_dir);
     tokio::fs::create_dir_all(&books_dir)
         .await
         .map_err(|error| ApiError::from(anyhow::Error::from(error)))?;

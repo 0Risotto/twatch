@@ -1,4 +1,4 @@
-//! Rust HTTP/WebSocket gateway for twatch.
+//! HTTP/WebSocket API server for twatch.
 //!
 //! The daemon owns the engine; this crate exposes it to the SPA over a
 //! local-first API.  The SPA is static: Rust serves the built assets.
@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod error;
 pub mod library_store;
+pub mod media;
 pub mod routes;
 pub mod state;
 pub mod static_files;

@@ -1,6 +1,7 @@
 //! Local media discovery for the completed-downloads root.
 
 use super::*;
+use crate::domain::common::hash::Fnv1a64;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::UNIX_EPOCH;
 
@@ -246,13 +247,8 @@ pub fn fingerprint_file(path: &Path) -> Option<String> {
     }
     let size = metadata.len();
     let mut file = fs::File::open(path).ok()?;
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut feed = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
+    let mut hash = Fnv1a64::new();
+    let mut feed = |bytes: &[u8]| hash.update(bytes);
     feed(&size.to_le_bytes());
     let mut count = 0u64;
     let mut chunk = vec![0u8; CHUNK as usize];
@@ -288,7 +284,7 @@ pub fn fingerprint_file(path: &Path) -> Option<String> {
             count += 1;
         }
     }
-    Some(format!("{count}-{size:x}-{hash:016x}"))
+    Some(format!("{count}-{size:x}-{:016x}", hash.finish()))
 }
 
 fn scan_library(config: &Config) -> Vec<LibraryFile> {

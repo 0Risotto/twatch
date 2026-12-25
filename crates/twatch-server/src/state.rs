@@ -9,6 +9,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
+use twatch_core::config::paths;
 use twatch_core::gateway::{DownloadSnapshot, Gateway, LibraryEntry};
 use twatch_engine::covers::CoverService;
 use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
@@ -108,17 +109,14 @@ impl AppState {
         stream: Option<StreamService>,
         config: &ServerConfig,
     ) -> Self {
-        let transcode =
-            Arc::new(TranscodeService::new(gateway.config().config_dir.join("transcode")));
-        let plugins = Arc::new(PluginRegistry::load(gateway.config().config_dir.join("plugins")));
-        let covers = Arc::new(CoverService::new(
-            gateway.config().config_dir.join("covers.json"),
-            Arc::clone(&plugins),
-        ));
-        let repositories = Arc::new(RepositoryClient::new());
         let config_dir = gateway.config().config_dir;
-        let thumbnails = Arc::new(ThumbnailService::new(config_dir.join("thumbnails")));
-        let library_store = Arc::new(LibraryStore::new(config_dir.join("library.db")));
+        let transcode = Arc::new(TranscodeService::new(paths::transcode_dir(&config_dir)));
+        let plugins = Arc::new(PluginRegistry::load(paths::plugins_dir(&config_dir)));
+        let covers =
+            Arc::new(CoverService::new(paths::covers_file(&config_dir), Arc::clone(&plugins)));
+        let repositories = Arc::new(RepositoryClient::new());
+        let thumbnails = Arc::new(ThumbnailService::new(paths::thumbnails_dir(&config_dir)));
+        let library_store = Arc::new(LibraryStore::new(paths::library_db_file(&config_dir)));
         let local_url = format!("http://127.0.0.1:{}", config.bind.port());
         let tunnel = Arc::new(TunnelManager::new(&gateway.config().config_dir, local_url));
         Self {

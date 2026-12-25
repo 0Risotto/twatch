@@ -17,7 +17,7 @@ impl Gateway {
     /// Write the durable download list next to the history file.
     pub(super) fn persist_downloads(&self) {
         let config = self.config();
-        let path = config.config_dir.join(DOWNLOADS_FILENAME);
+        let path = paths::downloads_file(&config.config_dir);
         let data: Vec<PersistedDownload> = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             downloads.iter().filter(|entry| !entry.prewarm).map(DownloadEntry::persisted).collect()
@@ -30,7 +30,7 @@ impl Gateway {
     /// Restore the durable list as paused/completed entries on startup.
     pub fn restore_downloads(&self) {
         let config = self.config();
-        let path = config.config_dir.join(DOWNLOADS_FILENAME);
+        let path = paths::downloads_file(&config.config_dir);
         let Ok(contents) = fs::read_to_string(&path) else {
             return;
         };

@@ -7,13 +7,11 @@ rust-version = "1.89"
 description = "Concrete twatch adapters: librqbit, storage, plugins, player"
 
 [dependencies]
-ts-rs = "12"
 twatch-core = { path = "../twatch-core" }
 anyhow = "1"
 futures-util = "0.3"
 async-trait = "0.1"
 librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
-regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "stream"] }
 rquickjs = "0.15"
 serde = { version = "1", features = ["derive"] }

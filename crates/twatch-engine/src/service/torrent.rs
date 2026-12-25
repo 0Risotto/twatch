@@ -14,7 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use twatch_core::domain::torrent::TorrentId;
 use twatch_core::domain::torrent::ports::{StreamPort, TorrentPort};
-use twatch_core::domain::torrent::{TorrentInfo, TorrentStats};
+use twatch_core::domain::torrent::{TorrentFile, TorrentInfo, TorrentStats};
+
+use crate::session::peer_connection_options;
 
 /// The production torrent engine, backed by librqbit.
 pub struct TorrentEngineImpl {
@@ -61,11 +63,11 @@ impl TorrentPort for TorrentEngineImpl {
                     .name()
                     .map(std::borrow::Cow::into_owned)
                     .unwrap_or_else(|| "Unknown".to_owned());
-                let files: Vec<twatch_core::model::TorrentFile> = resp
+                let files: Vec<TorrentFile> = resp
                     .info
                     .iter_file_details()
                     .enumerate()
-                    .map(|(index, file)| twatch_core::model::TorrentFile {
+                    .map(|(index, file)| TorrentFile {
                         index,
                         name: file
                             .filename
@@ -354,12 +356,7 @@ impl TorrentEngineImpl {
             overwrite: true,
             only_files: Some(file_indices),
             force_tracker_interval: Some(Duration::from_secs(30)),
-            peer_opts: Some(librqbit::PeerConnectionOptions {
-                connect_timeout: Some(Duration::from_secs(6)),
-                read_write_timeout: Some(Duration::from_secs(15)),
-                keep_alive_interval: Some(Duration::from_secs(25)),
-                max_request_window: None,
-            }),
+            peer_opts: Some(peer_connection_options()),
             ..Default::default()
         };
 

@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
+use twatch_core::domain::common::hash::Fnv1a64;
 
 const MAX_CONCURRENT_JOBS: usize = 2;
 const POSTER_CACHE_VERSION: &str = "poster-v2";
@@ -35,18 +36,12 @@ impl ThumbnailService {
     }
 
     fn cache_key(id: &str, size: u64, modified_ms: Option<u64>) -> String {
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in POSTER_CACHE_VERSION
-            .as_bytes()
-            .iter()
-            .chain(id.as_bytes())
-            .chain(&size.to_le_bytes())
-            .chain(&modified_ms.unwrap_or(0).to_le_bytes())
-        {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        format!("{hash:016x}")
+        let mut hash = Fnv1a64::new();
+        hash.update(POSTER_CACHE_VERSION.as_bytes());
+        hash.update(id.as_bytes());
+        hash.update(&size.to_le_bytes());
+        hash.update(&modified_ms.unwrap_or(0).to_le_bytes());
+        format!("{:016x}", hash.finish())
     }
 
     /// Remove all cached thumbnail images; the next request regenerates them.

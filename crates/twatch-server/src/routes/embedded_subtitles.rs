@@ -3,16 +3,16 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::error::ApiError;
+use crate::media::labels::language_label;
+use crate::media::source::{base_url, source_url, wait_for_download_stream};
+use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
-use twatch_core::gateway::DownloadState;
-
-use crate::error::ApiError;
-use crate::state::AppState;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -61,18 +61,6 @@ struct ProbeDisposition {
     forced: u8,
 }
 
-fn base_url(headers: &HeaderMap) -> String {
-    let host =
-        headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or("127.0.0.1:7878");
-    let scheme =
-        headers.get("x-forwarded-proto").and_then(|value| value.to_str().ok()).unwrap_or("http");
-    format!("{scheme}://{host}")
-}
-
-fn source_url(base_url: &str, path: &str) -> String {
-    format!("{}{}", base_url.trim_end_matches('/'), path)
-}
-
 async fn input_url(
     state: &AppState,
     kind: &str,
@@ -82,28 +70,7 @@ async fn input_url(
     let stream_path = match kind {
         "download" => {
             let id: u64 = id.parse().map_err(|_| ApiError::bad_request("Invalid download id"))?;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-            loop {
-                let download =
-                    state.gateway.downloads().into_iter().find(|download| download.id == id);
-                let Some(download) = download else {
-                    return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
-                };
-                if let Some(stream_path) = download.stream_path {
-                    break stream_path;
-                }
-                let preparing = download.is_streaming
-                    && matches!(
-                        download.state,
-                        DownloadState::Starting
-                            | DownloadState::Downloading
-                            | DownloadState::Streaming
-                    );
-                if !preparing || tokio::time::Instant::now() >= deadline {
-                    return Err(ApiError::new(StatusCode::CONFLICT, "Stream is not ready"));
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
+            wait_for_download_stream(&state.gateway, id).await?
         }
         "library" => state
             .gateway
@@ -126,29 +93,6 @@ fn is_flag_title(value: &str) -> bool {
         value.trim().to_ascii_lowercase().as_str(),
         "forced" | "sdh" | "cc" | "full" | "default" | "sub" | "subs"
     )
-}
-
-fn language_label(code: Option<&str>) -> Option<String> {
-    let code = code?.trim().to_ascii_lowercase();
-    if code.is_empty() {
-        return None;
-    }
-    let label = match code.as_str() {
-        "eng" | "en" => "English",
-        "jpn" | "ja" | "jp" => "Japanese",
-        "spa" | "es" => "Spanish",
-        "fra" | "fre" | "fr" => "French",
-        "deu" | "ger" | "de" => "German",
-        "ita" | "it" => "Italian",
-        "por" | "pt" => "Portuguese",
-        "rus" | "ru" => "Russian",
-        "kor" | "ko" => "Korean",
-        "zho" | "chi" | "zh" => "Chinese",
-        "ara" | "ar" => "Arabic",
-        "hin" | "hi" => "Hindi",
-        _ => return Some(code.to_uppercase()),
-    };
-    Some(label.to_owned())
 }
 
 fn label(language: Option<&str>, title: Option<&str>, forced: bool, position: usize) -> String {

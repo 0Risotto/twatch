@@ -4,7 +4,7 @@ name = "twatch-server"
 version = "0.4.8"
 edition = "2024"
 rust-version = "1.89"
-description = "Rust HTTP/WebSocket gateway for twatch"
+description = "HTTP/WebSocket API server for twatch"
 
 [dependencies]
 ts-rs = "12"
@@ -22,7 +22,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
-tower = "0.5"
 tower-http = { version = "0.6", features = ["compression-gzip", "fs", "set-header", "trace"] }
 tracing = "0.1"
 url = "2"
@@ -34,6 +33,7 @@ embed-web = ["dep:rust-embed"]
 
 [dev-dependencies]
 async-trait = "0.1"
+tower = "0.5"
 
 [lints]
 workspace = true

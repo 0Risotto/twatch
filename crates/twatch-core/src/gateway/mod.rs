@@ -7,17 +7,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::config::Config;
+use crate::config::{Config, atomic, paths};
 use crate::domain::catalog::CatalogOrigin;
 use crate::domain::common::spawner::TaskSpawner;
 use crate::domain::history::ports::HistoryPort;
@@ -296,8 +295,6 @@ struct PersistedDownload {
     subtitles: Vec<SubtitleTrack>,
 }
 
-const DOWNLOADS_FILENAME: &str = "downloads.json";
-
 impl DownloadEntry {
     fn snapshot(&self) -> DownloadSnapshot {
         let remaining = self.total_size.saturating_sub(self.downloaded);
@@ -464,26 +461,18 @@ fn playable_queue(files: &[TorrentFile]) -> Vec<QueueFile> {
 }
 
 fn write_private_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    let json = serde_json::to_string_pretty(value).context("Failed to serialize downloads")?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).context("Failed to create download state directory")?;
-    }
-    let tmp = path.with_extension("tmp");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp)
-        .context("Failed to open download state file")?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600)).ok();
-    }
-    file.write_all(json.as_bytes()).context("Failed to write download state")?;
-    file.flush().context("Failed to flush download state")?;
-    fs::rename(&tmp, path).context("Failed to replace download state")?;
-    Ok(())
+    atomic::write_json_atomic(
+        path,
+        value,
+        &atomic::AtomicJsonContext {
+            serialize: "Failed to serialize downloads",
+            create_dir: Some("Failed to create download state directory"),
+            open_temp: "Failed to open download state file",
+            write: "Failed to write download state",
+            flush: "Failed to flush download state",
+            rename: "Failed to replace download state",
+        },
+    )
 }
 
 /// The headless twatch application.
@@ -608,7 +597,7 @@ impl Gateway {
             config_dir: config.config_dir.display().to_string(),
             session_dir: config.session_path.display().to_string(),
             download_dir: config.download_dir.display().to_string(),
-            plugins_dir: config.config_dir.join("plugins").display().to_string(),
+            plugins_dir: paths::plugins_dir(&config.config_dir).display().to_string(),
             seed_after_completion: config.seed_after_completion,
             upload_limit_kib: config.upload_limit_kib,
             stream_buffer_mib: config.stream_buffer_mib,
