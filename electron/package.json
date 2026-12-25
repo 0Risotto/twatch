@@ -22,7 +22,7 @@
     "dist": "npm run prepare:media && electron-builder --publish never",
     "dist:linux": "npm run prepare:media && electron-builder --publish never --linux AppImage deb",
     "dist:win": "npm run prepare:media && electron-builder --publish never --win portable nsis",
-    "test": "node --test updater.test.cjs preload.test.cjs constants.test.cjs paths.test.cjs updater-policy.test.cjs updater-state.test.cjs"
+    "test": "node --test updater.test.cjs preload.test.cjs constants.test.cjs paths.test.cjs updater-policy.test.cjs updater-state.test.cjs linux-desktop.test.cjs daemon-output.test.cjs linux-graphics.test.cjs daemon-service.test.cjs"
   },
   "devDependencies": {
     "electron": "45.8.2",

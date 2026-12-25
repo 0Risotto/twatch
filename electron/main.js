@@ -8,12 +8,14 @@ const path = require('node:path');
 const {
   APP_ID,
   APP_NAME,
-  DAEMON_PROTOCOL,
-  ENV,
   FILE_NAMES,
   TIMEOUTS,
   WINDOW_DEFAULTS,
 } = require('./lib/constants');
+const { createDaemonService } = require('./lib/daemon-service');
+const { DAEMON_LINE_KIND, parseDaemonLine } = require('./lib/daemon-output');
+const { resolveDisabledFeatures } = require('./lib/linux-graphics');
+const { shouldUseFramelessWindow } = require('./lib/linux-desktop');
 const paths = require('./lib/paths');
 const { createUpdaterController } = require('./updater');
 
@@ -21,42 +23,19 @@ app.setName(APP_NAME);
 
 // Chromium's Wayland Ozone backend rejects Vulkan presentation on Linux.
 // Fall back to GL/EGL unless the user explicitly opts back into Vulkan.
-if (process.platform === 'linux' && process.env[ENV.TWATCH_ENABLE_VULKAN] !== '1') {
-  const disabled = new Set(
-    (app.commandLine.getSwitchValue('disable-features') || '')
-      .split(',')
-      .map(value => value.trim())
-      .filter(Boolean),
-  );
-  disabled.add('Vulkan');
-  app.commandLine.appendSwitch('disable-features', [...disabled].join(','));
+const disabledFeatures = resolveDisabledFeatures({
+  platform: process.platform,
+  env: process.env,
+  currentValue: app.commandLine.getSwitchValue('disable-features'),
+});
+if (disabledFeatures !== null) {
+  app.commandLine.appendSwitch('disable-features', disabledFeatures);
 }
 
 let mainWindow = null;
-let daemon = null;
-let daemonLog = null;
-let daemonOwned = false;
 let updater = null;
-let started = false;
 let quitting = false;
 let opened = false;
-
-function mediaToolDir() {
-  return paths.mediaToolDir({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    appDir: __dirname,
-  });
-}
-
-function daemonBinary() {
-  return paths.daemonBinaryPath({
-    env: process.env,
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    platform: process.platform,
-  });
-}
 
 function daemonLogPath() {
   try {
@@ -66,97 +45,14 @@ function daemonLogPath() {
   }
 }
 
-function openDaemonLog() {
-  try {
-    const logPath = daemonLogPath();
-    if (!logPath) return null;
-    fs.mkdirSync(path.dirname(logPath), { recursive: true });
-    return fs.createWriteStream(logPath, { flags: 'a' });
-  } catch {
-    return null;
-  }
-}
-
-const CSD_DESKTOPS = new Set([
-  'gnome',
-  'gnome-classic',
-  'gnome-flashback',
-  'ubuntu',
-  'unity',
-  'pantheon',
-  'budgie',
-  'budgie-desktop',
-  'niri',
-]);
-
-const SSD_DESKTOPS = new Set([
-  'kde',
-  'plasma',
-  'xfce',
-  'lxqt',
-  'lxde',
-  'mate',
-  'x-cinnamon',
-  'cinnamon',
-  'i3',
-  'sway',
-  'hyprland',
-  'bspwm',
-  'dwm',
-  'awesome',
-  'qtile',
-  'regolith',
-]);
-
-function desktopTokens() {
-  return [
-    process.env[ENV.XDG_CURRENT_DESKTOP],
-    process.env[ENV.XDG_SESSION_DESKTOP],
-    process.env[ENV.DESKTOP_SESSION],
-  ]
-    .filter(Boolean)
-    .join(':')
-    .split(':')
-    .map(token => token.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-function shouldUseFramelessWindow() {
-  if (process.platform !== 'linux') return false;
-  if (process.env[ENV.NIRI_SOCKET]) return true;
-  if (String(process.env[ENV.XDG_SESSION_TYPE] || '').toLowerCase() !== 'wayland') return false;
-  const tokens = desktopTokens();
-  if (tokens.some(token => SSD_DESKTOPS.has(token))) return false;
-  return tokens.some(token => CSD_DESKTOPS.has(token));
-}
-
 function stopDaemon() {
   quitting = true;
-  if (daemon && daemonOwned && !daemon.killed) {
-    daemon.kill('SIGTERM');
-  }
+  daemonService.stop();
 }
 
 function stopDaemonAndWait(timeoutMs = TIMEOUTS.DAEMON_STOP_TIMEOUT_MS) {
-  return new Promise(resolve => {
-    const child = daemon;
-    const owned = Boolean(child && daemonOwned && !child.killed);
-    stopDaemon();
-    if (!owned) {
-      resolve();
-      return;
-    }
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.removeListener('exit', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    child.once('exit', finish);
-  });
+  quitting = true;
+  return daemonService.stopAndWait(timeoutMs);
 }
 
 function fail(message) {
@@ -177,7 +73,7 @@ function createWindow(url) {
     return;
   }
 
-  const frameless = shouldUseFramelessWindow();
+  const frameless = shouldUseFramelessWindow({ platform: process.platform, env: process.env });
   const options = {
     ...WINDOW_DEFAULTS,
     icon: path.join(__dirname, FILE_NAMES.ICON),
@@ -226,76 +122,35 @@ function createWindow(url) {
 }
 
 function handleDaemonLine(line) {
-  const match = line.match(DAEMON_PROTOCOL.URL_PATTERN);
-  if (!match) return;
-  if (line.includes(DAEMON_PROTOCOL.LISTENING_ON)) {
-    createWindow(match[0]);
+  const parsed = parseDaemonLine(line);
+  if (!parsed) return;
+  if (parsed.kind === DAEMON_LINE_KIND.LISTENING) {
+    createWindow(parsed.url);
     return;
   }
-  if (line.includes(DAEMON_PROTOCOL.ALREADY_RUNNING_AT)) {
-    daemonOwned = false;
-    createWindow(match[0]);
+  if (parsed.kind === DAEMON_LINE_KIND.ALREADY_RUNNING) {
+    daemonService.releaseOwnership();
+    createWindow(parsed.url);
   }
 }
 
-function startDaemon() {
-  if (started) return;
-  started = true;
-
-  const binary = daemonBinary();
-  if (app.isPackaged) {
-    if (!fs.existsSync(binary)) {
-      fail(`The bundled twatchd daemon is missing at ${binary}`);
-      return;
-    }
-    if (process.platform !== 'win32') {
-      try {
-        fs.chmodSync(binary, 0o755);
-      } catch {
-        // The packaged file may already be executable.
-      }
-    }
-  }
-
-  daemonLog = openDaemonLog();
-  daemonLog?.write(`\n[twatch-electron] starting ${binary}\n`);
-
-  daemon = spawn(binary, ['--port', '0'], {
-    env: {
-      ...process.env,
-      PATH: [mediaToolDir(), process.env[ENV.PATH]].filter(Boolean).join(path.delimiter),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  daemonOwned = true;
-
-  let buffer = '';
-  daemon.stdout.setEncoding('utf8');
-  daemon.stdout.on('data', chunk => {
-    daemonLog?.write(chunk);
-    buffer += chunk;
-    let newline;
-    while ((newline = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      if (line) handleDaemonLine(line);
-    }
-  });
-  daemon.stderr.setEncoding('utf8');
-  daemon.stderr.on('data', chunk => {
-    daemonLog?.write(chunk);
-    console.error(chunk.trimEnd());
-  });
-  daemon.on('error', error => fail(`Could not start twatchd: ${error.message}`));
-  daemon.on('exit', (code, signal) => {
-    daemon = null;
-    daemonLog?.write(`[twatch-electron] twatchd exited (${signal || code})\n`);
+const daemonService = createDaemonService({
+  spawn,
+  fs,
+  env: process.env,
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appDir: __dirname,
+  getLogsDir: () => app.getPath('logs'),
+  onLine: handleDaemonLine,
+  onError: fail,
+  onExit: (code, signal) => {
     if (!opened) {
       fail(`twatchd exited before opening the console (${signal || code})`);
     }
-  });
-}
+  },
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -320,7 +175,7 @@ if (!gotLock) {
       env: process.env,
     });
     updater.init();
-    startDaemon();
+    daemonService.start();
   });
 
   app.on('window-all-closed', () => {
