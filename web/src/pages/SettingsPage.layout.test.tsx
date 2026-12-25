@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.4.8',
+  version: '0.4.9',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,20 +167,18 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.4.8' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.4.9' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.4\.8/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.4\.9/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
-    expect(screen.getByText(/This release fixes an HLS playback jump/)).toBeInTheDocument()
+    expect(screen.getByText(/This release fixes HLS playback duration/)).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.7/ })
+    const previous = screen.getByRole('button', { name: /v0\.4\.8/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
-    expect(
-      await screen.findByText(/This release unifies playback speed controls/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/This release fixes an HLS playback jump/)).toBeInTheDocument()
   })
 })
