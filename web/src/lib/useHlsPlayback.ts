@@ -187,9 +187,10 @@ export function useHlsPlayback(
         capLevelToPlayerSize: true,
         // EVENT playlists remain "live" to hls.js until ENDLIST and local
         // ffmpeg can run far ahead of playback. Keep hls.js's default infinite
-        // liveMaxLatencyDurationCount; a finite value makes
-        // synchronizeToLiveEdge jump forward over content once the transcoder
-        // gets that far ahead.
+        // liveMaxLatencyDurationCount and make the live sync target clamp to
+        // playlist start; a finite max latency makes synchronizeToLiveEdge
+        // jump forward over content once the transcoder gets that far ahead.
+        liveSyncDurationCount: 1_000_000_000,
         manifestLoadPolicy: {
           default: {
             // Must outlast the server's 45 s transcode startup timeout.
