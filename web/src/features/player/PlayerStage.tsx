@@ -1,33 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { Copy, ListVideo, Maximize2, Pause, Play, TriangleAlert, Upload, X } from 'lucide-react'
-import { m } from 'motion/react'
+import { Copy, Maximize2, Pause, Play, TriangleAlert, Upload, X } from 'lucide-react'
 import type { RefObject } from 'react'
 
 import type { QueueFile } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { STORAGE_KEYS } from '@/lib/config/storageKeys'
 import { apiPaths } from '@/lib/endpoints'
-import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
-import { measureBufferAhead } from '@/lib/media/buffer'
-
-import { useAppStore } from '@/store/app'
+import { formatPlaybackTimes } from '@/lib/format'
 
 import { fetchMediaMeta } from '@/features/player/mediaMeta'
 import { LOCAL_RATE_BOUNDS, PLAYER_HUD_EVENT, rateStatusText } from '@/features/player/playbackRate'
 import type { HlsAudioController } from '@/features/player/useHlsPlayback'
 
-import { NEXT_UP_SECONDS } from './playbackContext'
+import { DiagnosticsOverlay } from './DiagnosticsOverlay'
+import { NextUpOverlay } from './NextUpOverlay'
 import type { PlaybackQueueDetail, PlaybackTrack } from './playbackTrack'
 import { trackPreferenceKey } from './playbackTrack'
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'
 import { PlayerControls } from './PlayerControls'
+import { PlayerPlaylistMenu } from './PlayerPlaylistMenu'
 import { compactPlayerTitle } from './playerTitle'
 import { PluginOverlay } from './PluginOverlay'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { SpeedHud } from './SpeedControl'
+import { canToggleDiagnostics, useDiagnosticsPreference } from './useDiagnosticsPreference'
 import { useMediaChapters } from './useMediaChapters'
 import type { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerHeading } from './usePlayerHeading'
@@ -37,45 +36,6 @@ import { VideoSurface } from './VideoSurface'
 
 type Player = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
-
-const PLAYER_SHORTCUTS: Array<[string, string]> = [
-  ['Space / K', 'Play or pause'],
-  ['J / L', 'Seek −10s / +10s'],
-  ['← / →', 'Seek −5s / +5s'],
-  ['Shift + ←/→', 'Seek −30s / +30s'],
-  ['↑ / ↓', 'Volume up / down'],
-  ['M', 'Mute'],
-  ['F', 'Fullscreen'],
-  ['P', 'Picture in picture'],
-  ['C', 'Cycle subtitles'],
-  ['N / B', 'Next / previous file'],
-  ['[ / ]', 'Speed − / + 0.25× (0.25×–4×)'],
-  ['\\', 'Reset speed to 1×'],
-  ['Home / End', 'Start / end of video'],
-  ['D', 'Toggle diagnostics (dev)'],
-  ['?', 'Toggle this help'],
-]
-
-function readDiagnosticsPreference(): boolean {
-  try {
-    if (new URLSearchParams(window.location.search).get('diagnostics') === '1') return true
-    return window.localStorage.getItem(STORAGE_KEYS.playerDiagnostics) === '1'
-  } catch {
-    return false
-  }
-}
-
-function canToggleDiagnostics(): boolean {
-  if (import.meta.env.DEV) return true
-  try {
-    return (
-      new URLSearchParams(window.location.search).has('diagnostics') ||
-      window.localStorage.getItem(STORAGE_KEYS.playerDiagnostics) === '1'
-    )
-  } catch {
-    return false
-  }
-}
 
 function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration: number }) {
   const { currentTime } = usePlayerClock(clock)
@@ -89,176 +49,6 @@ function CompactPlayerClock({ clock, duration }: { clock: PlayerClock; duration:
       <span className="shrink-0 font-mono text-[9px] tabular text-white/60">
         {elapsed} / {remaining}
       </span>
-    </div>
-  )
-}
-
-function NextUpOverlay({
-  file,
-  detail,
-  onPlayNow,
-  onCancel,
-}: {
-  file: QueueFile
-  detail: PlaybackQueueDetail | undefined
-  onPlayNow: () => void
-  onCancel: () => void
-}) {
-  const [remaining, setRemaining] = useState(NEXT_UP_SECONDS)
-  useEffect(() => {
-    setRemaining(NEXT_UP_SECONDS)
-    const timer = window.setInterval(() => {
-      setRemaining(value => Math.max(0, value - 1))
-    }, 1_000)
-    return () => window.clearInterval(timer)
-  }, [file.index])
-  const label = detail
-    ? detail.code
-      ? `${detail.code} · ${detail.title}`
-      : detail.title
-    : file.name
-  return (
-    <m.div
-      data-player-controls
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.18 }}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm sm:p-6"
-    >
-      <m.div
-        initial={{ opacity: 0, y: 10, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
-        className="w-full max-w-[460px] overflow-hidden rounded-[14px] border border-white/15 bg-[#0b0c0f] text-white shadow-2xl"
-      >
-        {detail?.thumbnail ? (
-          <div className="relative aspect-video w-full overflow-hidden bg-black">
-            <img
-              src={detail.thumbnail}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-          </div>
-        ) : (
-          <div className="grid aspect-video w-full place-items-center bg-white/5 text-white/25">
-            <ListVideo className="size-8" />
-          </div>
-        )}
-        <div className="h-[3px] w-full bg-white/10">
-          <div
-            className="h-full bg-[var(--accent)] transition-[width] duration-1000 ease-linear"
-            style={{ width: `${(remaining / NEXT_UP_SECONDS) * 100}%` }}
-          />
-        </div>
-        <div className="space-y-3 p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
-            Up next · playing in {remaining}s
-          </p>
-          <h3 className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">{label}</h3>
-          {detail?.description && (
-            <p className="line-clamp-3 text-[13px] leading-relaxed text-white/55">
-              {detail.description}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onPlayNow}
-              className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:brightness-110"
-            >
-              <Play className="size-3.5 fill-current" />
-              Play now
-            </button>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="inline-flex h-9 items-center rounded-[10px] border border-white/15 px-4 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      </m.div>
-    </m.div>
-  )
-}
-
-function DiagnosticsOverlay({
-  player,
-  mediaRef,
-  track,
-}: {
-  player: Player
-  mediaRef: RefObject<HTMLMediaElement | null>
-  track: PlaybackTrack
-}) {
-  const [droppedFrames, setDroppedFrames] = useState(0)
-  const [bufferAhead, setBufferAhead] = useState(0)
-  const liveDownload = useAppStore(state =>
-    track.download ? (state.downloads.find(item => item.id === track.download?.id) ?? null) : null,
-  )
-  useEffect(() => {
-    const read = () => {
-      const media = mediaRef.current as
-        | (HTMLMediaElement & {
-            getVideoPlaybackQuality?: () => { droppedVideoFrames?: number }
-            webkitDroppedFrameCount?: number
-          })
-        | null
-      const quality = media?.getVideoPlaybackQuality?.()
-      setDroppedFrames(quality?.droppedVideoFrames ?? media?.webkitDroppedFrameCount ?? 0)
-      setBufferAhead(measureBufferAhead(media))
-    }
-    read()
-    const timer = window.setInterval(read, 500)
-    return () => window.clearInterval(timer)
-  }, [mediaRef])
-  const diagnostics = player.diagnostics
-  const rows: Array<[string, string]> = [
-    [
-      'first frame',
-      diagnostics.timeToFirstFrameMs == null ? '—' : `${diagnostics.timeToFirstFrameMs} ms`,
-    ],
-    ['rebuffers', String(diagnostics.rebufferCount)],
-    [
-      'last seek',
-      diagnostics.lastSeekLatencyMs == null ? '—' : `${diagnostics.lastSeekLatencyMs} ms`,
-    ],
-    ['buffer ahead', `${bufferAhead.toFixed(1)} s`],
-    ['dropped frames', String(droppedFrames)],
-    ['mode', track.media.playback],
-    [
-      'download',
-      liveDownload ? `${formatSpeed(liveDownload.speed)} · ${liveDownload.peers} peers` : '—',
-    ],
-    [
-      'torrent',
-      liveDownload
-        ? `${Math.round(liveDownload.progress * 100)}% · ratio ${liveDownload.ratio.toFixed(2)}`
-        : '—',
-    ],
-  ]
-  return (
-    <div
-      role="status"
-      aria-label="Playback diagnostics"
-      className="pointer-events-none absolute left-3 top-20 z-30 w-60 rounded-[12px] border border-white/15 bg-black/85 p-3 font-mono text-[10px] text-white/80 shadow-xl"
-    >
-      <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-        Playback diagnostics
-      </p>
-      <dl className="space-y-1">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between gap-3">
-            <dt className="text-white/45">{label}</dt>
-            <dd className="tabular text-white/90">{value}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   )
 }
@@ -335,7 +125,7 @@ export function PlayerStage({
   const [menuOpen, setMenuOpen] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(readDiagnosticsPreference)
+  const { diagnosticsOpen, setDiagnosticsOpen } = useDiagnosticsPreference()
   const [showBuffering, setShowBuffering] = useState(false)
   const [speedHud, setSpeedHud] = useState<string | null>(null)
   const speedHudTimer = useRef(0)
@@ -399,7 +189,7 @@ export function PlayerStage({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [compact, shortcutsOpen])
+  }, [compact, setDiagnosticsOpen, shortcutsOpen])
 
   useEffect(() => {
     if (streamUrlRef.current === streamUrl) return
@@ -718,107 +508,15 @@ export function PlayerStage({
       )}
 
       {!compact && streamUrl && !state.error && queue.length > 1 && showOverlay && (
-        <>
-          {playlistOpen && (
-            <button
-              type="button"
-              aria-label="Close playlist"
-              className="absolute inset-0 z-20 cursor-default bg-transparent"
-              onClick={() => setPlaylistOpen(false)}
-            />
-          )}
-          <div
-            className="absolute right-4 top-[72px] z-30 sm:right-7 sm:top-[84px]"
-            data-player-controls
-          >
-            <button
-              type="button"
-              aria-label="Playlist"
-              aria-expanded={playlistOpen}
-              onClick={() => setPlaylistOpen(open => !open)}
-              className="flex items-center gap-2 rounded-[10px] border border-white/15 bg-black/70 px-3.5 py-2 text-[13px] font-medium text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/90 hover:text-white"
-            >
-              <ListVideo className="size-4 text-[var(--accent)]" />
-              <span>Episodes</span>
-              <span className="font-mono text-[11px] text-white/45">
-                {Math.max(1, queueIndex + 1)} / {queue.length}
-              </span>
-            </button>
-            {playlistOpen && (
-              <div className="absolute right-0 mt-3 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-[14px] border border-white/15 bg-black p-2.5 shadow-2xl">
-                <div className="flex items-center justify-between px-2.5 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/50">
-                  <span>Episodes</span>
-                  <span>
-                    {Math.max(1, queueIndex + 1)} / {queue.length}
-                  </span>
-                </div>
-                <div className="max-h-[420px] overflow-y-auto">
-                  {queue.map((file, index) => {
-                    const detail = detailByIndex.get(file.index)
-                    const label = detail
-                      ? detail.code
-                        ? `${detail.code} · ${detail.title}`
-                        : detail.title
-                      : file.name
-                    const showSubtitle = Boolean(detail && detail.subtitle !== label)
-                    return (
-                      <button
-                        key={file.index}
-                        type="button"
-                        onClick={() => {
-                          onSwitch(file.index)
-                          setPlaylistOpen(false)
-                        }}
-                        aria-current={index === queueIndex ? 'true' : undefined}
-                        className={cn(
-                          'flex w-full items-start gap-3 rounded-[10px] p-2.5 text-left transition-colors hover:bg-white/10',
-                          index === queueIndex
-                            ? 'bg-[var(--accent-soft)] text-[var(--fg)]'
-                            : 'text-white/70 hover:text-white',
-                        )}
-                      >
-                        <span className="relative aspect-video w-[86px] shrink-0 overflow-hidden rounded-[8px] border border-white/10 bg-white/5">
-                          {detail?.thumbnail ? (
-                            <img
-                              src={detail.thumbnail}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span className="grid h-full w-full place-items-center text-white/25">
-                              <ListVideo className="size-4" />
-                            </span>
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1 py-0.5">
-                          <span className="block truncate text-[12.5px] font-semibold leading-snug">
-                            {label}
-                          </span>
-                          {showSubtitle && detail && (
-                            <span className="mt-1 block truncate font-mono text-[10px] text-white/40">
-                              {detail.subtitle}
-                            </span>
-                          )}
-                          {detail?.description && (
-                            <span className="mt-1 line-clamp-2 block text-[10px] leading-relaxed text-white/35">
-                              {detail.description}
-                            </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 pt-0.5 font-mono text-[10px] tabular text-white/35">
-                          {formatBytes(file.size)}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </>
+        <PlayerPlaylistMenu
+          open={playlistOpen}
+          onToggle={() => setPlaylistOpen(open => !open)}
+          onClose={() => setPlaylistOpen(false)}
+          queue={queue}
+          queueDetails={queueDetails}
+          queueIndex={queueIndex}
+          onSwitch={onSwitch}
+        />
       )}
 
       {kind === 'audio' && streamUrl && !state.error && (
@@ -1023,54 +721,7 @@ export function PlayerStage({
         />
       )}
 
-      {shortcutsOpen && !compact && (
-        <div
-          data-player-controls
-          className="absolute inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setShortcutsOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="player-shortcuts-title"
-            className="w-full max-w-[560px] rounded-[14px] border border-white/15 bg-[#0b0c0f] p-5 text-white shadow-2xl"
-            onClick={event => event.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h3
-                  id="player-shortcuts-title"
-                  className="text-lg font-semibold tracking-[-0.02em]"
-                >
-                  Player shortcuts
-                </h3>
-                <p className="mt-0.5 text-xs text-white/45">Press Esc or ? to close</p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close shortcuts"
-                onClick={() => setShortcutsOpen(false)}
-                className="grid size-8 place-items-center rounded-[10px] text-white/60 hover:bg-white/10 hover:text-white"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <dl className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-              {PLAYER_SHORTCUTS.map(([keys, label]) => (
-                <div
-                  key={keys}
-                  className="flex items-center justify-between gap-3 border-b border-white/8 py-1.5 last:border-0"
-                >
-                  <dt className="text-[12px] text-white/75">{label}</dt>
-                  <dd className="whitespace-nowrap rounded-[8px] border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
-                    {keys}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </div>
-      )}
+      {shortcutsOpen && !compact && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
 
       {showOverlay && kind !== 'image' && streamUrl && !state.error && (
         <>

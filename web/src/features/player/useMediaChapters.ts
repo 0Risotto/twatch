@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { fetchMediaMeta, type MediaMetaTarget, transcodeMetaUrl } from '@/features/player/mediaMeta'
+import { fetchMediaMeta, type MediaMetaTarget } from '@/features/player/mediaMeta'
 
 import type { PlaybackTrack } from './playbackTrack'
 
@@ -20,11 +20,6 @@ export function mediaMetaTarget(track: PlaybackTrack | null): MediaMetaTarget | 
     return { source: 'library', id: track.library.id }
   }
   return null
-}
-
-export function mediaMetaUrl(track: PlaybackTrack | null): string | null {
-  const target = mediaMetaTarget(track)
-  return target ? transcodeMetaUrl(target.source, target.id) : null
 }
 
 export function useMediaChapters(track: PlaybackTrack | null): MediaChapter[] {

@@ -13,6 +13,7 @@ import {
   clampMiniPosition,
   defaultMiniPosition,
   miniWidth,
+  readStoredMiniPosition,
   snapMiniPosition,
 } from './miniPlayerPosition'
 import type { PlaybackContextValue } from './playbackContext'
@@ -26,31 +27,6 @@ interface SlotRect {
 }
 
 const MINI_POSITION_KEY = STORAGE_KEYS.miniPlayerPosition
-
-function hasStoredMiniPosition(): boolean {
-  try {
-    const raw = window.localStorage.getItem(MINI_POSITION_KEY)
-    if (!raw) return false
-    const parsed = JSON.parse(raw) as { x?: number; y?: number }
-    return Number.isFinite(parsed.x) && Number.isFinite(parsed.y)
-  } catch {
-    return false
-  }
-}
-
-function readMiniPosition() {
-  try {
-    const raw = window.localStorage.getItem(MINI_POSITION_KEY)
-    if (!raw) return defaultMiniPosition()
-    const parsed = JSON.parse(raw) as { x?: number; y?: number }
-    if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
-      return clampMiniPosition(parsed.x as number, parsed.y as number)
-    }
-  } catch {
-    // Fall back to the default corner.
-  }
-  return defaultMiniPosition()
-}
 
 export function PlayerDock({
   slot,
@@ -86,9 +62,10 @@ export function PlayerDock({
     deactivate,
   } = playback
   const navigate = useNavigate()
+  const [storedPosition] = useState(readStoredMiniPosition)
   const [rect, setRect] = useState<SlotRect | null>(null)
-  const [customPosition, setCustomPosition] = useState(hasStoredMiniPosition)
-  const [position, setPosition] = useState(readMiniPosition)
+  const [customPosition, setCustomPosition] = useState(storedPosition.stored)
+  const [position, setPosition] = useState(storedPosition.position)
   const positionRef = useRef(position)
   positionRef.current = position
   const dragRef = useRef<{
