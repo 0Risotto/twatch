@@ -1,20 +1,19 @@
 //! Request-derived source URLs and download readiness waits.
 
-use std::time::Duration;
-
 use axum::http::{HeaderMap, StatusCode, header};
 use twatch_core::gateway::{DownloadState, Gateway};
 
+use crate::config::{DOWNLOAD_READY_POLL, DOWNLOAD_READY_TIMEOUT, default_loopback_authority};
 use crate::error::ApiError;
-
-const DOWNLOAD_READY_TIMEOUT: Duration = Duration::from_secs(8);
-const DOWNLOAD_READY_POLL: Duration = Duration::from_millis(50);
 
 /// Derive the public origin from the incoming request headers.
 #[must_use]
 pub fn base_url(headers: &HeaderMap) -> String {
-    let host =
-        headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or("127.0.0.1:7878");
+    let fallback = default_loopback_authority();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or(fallback.as_str());
     let scheme =
         headers.get("x-forwarded-proto").and_then(|value| value.to_str().ok()).unwrap_or("http");
     format!("{scheme}://{host}")

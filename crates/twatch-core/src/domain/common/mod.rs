@@ -2,6 +2,7 @@
 
 pub mod hash;
 pub mod paging;
+pub mod routes;
 pub mod spawner;
 
 /// Subsequence fuzzy match.  Returns `true` when every character in

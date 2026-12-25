@@ -1,5 +1,6 @@
 //! Local plugin discovery and aggregate catalog calls.
 
+mod limits;
 mod repository;
 mod runtime;
 
@@ -31,12 +32,10 @@ use twatch_core::domain::plugin::{
 
 use runtime::{HostContext, PluginMethod, SessionWorker, UiSlots, request_json};
 
-const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const PLUGIN_CONCURRENCY: usize = 4;
 const PLUGIN_SEARCH_TIMEOUT: Duration = Duration::from_secs(8);
 const METADATA_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 const RELEASES_CACHE_TTL: Duration = Duration::from_secs(2 * 60);
-const STATE_FILE: &str = "plugins-state.json";
 
 /// A loaded plugin.  Runtime execution is stateless: every call gets a fresh
 /// JavaScript context, so this only stores on-disk metadata.
@@ -195,7 +194,7 @@ impl PluginRegistry {
     }
 
     fn state_path(&self) -> PathBuf {
-        self.root.join(STATE_FILE)
+        self.root.join(limits::STATE_FILE)
     }
 
     #[must_use]
@@ -970,10 +969,10 @@ fn dedup_key(item: &CatalogItem) -> String {
 }
 
 fn load_one(dir: &Path) -> Result<LoadedPlugin> {
-    let manifest_path = dir.join("manifest.json");
+    let manifest_path = dir.join(limits::MANIFEST_FILE);
     let metadata = fs::metadata(&manifest_path)
         .with_context(|| format!("missing {}", manifest_path.display()))?;
-    if metadata.len() > MAX_MANIFEST_BYTES {
+    if metadata.len() > limits::MAX_MANIFEST_BYTES as u64 {
         anyhow::bail!("manifest is too large");
     }
     let contents = fs::read_to_string(&manifest_path)

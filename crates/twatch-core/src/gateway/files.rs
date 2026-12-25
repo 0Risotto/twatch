@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::common::routes;
 
 pub(super) fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
     if relative.is_empty() || relative.starts_with('/') || relative.starts_with('\\') {
@@ -95,10 +96,7 @@ impl Gateway {
                 for entry in downloads.iter_mut() {
                     if same_torrent(&entry.url, &url)
                         && entry.file_names.iter().any(|name| removed_names.contains(name))
-                        && entry
-                            .stream_path
-                            .as_deref()
-                            .is_some_and(|path| path.starts_with("/api/library/"))
+                        && entry.stream_path.as_deref().is_some_and(routes::is_library_stream_path)
                     {
                         entry.stream_path = None;
                         downloads_changed = true;
@@ -194,10 +192,7 @@ impl Gateway {
                     touched = true;
                 }
                 if touched
-                    && entry
-                        .stream_path
-                        .as_deref()
-                        .is_some_and(|path| path.starts_with("/api/library/"))
+                    && entry.stream_path.as_deref().is_some_and(routes::is_library_stream_path)
                 {
                     entry.stream_path = None;
                 }

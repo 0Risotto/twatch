@@ -1,5 +1,6 @@
 use super::files::safe_child_path;
 use super::*;
+use crate::domain::common::routes;
 
 impl Gateway {
     /// Renew the player lease for a stream.  The file stays in the shared
@@ -402,7 +403,7 @@ impl Gateway {
                 };
                 match result {
                     Ok(Ok(torrent_id)) => {
-                        let path = format!("/api/stream/{}/{}", torrent_id.raw(), file_index);
+                        let path = routes::api_stream_path(torrent_id.raw(), file_index);
                         let _ = tx.send(InternalEvent::Ready {
                             id,
                             torrent_id,

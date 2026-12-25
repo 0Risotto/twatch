@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::domain::common::hash::Fnv1a64;
+use crate::domain::common::routes;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::UNIX_EPOCH;
 
@@ -53,7 +54,7 @@ impl Gateway {
         self.forget_library_file(id);
         self.clear_local_progress(id);
 
-        let stale_stream = format!("/api/library/{id}/stream");
+        let stale_stream = routes::library_stream_path(id);
         let cleared = {
             let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());
             let mut cleared = false;
@@ -370,7 +371,7 @@ fn walk(directory: &Path, depth: usize, state: &mut ScanState<'_>) {
 
         let relative_path = relative_display_path(&path, state.root_path);
         let id = library_id(state.root, &relative_path);
-        let stream_path = format!("/api/library/{id}/stream");
+        let stream_path = routes::library_stream_path(&id);
         let descriptor = media::descriptor(
             MediaId::Library(id.clone()),
             name.clone(),

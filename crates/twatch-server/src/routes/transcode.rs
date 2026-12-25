@@ -1,6 +1,7 @@
 use std::hash::{Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
+use twatch_core::domain::common::routes;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -19,14 +20,8 @@ pub(super) fn library_key(id: &str) -> String {
 }
 
 pub(super) fn stream_key(stream_path: &str) -> String {
-    if let Some(rest) = stream_path.trim_start_matches('/').strip_prefix("api/stream/") {
-        let mut parts = rest.split('/');
-        if let (Some(torrent), Some(file), None) = (parts.next(), parts.next(), parts.next())
-            && torrent.chars().all(|ch| ch.is_ascii_digit())
-            && file.chars().all(|ch| ch.is_ascii_digit())
-        {
-            return format!("stream-{torrent}-{file}");
-        }
+    if let Some((torrent, file)) = routes::parse_stream_path(stream_path) {
+        return format!("stream-{torrent}-{file}");
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     stream_path.hash(&mut hasher);

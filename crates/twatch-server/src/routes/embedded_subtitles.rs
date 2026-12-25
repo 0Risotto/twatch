@@ -1,9 +1,12 @@
 //! Embedded subtitle discovery and WebVTT extraction for MKV/MP4 files.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
+use twatch_core::domain::common::routes;
+
+use crate::config::{SUBTITLE_EXTRACT_TIMEOUT, SUBTITLE_PROBE_TIMEOUT};
 use crate::error::ApiError;
+use crate::media::bearer_header;
 use crate::media::labels::language_label;
 use crate::media::source::{base_url, source_url, wait_for_download_stream};
 use crate::state::AppState;
@@ -13,9 +16,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
-
-const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
-const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize)]
 pub struct EmbeddedSubtitle {
@@ -148,10 +148,10 @@ pub async fn embedded_subtitles(
         "-of",
         "json",
     ]);
-    command.args(["-headers", &format!("Authorization: Bearer {}\r\n", state.token)]);
+    command.args(["-headers", &bearer_header(&state.token)]);
     command.arg(input);
 
-    let output = tokio::time::timeout(PROBE_TIMEOUT, command.output())
+    let output = tokio::time::timeout(SUBTITLE_PROBE_TIMEOUT, command.output())
         .await
         .map_err(|_| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "Subtitle probe timed out"))?
         .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string()))?;
@@ -191,7 +191,7 @@ pub async fn embedded_subtitles(
                 codec: Some(codec),
                 default,
                 forced,
-                url: format!("/api/embedded-subtitles/{kind}/{id}/{index}"),
+                url: routes::embedded_subtitle_path(&kind, &id, index),
             })
         })
         .collect();
@@ -218,7 +218,7 @@ pub async fn embedded_subtitle(
     let mut command = Command::new("ffmpeg");
     command.kill_on_drop(true);
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
-    command.args(["-headers", &format!("Authorization: Bearer {}\r\n", state.token)]);
+    command.args(["-headers", &bearer_header(&state.token)]);
     command.args(["-i", &input, "-map", &format!("0:{stream_index}")]);
     if raw {
         command.args(["-c:s", "copy", "-f", "ass", "pipe:1"]);
@@ -226,7 +226,7 @@ pub async fn embedded_subtitle(
         command.args(["-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
     }
 
-    let output = tokio::time::timeout(EXTRACT_TIMEOUT, command.output())
+    let output = tokio::time::timeout(SUBTITLE_EXTRACT_TIMEOUT, command.output())
         .await
         .map_err(|_| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "Subtitle extraction timed out"))?
         .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string()))?;

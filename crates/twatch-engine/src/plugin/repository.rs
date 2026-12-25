@@ -26,10 +26,10 @@ use twatch_core::domain::plugin::{
     RepositoryPluginPreview, RepositoryPreview,
 };
 
-const MAX_INDEX_BYTES: usize = 512 * 1024;
-const MAX_MANIFEST_BYTES: usize = 256 * 1024;
-const MAX_ENTRY_BYTES: usize = 1024 * 1024;
-const MAX_ENTRIES: usize = 100;
+use super::limits::{
+    INDEX_FILE, MANIFEST_FILE, MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_INDEX_BYTES, MAX_MANIFEST_BYTES,
+};
+
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Inspects and installs plugins from a local directory or HTTPS repository.
@@ -254,7 +254,7 @@ impl RepositoryClient {
                 anyhow::bail!("HTTP repositories are only allowed on localhost");
             }
             let index_url = if url.path().ends_with('/') {
-                url.join("index.json").context("invalid repository URL")?
+                url.join(INDEX_FILE).context("invalid repository URL")?
             } else {
                 url
             };
@@ -269,7 +269,7 @@ impl RepositoryClient {
         } else {
             PathBuf::from(source)
         };
-        let index_path = if path.is_dir() { path.join("index.json") } else { path };
+        let index_path = if path.is_dir() { path.join(INDEX_FILE) } else { path };
         let base = index_path
             .parent()
             .map(Path::to_path_buf)
@@ -279,9 +279,9 @@ impl RepositoryClient {
 
     async fn load_manifest(&self, entry: &RepositoryEntry) -> Result<LoadedManifest> {
         let raw = match &entry.base {
-            EntryBase::Local(base) => read_local(&base.join("manifest.json"), MAX_MANIFEST_BYTES)?,
+            EntryBase::Local(base) => read_local(&base.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?,
             EntryBase::Remote(base) => {
-                let url = base.join("manifest.json")?;
+                let url = base.join(MANIFEST_FILE)?;
                 self.fetch_remote(&url, MAX_MANIFEST_BYTES).await?
             }
         };
@@ -374,7 +374,7 @@ fn write_plugin(root: &Path, manifest: &PluginManifest, files: PluginFiles) -> R
     let temp = root.join(format!(".install-{}-{nanos}", manifest.id));
     let result = (|| -> Result<()> {
         fs::create_dir_all(&temp).context("failed to create temporary plugin directory")?;
-        fs::write(temp.join("manifest.json"), files.manifest_json)
+        fs::write(temp.join(MANIFEST_FILE), files.manifest_json)
             .context("failed to write plugin manifest")?;
         let main_path = temp.join(&files.main);
         if !main_path.starts_with(&temp) {

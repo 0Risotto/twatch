@@ -25,9 +25,8 @@ use twatch_engine::service::torrent::{
     StreamUrlProvider, StreamUrlProviderParameters, TorrentEngineImpl, TorrentEngineImplParameters,
 };
 use twatch_engine::stream::StreamService;
+use twatch_server::config::DEFAULT_PORT;
 use twatch_server::state::ServerConfig;
-
-const DEFAULT_PORT: u16 = 7878;
 
 struct Args {
     bind: IpAddr,

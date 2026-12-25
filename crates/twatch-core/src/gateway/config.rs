@@ -32,20 +32,15 @@ impl Gateway {
                 guard.upload_limit_kib = limit;
             }
             if let Some(buffer) = stream_buffer_mib {
-                guard.stream_buffer_mib = buffer.clamp(8, 2048);
+                guard.stream_buffer_mib = limits::clamp_stream_buffer_mib(buffer);
             }
             if let Some(limit) = seed_ratio_limit {
-                guard.seed_ratio_limit =
-                    if limit.is_finite() && limit > 0.0 { limit.min(1000.0) } else { 0.0 };
+                guard.seed_ratio_limit = limits::normalize_seed_ratio_limit(limit);
             }
             (guard.clone(), !guard.seed_after_completion)
         };
         config.save()?;
-        self.torrent.set_upload_limit(if config.upload_limit_kib == 0 {
-            None
-        } else {
-            Some(config.upload_limit_kib.saturating_mul(1024))
-        });
+        self.torrent.set_upload_limit(limits::upload_limit_bytes(config.upload_limit_kib));
         if stop_seeding {
             self.stop_all_seeding();
         }
@@ -87,7 +82,7 @@ impl Gateway {
 impl Gateway {
     /// High/low read-ahead watermarks derived from the configured buffer target.
     pub(super) fn stream_buffer_limits(&self) -> (u64, u64) {
-        let target_mib = self.config().stream_buffer_mib.clamp(8, 2048);
+        let target_mib = limits::clamp_stream_buffer_mib(self.config().stream_buffer_mib);
         let high = target_mib.saturating_mul(1024 * 1024);
         let low = high.saturating_mul(3) / 8;
         (high, low)

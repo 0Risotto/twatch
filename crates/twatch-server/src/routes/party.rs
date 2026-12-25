@@ -25,6 +25,7 @@ use super::dto::{
 };
 use crate::auth;
 use crate::error::ApiError;
+use crate::routes::paths;
 use crate::state::{AppState, GuestLocalMedia, GuestSession};
 
 const MAX_WS_MESSAGE_BYTES: usize = 8192;
@@ -296,7 +297,7 @@ async fn remote_join(
         .build()
         .map_err(|error| ApiError::bad_request(format!("Could not create HTTP client: {error}")))?;
     let response = client
-        .post(format!("{remote_base}/api/party/guest/join"))
+        .post(format!("{remote_base}{}", paths::PARTY_GUEST_JOIN))
         .bearer_auth(invite)
         .json(&serde_json::json!({ "code": code, "clientId": client_id, "name": name }))
         .send()
@@ -319,7 +320,7 @@ async fn remote_leave(remote_base: &str, code: &str, invite: &str, client_id: &s
         return;
     };
     let _ = client
-        .post(format!("{remote_base}/api/party/guest/leave"))
+        .post(format!("{remote_base}{}", paths::PARTY_GUEST_LEAVE))
         .bearer_auth(invite)
         .json(&serde_json::json!({ "code": code, "clientId": client_id }))
         .send()
@@ -343,7 +344,8 @@ async fn guest_remote_ws_loop(
         return;
     };
     let url = format!(
-        "{ws_base}/api/party/guest/ws?code={}&clientId={}",
+        "{ws_base}{}?code={}&clientId={}",
+        paths::PARTY_GUEST_WS,
         url::form_urlencoded::byte_serialize(code.as_bytes()).collect::<String>(),
         url::form_urlencoded::byte_serialize(client_id.as_bytes()).collect::<String>()
     );

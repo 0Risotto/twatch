@@ -6,6 +6,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use crate::error::ApiError;
+use crate::routes::paths;
 use crate::state::{AppState, GuestGrant};
 
 /// Extract a bearer token or the `twatch_token` cookie.
@@ -74,9 +75,9 @@ pub fn guest_grant(state: &AppState, headers: &header::HeaderMap) -> Option<Gues
 fn guest_path_allowed(request: &Request) -> bool {
     matches!(
         (request.method().as_str(), request.uri().path()),
-        ("POST", "/api/party/guest/join")
-            | ("POST", "/api/party/guest/leave")
-            | ("GET", "/api/party/guest/ws")
+        ("POST", paths::PARTY_GUEST_JOIN)
+            | ("POST", paths::PARTY_GUEST_LEAVE)
+            | ("GET", paths::PARTY_GUEST_WS)
     )
 }
 

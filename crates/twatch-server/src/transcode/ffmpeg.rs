@@ -1,8 +1,9 @@
 use std::path::Path;
-use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::process::Command;
+
+use crate::config::TRANSCODE_PROBE_TIMEOUT;
 
 fn positive_extinf(playlist: &str) -> bool {
     playlist.lines().any(|line| {
@@ -109,7 +110,7 @@ pub(super) struct MediaProbe {
 }
 
 pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> MediaProbe {
-    let output = tokio::time::timeout(Duration::from_secs(15), async {
+    let output = tokio::time::timeout(TRANSCODE_PROBE_TIMEOUT, async {
         let mut command = Command::new("ffprobe");
         command.kill_on_drop(true);
         command.args([

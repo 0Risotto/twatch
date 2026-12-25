@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub mod atomic;
+pub mod limits;
 pub mod paths;
 
 /// Constructed via [`Config::load()`], which merges a JSON config file
@@ -61,7 +62,7 @@ const fn default_true() -> bool {
 }
 
 const fn default_stream_buffer_mib() -> u64 {
-    64
+    limits::STREAM_BUFFER_MIB_DEFAULT
 }
 
 fn default_history_filename() -> String {
@@ -164,11 +165,7 @@ fn merge_config(default: Config, user: Config) -> Config {
         } else {
             user.stream_buffer_mib
         },
-        seed_ratio_limit: if user.seed_ratio_limit.is_finite() && user.seed_ratio_limit > 0.0 {
-            user.seed_ratio_limit.min(1000.0)
-        } else {
-            0.0
-        },
+        seed_ratio_limit: limits::normalize_seed_ratio_limit(user.seed_ratio_limit),
         watch_party_enabled: user.watch_party_enabled,
         public_party_links_enabled: user.public_party_links_enabled,
         public_base_url: user.public_base_url,

@@ -9,6 +9,7 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::auth::{has_valid_token, is_authenticated, token_cookie};
+use crate::routes::paths;
 use crate::state::AppState;
 
 #[cfg(feature = "embed-web")]
@@ -197,7 +198,7 @@ pub async fn fallback(
     Query(query): Query<HashMap<String, String>>,
     request: axum::extract::Request,
 ) -> Response {
-    if request.uri().path().starts_with("/api/") {
+    if request.uri().path().starts_with(paths::API_PREFIX) {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
     let query = TokenQuery { token: query.get("token").cloned() };

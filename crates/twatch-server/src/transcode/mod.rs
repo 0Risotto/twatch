@@ -14,6 +14,12 @@ use serde::Serialize;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
+use crate::config::{
+    TRANSCODE_CLIENT_LEASE_TTL, TRANSCODE_MAX_PROBE_CACHE, TRANSCODE_MAX_SESSIONS,
+    TRANSCODE_POLL_INTERVAL, TRANSCODE_PROBE_TTL, TRANSCODE_SESSION_IDLE_TTL,
+    TRANSCODE_START_TIMEOUT,
+};
+use crate::media::bearer_header;
 use crate::media::labels::language_label;
 
 mod ffmpeg;
@@ -22,17 +28,7 @@ mod validation;
 use ffmpeg::{AudioStream, Chapter, playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
-const START_TIMEOUT: Duration = Duration::from_secs(45);
-const POLL_INTERVAL: Duration = Duration::from_millis(30);
-const SESSION_IDLE_TTL: Duration = Duration::from_secs(90);
-const CLIENT_LEASE_TTL: Duration = Duration::from_secs(120);
 const FORCE_KEYFRAMES_EXPR: &str = "expr:gte(t,1+n_forced*1)";
-const PROBE_TTL: Duration = Duration::from_secs(30 * 60);
-const MAX_PROBE_CACHE: usize = 256;
-/// Keep the number of concurrent ffmpeg jobs bounded.  Multi-stream playback
-/// can legitimately need several sessions from one torrent or across tabs;
-/// older idle sessions are still evicted first.
-const MAX_SESSIONS: usize = 4;
 
 /// One selectable audio stream in a source file.
 #[derive(Debug, Clone, Serialize)]
@@ -251,8 +247,9 @@ struct Session {
 
 fn session_needs_reap(session: &mut Session) -> bool {
     let had_leases = !session.leases.is_empty();
-    session.leases.retain(|_, seen| seen.elapsed() < CLIENT_LEASE_TTL);
-    (had_leases && session.leases.is_empty()) || session.last_access.elapsed() >= SESSION_IDLE_TTL
+    session.leases.retain(|_, seen| seen.elapsed() < TRANSCODE_CLIENT_LEASE_TTL);
+    (had_leases && session.leases.is_empty())
+        || session.last_access.elapsed() >= TRANSCODE_SESSION_IDLE_TTL
 }
 
 async fn terminate_session(mut session: Session) {
@@ -328,7 +325,7 @@ impl TranscodeService {
     async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
         {
             let mut probes = self.probes.lock().await;
-            probes.retain(|_, entry| entry.cached_at.elapsed() < PROBE_TTL);
+            probes.retain(|_, entry| entry.cached_at.elapsed() < TRANSCODE_PROBE_TTL);
             if let Some(entry) = probes.get(input_url) {
                 return entry.probe.clone();
             }
@@ -343,12 +340,12 @@ impl TranscodeService {
         let _probe_guard = probe_lock.lock().await;
         {
             let mut probes = self.probes.lock().await;
-            probes.retain(|_, entry| entry.cached_at.elapsed() < PROBE_TTL);
+            probes.retain(|_, entry| entry.cached_at.elapsed() < TRANSCODE_PROBE_TTL);
             if let Some(entry) = probes.get(input_url) {
                 return entry.probe.clone();
             }
         }
-        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
+        let auth_header = token.map(bearer_header);
         let probe = probe_media(input_url, auth_header.as_deref()).await;
         let useful = probe.video_codec.is_some()
             || probe.duration.is_some()
@@ -356,7 +353,7 @@ impl TranscodeService {
             || !probe.chapters.is_empty();
         if useful {
             let mut probes = self.probes.lock().await;
-            while probes.len() >= MAX_PROBE_CACHE {
+            while probes.len() >= TRANSCODE_MAX_PROBE_CACHE {
                 let Some(oldest) = probes
                     .iter()
                     .min_by_key(|(_, entry)| entry.cached_at)
@@ -445,7 +442,7 @@ impl TranscodeService {
             terminate_session(session).await;
         }
 
-        let auth_header = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
+        let auth_header = token.map(bearer_header);
         let mut probe = self.cached_probe(input_url, token).await;
         if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -485,7 +482,7 @@ impl TranscodeService {
         loop {
             let evicted = {
                 let mut sessions = self.sessions.lock().await;
-                if sessions.len() < MAX_SESSIONS {
+                if sessions.len() < TRANSCODE_MAX_SESSIONS {
                     break;
                 }
                 let oldest = sessions
@@ -624,7 +621,7 @@ impl TranscodeService {
         loop {
             let evicted = {
                 let mut sessions = self.sessions.lock().await;
-                if sessions.len() < MAX_SESSIONS {
+                if sessions.len() < TRANSCODE_MAX_SESSIONS {
                     None
                 } else {
                     let oldest = sessions
@@ -700,12 +697,12 @@ impl TranscodeService {
                 };
             }
 
-            if started.elapsed() >= START_TIMEOUT {
+            if started.elapsed() >= TRANSCODE_START_TIMEOUT {
                 let _ = self.sessions.lock().await.remove(key);
                 let _ = tokio::fs::remove_dir_all(&dir).await;
                 return Err("Timed out waiting for ffmpeg HLS output".into());
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            tokio::time::sleep(TRANSCODE_POLL_INTERVAL).await;
         }
     }
 

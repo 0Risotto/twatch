@@ -16,7 +16,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::config::{Config, atomic, paths};
+use crate::config::{Config, atomic, limits, paths};
 use crate::domain::catalog::CatalogOrigin;
 use crate::domain::common::spawner::TaskSpawner;
 use crate::domain::history::ports::HistoryPort;
@@ -510,11 +510,7 @@ impl Gateway {
         let (events, _) = broadcast::channel(256);
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         let config_dir = config.config_dir.clone();
-        torrent.set_upload_limit(if config.upload_limit_kib == 0 {
-            None
-        } else {
-            Some(config.upload_limit_kib.saturating_mul(1024))
-        });
+        torrent.set_upload_limit(limits::upload_limit_bytes(config.upload_limit_kib));
         let local_progress = origins::load_local_progress(&config_dir);
         let catalog_origins = origins::load_catalog_origins(&config_dir);
         Arc::new(Self {

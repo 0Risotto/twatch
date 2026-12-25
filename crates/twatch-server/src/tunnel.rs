@@ -322,7 +322,8 @@ impl TunnelManager {
                         self.set_error(generation, error.clone());
                         return Err(error);
                     }
-                    let health_url = format!("{}/api/health", url.trim_end_matches('/'));
+                    let health_url =
+                        format!("{}{}", url.trim_end_matches('/'), crate::routes::paths::HEALTH);
                     let client = reqwest::Client::new();
                     let mut healthy = false;
                     for attempt in 0..20 {

@@ -1,6 +1,7 @@
 //! Shared media classification used by downloads and the local library.
 
 use super::*;
+use crate::domain::common::routes;
 
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "m2ts", "ts", "vob",
@@ -64,12 +65,8 @@ pub(crate) fn descriptor(
     let stream_path = direct_stream_path.map(|direct| match playback {
         PlaybackMode::Direct => direct,
         PlaybackMode::Hls => match &id {
-            MediaId::Download(download) => {
-                format!("/api/transcode/download/{download}/index.m3u8")
-            }
-            MediaId::Library(library) => {
-                format!("/api/transcode/library/{library}/index.m3u8")
-            }
+            MediaId::Download(download) => routes::transcode_download_playlist_path(*download),
+            MediaId::Library(library) => routes::transcode_library_playlist_path(library.as_str()),
         },
     });
     MediaDescriptor { id, title: title.into(), filename, kind, playback, stream_path, size }
