@@ -459,7 +459,7 @@ async fn verify_local_media(state: &AppState, entry: &LibraryEntry) -> bool {
         return false;
     };
     let path_string = path.to_string_lossy().into_owned();
-    state.transcode.probe(&path_string, None).await.duration.is_some()
+    state.transcode.probe(&path_string, None).await.is_some_and(|probe| probe.duration.is_some())
 }
 
 async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {

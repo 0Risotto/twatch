@@ -26,6 +26,7 @@ pub struct EmbeddedSubtitle {
     codec: Option<String>,
     default: bool,
     forced: bool,
+    bitmap: bool,
     url: String,
 }
 
@@ -84,8 +85,13 @@ async fn input_url(
     Ok(source_url(&base_url(headers), &stream_path))
 }
 
+fn bitmap_codec(codec: &str) -> bool {
+    matches!(codec, "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle")
+}
+
 fn supported_codec(codec: &str) -> bool {
-    matches!(codec, "subrip" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
+    bitmap_codec(codec)
+        || matches!(codec, "subrip" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
 }
 
 fn is_flag_title(value: &str) -> bool {
@@ -183,6 +189,7 @@ pub async fn embedded_subtitles(
                     .as_deref()
                     .is_some_and(|title| title.to_ascii_lowercase().contains("forced"));
             let default = stream.disposition.as_ref().is_some_and(|value| value.default != 0);
+            let bitmap = bitmap_codec(&codec);
             Some(EmbeddedSubtitle {
                 index,
                 name: label(language.as_deref(), title.as_deref(), forced, position),
@@ -191,6 +198,7 @@ pub async fn embedded_subtitles(
                 codec: Some(codec),
                 default,
                 forced,
+                bitmap,
                 url: routes::embedded_subtitle_path(&kind, &id, index),
             })
         })
@@ -251,4 +259,22 @@ pub async fn embedded_subtitle(
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("inline"));
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_text_and_bitmap_subtitle_codecs() {
+        assert!(supported_codec("subrip"));
+        assert!(supported_codec("ass"));
+        assert!(supported_codec("webvtt"));
+        assert!(supported_codec("hdmv_pgs_subtitle"));
+        assert!(supported_codec("dvd_subtitle"));
+        assert!(supported_codec("dvb_subtitle"));
+        assert!(bitmap_codec("hdmv_pgs_subtitle"));
+        assert!(!bitmap_codec("subrip"));
+        assert!(!supported_codec("hdmv_text_subtitle"));
+    }
 }

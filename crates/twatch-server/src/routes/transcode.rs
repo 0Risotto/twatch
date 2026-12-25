@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use crate::error::ApiError;
 use crate::media::source::{base_url, source_url, wait_for_download_stream};
 use crate::state::AppState;
-use crate::transcode::{AudioTrackInfo, ChapterInfo, TranscodeService};
+use crate::transcode::{AudioTrackInfo, ChapterInfo, MediaProbeInfo, TranscodeService};
 
 pub(super) fn library_key(id: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -33,6 +33,8 @@ pub struct TranscodeParams {
     #[serde(rename = "clientId")]
     client_id: Option<String>,
     start: Option<f64>,
+    #[serde(rename = "subtitleStream")]
+    subtitle_stream: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -98,11 +100,12 @@ async fn ensure_download(
     headers: &HeaderMap,
     client_id: Option<&str>,
     start_seconds: f64,
+    subtitle_stream: Option<usize>,
 ) -> Result<String, ApiError> {
     let (key, input) = download_input(state, id, headers).await?;
     state
         .transcode
-        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds)
+        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds, subtitle_stream)
         .await
         .map_err(|error| {
             tracing::warn!("Transcode start failed: {error}");
@@ -118,17 +121,29 @@ async fn ensure_library(
     headers: &HeaderMap,
     client_id: Option<&str>,
     start_seconds: f64,
+    subtitle_stream: Option<usize>,
 ) -> Result<String, ApiError> {
     let (key, input) = library_input(state, id, headers).await?;
     state
         .transcode
-        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds)
+        .ensure_at(&key, &input, Some(&state.token), client_id, start_seconds, subtitle_stream)
         .await
         .map_err(|error| {
             tracing::warn!("Library transcode start failed: {error}");
             ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error)
         })?;
     Ok(key)
+}
+
+fn metadata_from_probe(probe: Option<MediaProbeInfo>) -> Result<Json<TranscodeMeta>, ApiError> {
+    let probe = probe.ok_or_else(|| {
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Media metadata is not ready")
+    })?;
+    Ok(Json(TranscodeMeta {
+        duration: probe.duration,
+        audio_tracks: probe.audio,
+        chapters: probe.chapters,
+    }))
 }
 
 async fn read_file(
@@ -161,6 +176,7 @@ pub async fn download_file(
             &headers,
             params.client_id.as_deref(),
             params.start.unwrap_or(0.0),
+            params.subtitle_stream,
         )
         .await?
     } else if let Some(key) = state.transcode.download_key(id).await {
@@ -184,11 +200,7 @@ pub async fn download_meta(
 ) -> Result<Json<TranscodeMeta>, ApiError> {
     let (_, input) = download_input(&state, id, &headers).await?;
     let probe = state.transcode.probe(&input, Some(&state.token)).await;
-    Ok(Json(TranscodeMeta {
-        duration: probe.duration,
-        audio_tracks: probe.audio,
-        chapters: probe.chapters,
-    }))
+    metadata_from_probe(probe)
 }
 
 pub async fn library_file(
@@ -204,6 +216,7 @@ pub async fn library_file(
             &headers,
             params.client_id.as_deref(),
             params.start.unwrap_or(0.0),
+            params.subtitle_stream,
         )
         .await?;
     }
@@ -218,11 +231,7 @@ pub async fn library_meta(
 ) -> Result<Json<TranscodeMeta>, ApiError> {
     let (_, input) = library_input(&state, &id, &headers).await?;
     let probe = state.transcode.probe(&input, Some(&state.token)).await;
-    Ok(Json(TranscodeMeta {
-        duration: probe.duration,
-        audio_tracks: probe.audio,
-        chapters: probe.chapters,
-    }))
+    metadata_from_probe(probe)
 }
 
 pub async fn stop_download(
@@ -285,7 +294,25 @@ pub async fn release_library(
 
 #[cfg(test)]
 mod tests {
-    use super::stream_key;
+    use super::{metadata_from_probe, stream_key};
+    use crate::transcode::MediaProbeInfo;
+
+    #[test]
+    fn metadata_failure_returns_service_unavailable() {
+        let Err(error) = metadata_from_probe(None) else {
+            panic!("probe failure must not return metadata");
+        };
+        assert_eq!(error.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.message, "Media metadata is not ready");
+    }
+
+    #[test]
+    fn metadata_returns_a_durationless_probe_when_it_parsed() {
+        let meta = metadata_from_probe(Some(MediaProbeInfo::default())).expect("parsed probe");
+        assert!(meta.0.duration.is_none());
+        assert!(meta.0.audio_tracks.is_empty());
+        assert!(meta.0.chapters.is_empty());
+    }
 
     #[test]
     fn stream_keys_identity_torrent_and_file() {

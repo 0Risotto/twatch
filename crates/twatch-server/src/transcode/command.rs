@@ -16,6 +16,7 @@ pub(super) struct TranscodeCommand<'a> {
     pub(super) multi_audio: bool,
     pub(super) audio: &'a [AudioStream],
     pub(super) copy_video: bool,
+    pub(super) subtitle_stream: Option<usize>,
     pub(super) hardware: Option<&'a HardwareEncoder>,
 }
 
@@ -32,6 +33,10 @@ pub(super) fn should_copy_audio(audio: &[AudioStream], seeking: bool) -> bool {
     } else {
         audio.first().and_then(|stream| stream.codec.as_deref()) == Some("aac")
     }
+}
+
+fn burn_in_filter(subtitle_stream: usize) -> String {
+    format!("[0:v:0][0:{subtitle_stream}]overlay[v]")
 }
 
 pub(super) fn build_command(spec: &TranscodeCommand<'_>, log: std::fs::File) -> Command {
@@ -52,7 +57,18 @@ pub(super) fn build_command(spec: &TranscodeCommand<'_>, log: std::fs::File) -> 
         command.arg("-ss").arg(format!("{:.3}", spec.start_seconds));
     }
     command.arg("-i").arg(spec.input_url);
-    if spec.audio_only {
+    let burn_in = spec.subtitle_stream.filter(|_| !spec.audio_only);
+    if let Some(subtitle_stream) = burn_in {
+        command.args(["-filter_complex", &burn_in_filter(subtitle_stream)]);
+        command.args(["-map", "[v]"]);
+        if spec.multi_audio {
+            for audio in spec.audio {
+                command.args(["-map", &format!("0:a:{}", audio.index)]);
+            }
+        } else {
+            command.args(["-map", "0:a:0?"]);
+        }
+    } else if spec.audio_only {
         command.args(["-map", "0:a:0"]);
     } else if spec.multi_audio {
         command.args(["-map", "0:v:0"]);
@@ -158,5 +174,46 @@ mod tests {
         assert!(!should_copy_audio(std::slice::from_ref(&flac), false));
         assert!(!should_copy_audio(&[aac.clone(), flac.clone()], false));
         assert!(should_copy_audio(&[aac.clone(), aac], false));
+    }
+
+    #[test]
+    fn burns_bitmap_subtitles_into_the_video_graph() {
+        assert_eq!(burn_in_filter(2), "[0:v:0][0:2]overlay[v]");
+
+        let log_path = std::env::temp_dir()
+            .join(format!("twatch-transcode-command-{}.log", std::process::id()));
+        let log = std::fs::File::create(&log_path).expect("create log");
+        let audio = [AudioStream {
+            index: 1,
+            codec: Some("aac".to_owned()),
+            language: None,
+            title: None,
+            default: true,
+        }];
+        let command = build_command(
+            &TranscodeCommand {
+                dir: Path::new("/tmp/twatch-test-hls"),
+                input_url: "http://127.0.0.1/source.mkv",
+                auth_header: None,
+                start_seconds: 0.0,
+                audio_only: false,
+                multi_audio: false,
+                audio: &audio,
+                copy_video: false,
+                subtitle_stream: Some(2),
+                hardware: None,
+            },
+            log,
+        );
+        let args = command
+            .as_std()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let _ = std::fs::remove_file(log_path);
+        assert!(args.windows(2).any(|pair| pair == ["-filter_complex", "[0:v:0][0:2]overlay[v]"]));
+        assert!(args.windows(2).any(|pair| pair == ["-map", "[v]"]));
+        assert!(args.windows(2).any(|pair| pair == ["-map", "0:a:0?"]));
+        assert!(!args.windows(2).any(|pair| pair == ["-c:v", "copy"]));
     }
 }

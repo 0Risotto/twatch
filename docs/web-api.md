@@ -79,10 +79,10 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
 | GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, `uploadLimitKib` (0 = unlimited), `streamBufferMib` (8–2048), `seedRatioLimit` (0 = no limit), `watchPartyEnabled`, `publicPartyLinksEnabled`, and `publicBaseUrl` |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
-| GET | `/api/transcode/download/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a download file |
-| GET | `/api/transcode/library/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a library file |
-| GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download |
-| GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file |
+| GET | `/api/transcode/download/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a download file; returns `503` while the source probe is unavailable |
+| GET | `/api/transcode/library/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a library file; returns `503` while the source probe is unavailable |
+| GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download; `index.m3u8` accepts `clientId`, `start`, and optional `subtitleStream` |
+| GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file; `index.m3u8` accepts `clientId`, `start`, and optional `subtitleStream` |
 | POST | `/api/transcode/download/{id}/lease` | `{clientId}` — renew a client's transcode lease |
 | POST | `/api/transcode/download/{id}/release` | `{clientId}` — release a client lease; stops ffmpeg on the last client |
 | POST | `/api/transcode/download/{id}/stop` | Force-stop a download transcode session |
@@ -90,8 +90,8 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/transcode/library/{id}/release` | `{clientId}` — release a library transcode lease |
 | POST | `/api/transcode/library/{id}/stop` | Force-stop a library transcode session |
 | GET | `/api/subtitles/{torrentId}/{fileIndex}` | SRT/ASS/SSA/VTT as WebVTT (or `?format=raw`) |
-| GET | `/api/embedded-subtitles/{kind}/{id}` | List embedded subtitle streams for a download or library item (`kind` is `download` or `library`) |
-| GET | `/api/embedded-subtitles/{kind}/{id}/{streamIndex}` | Extract an embedded subtitle stream as WebVTT (or `?format=raw`) |
+| GET | `/api/embedded-subtitles/{kind}/{id}` | List embedded text and bitmap subtitle streams for a download or library item (`kind` is `download` or `library`); bitmap tracks include `bitmap: true` |
+| GET | `/api/embedded-subtitles/{kind}/{id}/{streamIndex}` | Extract an embedded text subtitle stream as WebVTT (or `?format=raw`); bitmap tracks are rendered by the transcode `subtitleStream` option |
 | POST | `/api/system/open-folder` | `{target}` — open the `downloads`, `config`, `plugins`, `tunnels`, or `session` folder |
 
 Watch party routes (`/api/party/*`, `/api/party/guest/*`) are listed under
@@ -218,6 +218,11 @@ and the SPA matches them to the playing video by episode tag or base name, then
 attaches them as native `<track kind="subtitles">` elements. The player has an Off / track selector,
 per-torrent track memory, a ±0.1 s / ±1 s delay control, and three cue sizes.
 Delay is applied to the loaded VTT cues, so it works with the native renderer.
+Embedded image-based subtitle streams (such as PGS) are listed with
+`bitmap: true`; selecting one restarts the HLS transcode at the current
+position with `subtitleStream` set so ffmpeg burns the bitmap subtitles into
+the video. Switching tracks or turning subtitles off restarts the transcode
+without the burned-in stream.
 
 ## Download persistence
 

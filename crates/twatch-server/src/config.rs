@@ -23,7 +23,9 @@ pub(crate) const TRANSCODE_MAX_PROBE_CACHE: usize = 256;
 /// can legitimately need several sessions from one torrent or across tabs;
 /// older idle sessions are still evicted first.
 pub(crate) const TRANSCODE_MAX_SESSIONS: usize = 4;
-pub(crate) const TRANSCODE_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Keep the probe deadline below the client's metadata timeout so a failed
+/// startup probe can be retried without aborting an in-flight request.
+pub(crate) const TRANSCODE_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(crate) const SUBTITLE_PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 pub(crate) const SUBTITLE_EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,6 +47,7 @@ mod tests {
         assert_eq!(TRANSCODE_START_TIMEOUT, Duration::from_secs(45));
         assert_eq!(TRANSCODE_SESSION_IDLE_TTL, Duration::from_secs(90));
         assert_eq!(TRANSCODE_CLIENT_LEASE_TTL, Duration::from_secs(120));
+        assert_eq!(TRANSCODE_PROBE_TIMEOUT, Duration::from_secs(8));
         assert_eq!(SUBTITLE_PROBE_TIMEOUT, Duration::from_secs(40));
         assert_eq!(SUBTITLE_EXTRACT_TIMEOUT, Duration::from_secs(30));
     }

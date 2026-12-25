@@ -101,7 +101,7 @@ pub(super) struct Chapter {
     pub(super) title: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct MediaProbe {
     pub(super) video_codec: Option<String>,
     pub(super) duration: Option<f64>,
@@ -109,7 +109,12 @@ pub(super) struct MediaProbe {
     pub(super) chapters: Vec<Chapter>,
 }
 
-pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> MediaProbe {
+pub(super) struct ProbeFailure;
+
+pub(super) async fn probe_media(
+    input_url: &str,
+    auth_header: Option<&str>,
+) -> Result<MediaProbe, ProbeFailure> {
     let output = tokio::time::timeout(TRANSCODE_PROBE_TIMEOUT, async {
         let mut command = Command::new("ffprobe");
         command.kill_on_drop(true);
@@ -131,18 +136,13 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
         command.arg(input_url).output().await
     })
     .await
-    .ok()
-    .and_then(Result::ok);
+    .map_err(|_| ProbeFailure)?
+    .map_err(|_| ProbeFailure)?;
 
-    let Some(output) = output else {
-        return empty_probe();
-    };
     if !output.status.success() {
-        return empty_probe();
+        return Err(ProbeFailure);
     }
-    let Ok(parsed) = serde_json::from_slice::<ProbeOutput>(&output.stdout) else {
-        return empty_probe();
-    };
+    let parsed = serde_json::from_slice::<ProbeOutput>(&output.stdout).map_err(|_| ProbeFailure)?;
 
     let mut video_codec = None;
     let mut audio = Vec::new();
@@ -212,7 +212,7 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
         .collect();
     chapters.sort_by(|left, right| left.start_time.total_cmp(&right.start_time));
 
-    MediaProbe {
+    Ok(MediaProbe {
         video_codec,
         duration: parsed
             .format
@@ -221,11 +221,7 @@ pub(super) async fn probe_media(input_url: &str, auth_header: Option<&str>) -> M
             .filter(|duration| *duration > 0.0),
         audio,
         chapters,
-    }
-}
-
-fn empty_probe() -> MediaProbe {
-    MediaProbe { video_codec: None, duration: None, audio: Vec::new(), chapters: Vec::new() }
+    })
 }
 
 #[derive(Deserialize)]

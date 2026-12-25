@@ -37,6 +37,7 @@ struct Session {
     child: Child,
     duration: Option<f64>,
     start_seconds: f64,
+    subtitle_stream: Option<usize>,
     last_access: Instant,
     leases: HashMap<String, Instant>,
 }
@@ -116,7 +117,11 @@ impl TranscodeService {
         locks.entry(key.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
     }
 
-    async fn cached_probe(&self, input_url: &str, token: Option<&str>) -> ffmpeg::MediaProbe {
+    async fn cached_probe(
+        &self,
+        input_url: &str,
+        token: Option<&str>,
+    ) -> Option<ffmpeg::MediaProbe> {
         self.probes.get(input_url, token).await
     }
 
@@ -128,7 +133,7 @@ impl TranscodeService {
         token: Option<&str>,
         client_id: Option<&str>,
     ) -> Result<PathBuf, String> {
-        self.ensure_at(key, input_url, token, client_id, 0.0).await
+        self.ensure_at(key, input_url, token, client_id, 0.0, None).await
     }
 
     /// Start or reuse a transcode session beginning at `start_seconds`.
@@ -142,6 +147,7 @@ impl TranscodeService {
         token: Option<&str>,
         client_id: Option<&str>,
         start_seconds: f64,
+        subtitle_stream: Option<usize>,
     ) -> Result<PathBuf, String> {
         if !valid_key(key) {
             return Err("Invalid transcode key".into());
@@ -168,10 +174,17 @@ impl TranscodeService {
 
         let auth_header = token.map(bearer_header);
         let mut probe = self.cached_probe(input_url, token).await;
-        if probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none() {
+        let probe_unusable = |probe: &Option<ffmpeg::MediaProbe>| {
+            probe.as_ref().is_none_or(|probe| {
+                probe.video_codec.is_none() && probe.audio.is_empty() && probe.duration.is_none()
+            })
+        };
+        if probe_unusable(&probe) {
             tokio::time::sleep(Duration::from_millis(200)).await;
             probe = self.cached_probe(input_url, token).await;
         }
+        let probe = probe.unwrap_or_default();
+        let subtitle_stream = if probe.video_codec.is_none() { None } else { subtitle_stream };
         let mut start_seconds = start_seconds;
         if let Some(duration) = probe.duration
             && start_seconds > (duration - 0.5).max(0.0)
@@ -181,10 +194,14 @@ impl TranscodeService {
 
         let existing = {
             let sessions = self.sessions.lock().await;
-            sessions.get(key).map(|session| (session.dir.clone(), session.start_seconds))
+            sessions.get(key).map(|session| {
+                (session.dir.clone(), session.start_seconds, session.subtitle_stream)
+            })
         };
-        if let Some((existing_dir, existing_start)) = existing {
-            if (existing_start - start_seconds).abs() < 0.05 && playlist_ready(&existing_dir).await
+        if let Some((existing_dir, existing_start, existing_subtitle)) = existing {
+            if (existing_start - start_seconds).abs() < 0.05
+                && existing_subtitle == subtitle_stream
+                && playlist_ready(&existing_dir).await
             {
                 let mut sessions = self.sessions.lock().await;
                 if let Some(session) = sessions.get_mut(key) {
@@ -239,7 +256,8 @@ impl TranscodeService {
             .map_err(|error| format!("Could not create ffmpeg log: {error}"))?;
         // H.264 sources are stream-copied from 0. On a nonzero seek they are
         // re-encoded, so allow the hardware encoder there as well.
-        let copy_video = command::should_copy_video(probe.video_codec.as_deref(), seeking);
+        let copy_video = subtitle_stream.is_none()
+            && command::should_copy_video(probe.video_codec.as_deref(), seeking);
         let hardware = if audio_only || copy_video { None } else { self.hardware_encoder().await };
         let mut command = command::build_command(
             &command::TranscodeCommand {
@@ -251,6 +269,7 @@ impl TranscodeService {
                 multi_audio,
                 audio: &probe.audio,
                 copy_video,
+                subtitle_stream,
                 hardware: hardware.as_ref(),
             },
             log,
@@ -292,6 +311,7 @@ impl TranscodeService {
                     child,
                     duration: probe.duration,
                     start_seconds,
+                    subtitle_stream,
                     last_access: Instant::now(),
                     leases,
                 },
@@ -358,8 +378,12 @@ impl TranscodeService {
     }
 
     /// Probe source metadata without starting an ffmpeg session.
-    pub async fn probe(&self, input_url: &str, token: Option<&str>) -> MediaProbeInfo {
-        probe_cache::probe_info(self.cached_probe(input_url, token).await)
+    ///
+    /// Returns `None` when ffprobe failed or timed out, so callers can
+    /// distinguish a transient probe failure from a parsed file without a
+    /// duration.
+    pub async fn probe(&self, input_url: &str, token: Option<&str>) -> Option<MediaProbeInfo> {
+        self.cached_probe(input_url, token).await.map(probe_cache::probe_info)
     }
 
     /// Read one HLS file.  The key must already have an active session.
@@ -565,8 +589,8 @@ mod tests {
 
         let service = TranscodeService::new(scratch.join("hls"));
         let input = source.to_str().expect("utf8 path");
-        service.ensure_at("seek", input, None, None, 0.0).await.expect("start from 0");
-        service.ensure_at("seek", input, None, None, 2.0).await.expect("restart at offset");
+        service.ensure_at("seek", input, None, None, 0.0, None).await.expect("start from 0");
+        service.ensure_at("seek", input, None, None, 2.0, None).await.expect("restart at offset");
         let playlist = service.read("seek", "index.m3u8").await.expect("seek playlist");
         assert!(String::from_utf8_lossy(&playlist).contains("#EXTINF"));
         assert!(service.read("seek", "seg00000.ts").await.is_some());
@@ -771,7 +795,8 @@ mod tests {
         assert!(dir.join("a1.m3u8").is_file());
         assert!(dir.join("v0-seg00000.ts").is_file());
 
-        let probe = service.probe(source.to_str().expect("utf8 path"), None).await;
+        let probe =
+            service.probe(source.to_str().expect("utf8 path"), None).await.expect("probe result");
         assert_eq!(probe.audio.len(), 2);
         assert_eq!(probe.audio[0].language.as_deref(), Some("eng"));
         assert_eq!(probe.audio[1].language.as_deref(), Some("jpn"));
@@ -836,7 +861,7 @@ mod tests {
 
         let service = TranscodeService::new(scratch.join("hls"));
         let url = source.to_string_lossy().into_owned();
-        let first = service.probe(&url, None).await;
+        let first = service.probe(&url, None).await.expect("first probe result");
         assert_eq!(first.chapters.len(), 2);
         assert_eq!(first.chapters[0].title.as_deref(), Some("Intro"));
         assert!(first.chapters[1].start_time >= 1.0);
@@ -844,7 +869,7 @@ mod tests {
         // Remove the source after the first probe: a second request must use the
         // cached metadata instead of invoking ffprobe again.
         std::fs::remove_file(&source).expect("remove source");
-        let cached = service.probe(&url, None).await;
+        let cached = service.probe(&url, None).await.expect("cached probe result");
         assert_eq!(cached.chapters.len(), 2);
         assert!(cached.duration.is_some_and(|duration| duration > 0.0));
 
@@ -914,8 +939,10 @@ seg00000.ts
         assert!(service.read("missing", "../escape").await.is_none());
         assert!(service.read("../escape", "seg00000.ts").await.is_none());
 
+        let missing = scratch.join("does-not-exist.mkv");
+        assert!(service.probe(&missing.to_string_lossy(), None).await.is_none());
         let error = service
-            .ensure("missing", &scratch.join("does-not-exist.mkv").to_string_lossy(), None, None)
+            .ensure("missing", &missing.to_string_lossy(), None, None)
             .await
             .expect_err("missing input should fail");
         assert!(!error.is_empty());
