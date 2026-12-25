@@ -19,8 +19,10 @@ KDE, XFCE, tiling window managers, and X11 keep the native window frame.
 
 ## Windows
 
-```powershell
-scripts\build-desktop.sh win
+Run the Bash script from Git Bash or WSL:
+
+```bash
+bash scripts/build-desktop.sh win
 ```
 
 This produces a portable executable and an NSIS installer under `electron/dist`.
@@ -44,9 +46,9 @@ The first release containing the updater bootstraps future updates; older releas
 
 ## CI and releases
 
-The **Desktop** workflow runs on every push and uploads Linux and Windows
-artifacts. Pushing a `v*` tag builds the same artifacts and publishes them to a
-GitHub release with `SHA256SUMS.txt`.
+The **Desktop** workflow runs on pushes, pull requests, and manual dispatch, and
+uploads Linux and Windows artifacts. Pushing a `v*` tag builds the same
+artifacts and publishes them to a GitHub release with `SHA256SUMS.txt`.
 
 The builds are unsigned. Windows SmartScreen reports an unknown publisher until
 code signing is configured. See [`development.md`](development.md#versions) for

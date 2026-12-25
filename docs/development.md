@@ -15,11 +15,15 @@ nix develop
 
 ## Checks
 
+Canonical local commands (the matching `Makefile.toml` tasks are available via
+`cargo make`):
+
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --workspace -- -D warnings
-cargo test --workspace
+cargo test --workspace --all-features
 cargo audit
+cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info --fail-under-lines 50
 
 cd web
 npm ci
@@ -27,13 +31,22 @@ npm run format:check
 npm run lint
 npm run arch:check
 npm run typecheck
-npm test
+npm run test:coverage
 npm run build
 npm audit --audit-level=moderate
 npx playwright test
 
 cd ../electron
+npm ci --ignore-scripts
+for file in main.js preload.js updater.js lib/*.js scripts/prepare-media.cjs; do
+  node --check "$file"
+done
+npm test
 npm audit --audit-level=moderate
+
+cd ..
+python3 scripts/check-versions.py
+python3 scripts/sync-release-notes.py --check
 ```
 
 For Playwright on NixOS, point it at the Nix browser bundle:
@@ -43,7 +56,9 @@ PLAYWRIGHT_BROWSERS_PATH=$(nix eval --raw nixpkgs#playwright-driver.browsers) \
   nix develop -c npx playwright test
 ```
 
-All checks also run in GitHub Actions.
+GitHub Actions runs these checks. The Nix workflow builds `.#twatchd` and
+`.#twatch-electron` on pushes to `main`/tags and manual dispatch, not on pull
+requests.
 
 ## Web development
 
@@ -132,8 +147,9 @@ push to a remote cache.
 
 ## Coverage
 
-Rust coverage uses `cargo-llvm-cov`; CI enforces the current non-regression
-threshold. Raise the threshold with each batch of tests.
+Rust coverage uses `cargo-llvm-cov`; CI and `cargo make coverage` enforce the
+current 50% line non-regression threshold. Raise the threshold with each batch
+of tests.
 
 ```bash
 cargo llvm-cov --workspace --all-features --summary-only
@@ -159,9 +175,11 @@ python3 scripts/check-versions.py
 ```
 
 When bumping, update all Cargo crate manifests, `electron/package.json`,
-`web/package.json`, the npm lockfiles, `Cargo.lock`, and the two Nix files. Add
-hand-written release notes at `docs/releases/vX.Y.Z.md` (the Desktop workflow
-uses that file as the GitHub release body and falls back to generated notes when
-it is missing) and run `python3 scripts/sync-release-notes.py` to copy them into
-the web bundle's Settings → About history. Tag releases as `vX.Y.Z`; the Desktop
-workflow builds the artifacts and publishes the GitHub release.
+`web/package.json`, the npm lockfiles, `Cargo.lock`, and `nix/lib.nix` (shared by
+`nix/package.nix` and `nix/electron.nix`). Add hand-written release notes at
+`docs/releases/vX.Y.Z.md` (the Desktop workflow uses that file as the GitHub
+release body and falls back to generated notes when it is missing) and run
+`python3 scripts/sync-release-notes.py` to copy them into the web bundle's
+Settings → About history; CI verifies the copy with
+`python3 scripts/sync-release-notes.py --check`. Tag releases as `vX.Y.Z`; the
+Desktop workflow builds the artifacts and publishes the GitHub release.

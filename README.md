@@ -52,19 +52,13 @@ unless `--allow-remote` is set.
 nix develop
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --workspace -- -D warnings
-cargo test --workspace
-
-cd web
-npm ci
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npm run build
+cargo test --workspace --all-features
 ```
 
-See [`docs/development.md`](docs/development.md) for prerequisites, desktop
-packaging, releases, and NixOS configuration.
+Web, Electron, coverage, release, and API-type checks (including the matching
+`Makefile.toml` tasks) are documented in
+[`docs/development.md`](docs/development.md#checks). That guide also covers
+prerequisites, desktop packaging, releases, and NixOS configuration.
 
 ## Docs
 
