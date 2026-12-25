@@ -19,7 +19,7 @@ import { FileTypeIcon, MediaIcon } from '@/components/ui/FileIcon'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
-import { CoverArt } from '@/components/CoverArt'
+import { CoverArt } from '@/components/media/CoverArt'
 
 export interface PreviewTarget {
   url: string

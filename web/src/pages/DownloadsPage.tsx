@@ -36,14 +36,14 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FileTypeIcon } from '@/components/ui/FileIcon'
 import { Modal } from '@/components/ui/Modal'
-import { ProgressBar } from '@/components/ui/Progress'
+import { ProgressBar } from '@/components/ui/ProgressBar'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
-import { CoverArt } from '@/components/CoverArt'
-import { PageHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { CoverArt } from '@/components/media/CoverArt'
 
 import { LibraryPoster } from '@/features/library/LibraryPoster'
 import {

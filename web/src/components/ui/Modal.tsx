@@ -7,6 +7,16 @@ import { fade, modalPanel } from '@/lib/motion'
 
 import { IconButton } from './Button'
 
+function ModalCloseButton() {
+  return (
+    <Dialog.Close asChild>
+      <IconButton label="Close" size="sm">
+        <X className="size-4" />
+      </IconButton>
+    </Dialog.Close>
+  )
+}
+
 interface ModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -50,11 +60,7 @@ export function Modal({
                 className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--bg)_62%,transparent)]"
               />
             </Dialog.Overlay>
-            <Dialog.Content
-              asChild
-              forceMount
-              aria-describedby={description ? undefined : undefined}
-            >
+            <Dialog.Content asChild forceMount>
               <m.div
                 variants={modalPanel}
                 initial="initial"
@@ -73,11 +79,7 @@ export function Modal({
                       <Dialog.Description className="sr-only">{description}</Dialog.Description>
                     )}
                     <div className="absolute right-5 top-5 z-20">
-                      <Dialog.Close asChild>
-                        <IconButton label="Close" size="sm">
-                          <X className="size-4" />
-                        </IconButton>
-                      </Dialog.Close>
+                      <ModalCloseButton />
                     </div>
                   </>
                 ) : (
@@ -102,11 +104,7 @@ export function Modal({
                         </Dialog.Description>
                       )}
                     </div>
-                    <Dialog.Close asChild>
-                      <IconButton label="Close" size="sm">
-                        <X className="size-4" />
-                      </IconButton>
-                    </Dialog.Close>
+                    <ModalCloseButton />
                   </div>
                 )}
                 <div

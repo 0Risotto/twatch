@@ -45,7 +45,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
-import { PageHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/layout/PageHeader'
 
 import { ReleaseNotes } from '@/features/settings/ReleaseNotes'
 import { SettingsSection } from '@/features/settings/SettingsSection'

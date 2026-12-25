@@ -10,10 +10,10 @@ import { useAppStore } from '@/store/app'
 import { useUiStore } from '@/store/ui'
 
 import { Button, IconButton } from '@/components/ui/Button'
-import { ProgressBar } from '@/components/ui/Progress'
+import { ProgressBar } from '@/components/ui/ProgressBar'
 import { StatusDot } from '@/components/ui/StatusDot'
 
-import { CoverArt } from '@/components/CoverArt'
+import { CoverArt } from '@/components/media/CoverArt'
 
 export function ActivityPanel() {
   const open = useUiStore(state => state.activityOpen)

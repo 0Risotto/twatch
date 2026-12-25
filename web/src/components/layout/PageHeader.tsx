@@ -41,23 +41,3 @@ export function PageHeader({ eyebrow, title, description, actions, media }: Page
     </m.header>
   )
 }
-
-export function SectionHeader({
-  title,
-  hint,
-  action,
-}: {
-  title: string
-  hint?: string
-  action?: ReactNode
-}) {
-  return (
-    <div className="mb-4 flex items-center justify-between gap-4">
-      <div>
-        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--fg)]">{title}</h2>
-        {hint && <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{hint}</p>}
-      </div>
-      {action}
-    </div>
-  )
-}

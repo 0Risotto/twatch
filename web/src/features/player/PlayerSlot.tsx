@@ -6,7 +6,7 @@ import { formatBytes, formatEta, formatPercent, formatSpeed } from '@/lib/format
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { FileTypeIcon } from '@/components/ui/FileIcon'
-import { ProgressBar } from '@/components/ui/Progress'
+import { ProgressBar } from '@/components/ui/ProgressBar'
 
 import type { PlaybackTrack } from '@/features/player/playbackTrack'
 import type { useMediaPlayer } from '@/features/player/useMediaPlayer'

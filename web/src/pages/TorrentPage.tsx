@@ -21,8 +21,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
 import { SearchInput } from '@/components/ui/SearchInput'
 
-import { CoverArt } from '@/components/CoverArt'
-import { PageHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { CoverArt } from '@/components/media/CoverArt'
 
 import { Checkbox, TreeRowView } from '@/features/torrent/FileTree'
 import { allFolderPaths, buildTreeRows, type FolderInfo } from '@/features/torrent/tree'

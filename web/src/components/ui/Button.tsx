@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react'
 import { type HTMLMotionProps, m } from 'motion/react'
 
 import { cn } from '@/lib/cn'
+import { springs } from '@/lib/motion'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass'
 type Size = 'sm' | 'md' | 'lg'
@@ -40,9 +41,10 @@ export function Button({
     <m.button
       type="button"
       whileTap={{ scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.8 }}
+      transition={springs.snappy}
       className={cn('btn', variants[variant], sizes[size], className)}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...rest}
     >
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}

@@ -12,7 +12,7 @@ import { releaseUrl, useUpdater } from '@/lib/updater'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { ProgressBar } from '@/components/ui/Progress'
+import { ProgressBar } from '@/components/ui/ProgressBar'
 
 import { SettingsSection } from './SettingsSection'
 

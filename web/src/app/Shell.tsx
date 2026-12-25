@@ -4,12 +4,11 @@ import { AnimatePresence, m } from 'motion/react'
 
 import { pageVariants } from '@/lib/motion'
 
-import { ErrorBoundary } from '@/components/ErrorBoundary'
-
 import { AddTorrentDialog } from '@/features/torrent/AddTorrentDialog'
 
 import { ActivityPanel } from './ActivityPanel'
 import { CommandPalette } from './CommandPalette'
+import { ErrorBoundary } from './ErrorBoundary'
 import { MobileTopBar } from './MobileTopBar'
 import { MobileNav, NavRail } from './NavRail'
 import { ShortcutsHelp } from './ShortcutsHelp'

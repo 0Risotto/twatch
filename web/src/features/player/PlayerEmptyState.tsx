@@ -4,7 +4,7 @@ import { MonitorPlay, Search } from 'lucide-react'
 
 import { EmptyState } from '@/components/ui/EmptyState'
 
-import { PageHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/layout/PageHeader'
 
 export function PlayerEmptyState() {
   return (

@@ -4,7 +4,7 @@ import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { apiPaths } from '@/lib/endpoints'
 
-import { CoverArt } from '@/components/CoverArt'
+import { CoverArt } from '@/components/media/CoverArt'
 
 export function LibraryPoster({
   group,

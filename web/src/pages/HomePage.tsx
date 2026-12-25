@@ -25,9 +25,9 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
-import { CoverArt } from '@/components/CoverArt'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { CoverArt } from '@/components/media/CoverArt'
 import { typeLabel } from '@/components/media/MediaTypeMeta'
-import { PageHeader } from '@/components/PageHeader'
 
 import { CatalogSearchExperience } from '@/features/catalog/CatalogSearchExperience'
 import { CatalogPoster, pluginName } from '@/features/catalog/catalogUi'

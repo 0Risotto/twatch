@@ -7,7 +7,7 @@ import type { CatalogItem, MediaType, PluginSummary } from '@/types/api'
 import { cn } from '@/lib/cn'
 import { riseItem, stagger } from '@/lib/motion'
 
-import { CoverArt } from '@/components/CoverArt'
+import { CoverArt } from '@/components/media/CoverArt'
 import { typeLabel } from '@/components/media/MediaTypeMeta'
 
 export const TYPE_FILTERS: Array<{ value: MediaType | 'all'; label: string }> = [

@@ -35,7 +35,7 @@ import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
-import { PageHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/layout/PageHeader'
 
 import { LibraryItemDialog } from '@/features/library/LibraryItemDialog'
 import { LibraryPoster } from '@/features/library/LibraryPoster'
