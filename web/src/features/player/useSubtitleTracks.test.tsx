@@ -177,6 +177,40 @@ describe('useSubtitleTracks ASS rendering', () => {
     )
   })
 
+  it('exposes bitmap embedded tracks for burn-in without adding native text tracks', async () => {
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 2,
+        name: 'English (PGS)',
+        language: 'eng',
+        title: 'PGS',
+        codec: 'hdmv_pgs_subtitle',
+        default: true,
+        forced: false,
+        bitmap: true,
+        url: '/api/embedded-subtitles/download/1/2',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('English (PGS)'))
+    expect(result.current.tracks.some(track => track.name === 'English (PGS)')).toBe(true)
+    expect(result.current.nativeTracks).toHaveLength(0)
+    expect(result.current.selectedBitmapStream).toBe(2)
+
+    act(() => result.current.selectTrack(null))
+    expect(result.current.selectedBitmapStream).toBeNull()
+  })
+
   it('prefers a full embedded subtitle over a forced default track', async () => {
     vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
       {

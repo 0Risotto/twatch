@@ -30,8 +30,15 @@ export interface MediaMetaTarget {
 const META_TTL_MS = 30 * 60_000
 const DEFAULT_TIMEOUT_MS = 15_000
 
+interface InflightEntry {
+  promise: Promise<MediaMeta | null>
+  controller: AbortController
+  timeout: ReturnType<typeof setTimeout>
+  waiters: number
+}
+
 const cache = new Map<string, { value: MediaMeta; expiresAt: number }>()
-const inflight = new Map<string, Promise<MediaMeta | null>>()
+const inflight = new Map<string, InflightEntry>()
 
 function cacheKey(target: MediaMetaTarget): string {
   return `${target.source}:${target.id}`
@@ -55,6 +62,10 @@ export function parseTranscodeMetaTarget(source: string | null): MediaMetaTarget
   } catch {
     return null
   }
+}
+
+export function isUsefulMediaMeta(meta: MediaMeta): boolean {
+  return meta.duration !== null || meta.audioTracks.length > 0 || meta.chapters.length > 0
 }
 
 export function normalizeMediaMeta(raw: unknown): MediaMeta {
@@ -101,39 +112,94 @@ export function normalizeMediaMeta(raw: unknown): MediaMeta {
 /** Shared, success-only metadata cache with in-flight request deduplication. */
 export function fetchMediaMeta(
   target: MediaMetaTarget,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; signal?: AbortSignal; requireDuration?: boolean } = {},
 ): Promise<MediaMeta | null> {
+  if (options.signal?.aborted) return Promise.resolve(null)
   const key = cacheKey(target)
   const hit = cache.get(key)
-  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.value)
-  const pending = inflight.get(key)
-  if (pending) return pending
+  if (
+    hit &&
+    hit.expiresAt > Date.now() &&
+    (!options.requireDuration || hit.value.duration != null)
+  ) {
+    return Promise.resolve(hit.value)
+  }
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-  const request = fetch(transcodeMetaUrl(target.source, target.id), { signal: controller.signal })
-    .then(async response => {
-      if (!response.ok) return null
-      const body: unknown = await response.json()
-      return normalizeMediaMeta(body)
+  let entry = inflight.get(key)
+  if (!entry) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    const next: InflightEntry = {
+      promise: Promise.resolve(null),
+      controller,
+      timeout,
+      waiters: 0,
+    }
+    next.promise = fetch(transcodeMetaUrl(target.source, target.id), {
+      signal: controller.signal,
     })
-    .then(meta => {
-      if (meta) {
-        if (cache.size >= 256) {
-          const oldest = cache.keys().next().value
-          if (oldest !== undefined) cache.delete(oldest)
+      .then(async response => {
+        if (!response.ok) return null
+        const body: unknown = await response.json()
+        return normalizeMediaMeta(body)
+      })
+      .then(meta => {
+        if (
+          meta &&
+          isUsefulMediaMeta(meta) &&
+          (!options.requireDuration || meta.duration != null)
+        ) {
+          if (cache.size >= 256) {
+            const oldest = cache.keys().next().value
+            if (oldest !== undefined) cache.delete(oldest)
+          }
+          cache.set(key, { value: meta, expiresAt: Date.now() + META_TTL_MS })
         }
-        cache.set(key, { value: meta, expiresAt: Date.now() + META_TTL_MS })
+        return meta
+      })
+      .catch(() => null)
+      .finally(() => {
+        clearTimeout(timeout)
+        if (inflight.get(key) === next) inflight.delete(key)
+      })
+    entry = next
+    inflight.set(key, next)
+  }
+
+  const activeEntry = entry
+  const signal = options.signal
+  return new Promise<MediaMeta | null>(resolve => {
+    activeEntry.waiters += 1
+    let settled = false
+    const cancelIfUnused = () => {
+      if (activeEntry.waiters > 0) return
+      clearTimeout(activeEntry.timeout)
+      if (inflight.get(key) === activeEntry) inflight.delete(key)
+      activeEntry.controller.abort()
+    }
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      signal?.removeEventListener('abort', onAbort)
+      activeEntry.waiters -= 1
+      cancelIfUnused()
+      resolve(null)
+    }
+    if (signal) {
+      if (signal.aborted) {
+        onAbort()
+        return
       }
-      return meta
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    activeEntry.promise.then(value => {
+      if (settled) return
+      settled = true
+      signal?.removeEventListener('abort', onAbort)
+      activeEntry.waiters -= 1
+      resolve(value)
     })
-    .catch(() => null)
-    .finally(() => {
-      clearTimeout(timeout)
-      inflight.delete(key)
-    })
-  inflight.set(key, request)
-  return request
+  })
 }
 
 export function peekMediaMeta(target: MediaMetaTarget): MediaMeta | null {

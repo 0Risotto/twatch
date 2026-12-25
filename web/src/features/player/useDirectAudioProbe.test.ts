@@ -69,6 +69,9 @@ describe('useDirectAudioProbe', () => {
     expect(hlsUrlFor(track, 'client-1', 42.5)).toBe(
       '/api/transcode/download/101/index.m3u8?clientId=client-1&start=42.500',
     )
+    expect(hlsUrlFor(track, 'client-1', 42.5, 2)).toBe(
+      '/api/transcode/download/101/index.m3u8?clientId=client-1&start=42.500&subtitleStream=2',
+    )
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/transcode/download/101/meta',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -91,6 +94,37 @@ describe('useDirectAudioProbe', () => {
       })
     vi.stubGlobal('fetch', fetchMock)
     const track = downloadTrack(stream(105))
+
+    const first = renderHook(() => useDirectAudioProbe(track))
+    await waitFor(() => expect(first.result.current.pending).toBe(false))
+    expect(first.result.current.useHls).toBe(false)
+    first.unmount()
+
+    const second = renderHook(() => useDirectAudioProbe(track))
+    await waitFor(() => expect(second.result.current.pending).toBe(false))
+    expect(second.result.current.useHls).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not cache an empty metadata probe so a later mount can retry', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ duration: null, audioTracks: [], chapters: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          duration: 15,
+          audioTracks: [
+            { index: 0, language: 'eng', title: null, default: true },
+            { index: 1, language: 'jpn', title: null, default: false },
+          ],
+        }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    const track = downloadTrack(stream(106))
 
     const first = renderHook(() => useDirectAudioProbe(track))
     await waitFor(() => expect(first.result.current.pending).toBe(false))

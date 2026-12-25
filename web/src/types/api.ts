@@ -63,6 +63,7 @@ export interface EmbeddedSubtitle {
   codec?: string | null
   default?: boolean
   forced?: boolean
+  bitmap?: boolean
   url: string
 }
 

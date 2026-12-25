@@ -145,6 +145,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     key: '',
     offset: 0,
   })
+  const [hlsBurnIn, setHlsBurnIn] = useState<{
+    key: string
+    subtitleStream: number | null
+  }>({ key: '', subtitleStream: null })
+  const [hlsBitmapKey, setHlsBitmapKey] = useState('')
   const [hlsRestartPaused, setHlsRestartPaused] = useState(false)
   const [resumeSuppressed, setResumeSuppressed] = useState(false)
   const hlsOffsetRef = useRef(0)
@@ -211,6 +216,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     hlsRestartPausedRef.current = false
     resumeSuppressedRef.current = false
     setHlsStart({ key, offset })
+    setHlsBurnIn({ key, subtitleStream: null })
+    setHlsBitmapKey('')
     setHlsRestartPaused(false)
     setResumeSuppressed(false)
     setHlsFallback(null)
@@ -310,14 +317,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const audio = track?.media.kind === 'audio'
   const fallbackActive = hlsFallback?.key === track?.key
   const useHlsSource = directAudio.useHls || fallbackActive
-  const hlsActive = track?.media.playback === 'hls' || useHlsSource
+  const baseHlsActive = track?.media.playback === 'hls' || useHlsSource
+  const hlsActive = baseHlsActive || (trackKey !== '' && hlsBitmapKey === trackKey)
+  const subtitles = useSubtitleTracks(
+    track,
+    mediaRef,
+    containerRef,
+    subtitleCanvasRef,
+    externalSubtitle,
+    hlsActive ? hlsOffset : 0,
+  )
   // Never block direct playback on the optional audio-track probe. A
   // single-audio MP4 starts immediately; if the probe later detects multiple
   // tracks on a browser without native audio-track support, the memoized
   // playback track switches to HLS and the media surface follows.
+  const burnInStream = hlsBurnIn.key === trackKey ? hlsBurnIn.subtitleStream : null
   const effectiveStreamPath =
     hlsActive && track
-      ? (hlsUrlFor(track, clientId, hlsOffset) ?? track.streamPath)
+      ? (hlsUrlFor(track, clientId, hlsOffset, burnInStream) ?? track.streamPath)
       : (track?.streamPath ?? null)
   const playbackTrack = useMemo(() => {
     if (!track) return null
@@ -342,6 +359,41 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     }
   }, [effectiveStreamPath, hlsActive, hlsOffset, resumeSuppressed, track])
   const streamUrl = effectiveStreamPath
+
+  // Bitmap subtitle tracks cannot be attached as WebVTT text tracks; switching
+  // them restarts the HLS transcode at the current position so ffmpeg burns the
+  // selected stream into the video.
+  useEffect(() => {
+    if (!trackKey) return
+    if (hlsBurnIn.key !== trackKey) return
+    const nextStream = subtitles.selectedBitmapStream
+    if (hlsBurnIn.subtitleStream === nextStream) return
+    const media = mediaRef.current
+    const offset = hlsOffsetRef.current
+    const current =
+      media && Number.isFinite(media.currentTime)
+        ? media.currentTime + offset
+        : (rawPlayerRef.current?.clock.getSnapshot().currentTime ?? offset)
+    const target = Number.isFinite(current) ? Math.max(0, current) : 0
+    const rate =
+      media && Number.isFinite(media.playbackRate) && !isTransientRate(media)
+        ? clampRate(media.playbackRate)
+        : (rawPlayerRef.current?.state.rate ?? 1)
+    const paused = media
+      ? media.paused
+      : (rawPlayerRef.current?.state.paused ?? false) || restoredPauseRef.current
+    hlsPauseAfterRestartRef.current = paused
+    hlsRestartRateRef.current = rate
+    hlsRestartPausedRef.current = paused
+    setHlsRestartPaused(paused)
+    resumeSuppressedRef.current = true
+    setResumeSuppressed(true)
+    hlsPendingSeekRef.current = null
+    hlsOffsetRef.current = target
+    setHlsStart({ key: trackKey, offset: target })
+    if (nextStream !== null) setHlsBitmapKey(trackKey)
+    setHlsBurnIn({ key: trackKey, subtitleStream: nextStream })
+  }, [hlsBurnIn, subtitles.selectedBitmapStream, trackKey])
 
   useEffect(() => {
     const media = mediaRef.current
@@ -910,7 +962,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           ? media.currentTime + offset
           : activePlayer.clock.getSnapshot().currentTime
       const mediaDuration = media && Number.isFinite(media.duration) ? media.duration + offset : 0
-      const duration = Math.max(mediaDuration, activePlayer.state.duration)
+      const advertised = hlsActive && hlsDuration != null && hlsDuration > 0 ? hlsDuration : null
+      const duration =
+        advertised != null ? advertised : Math.max(mediaDuration, activePlayer.state.duration)
       const liveDownload =
         activeId == null
           ? null
@@ -1043,11 +1097,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       seekToEnd: () => {
         const media = mediaRef.current
         const offset = hlsActive ? hlsOffsetRef.current : 0
-        const duration = Math.max(
-          hlsActive ? (hlsDuration ?? 0) : 0,
-          media && Number.isFinite(media.duration) ? media.duration + offset : 0,
-          rawPlayerRef.current?.state.duration ?? 0,
-        )
+        const advertised = hlsActive && hlsDuration != null && hlsDuration > 0 ? hlsDuration : null
+        const duration =
+          advertised ??
+          Math.max(
+            media && Number.isFinite(media.duration) ? media.duration + offset : 0,
+            rawPlayerRef.current?.state.duration ?? 0,
+          )
         if (!Number.isFinite(duration) || duration <= 0) return
         const target = Math.max(0, duration - (hlsActive ? 1 : 0.1))
         if (partyRef.current?.hasMedia) {
@@ -1076,15 +1132,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     }),
     [hlsActive, hlsDuration, mediaRef, player, requestSeek],
   )
-  const subtitles = useSubtitleTracks(
-    playbackTrack,
-    mediaRef,
-    containerRef,
-    subtitleCanvasRef,
-    externalSubtitle,
-    hlsActive ? hlsOffset : 0,
-  )
-
   const cycleSubtitles = useCallback(() => {
     const tracks = subtitles.tracks
     if (tracks.length === 0) return

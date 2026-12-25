@@ -101,6 +101,7 @@ export interface SubtitleSource extends SubtitleTrack {
   codec?: string | null
   default?: boolean
   forced?: boolean
+  bitmap?: boolean
 }
 
 export interface NativeSubtitleTrack {
@@ -341,28 +342,31 @@ export function useSubtitleTracks(
       ? `${selectedTrack.url}${selectedTrack.url.includes('?') ? '&' : '?'}format=raw`
       : null
   const nativeFallback = selectedIsAss && assFailed
+  const selectedBitmapStream = selectedTrack?.bitmap ? selectedTrack.index : null
 
   const nativeTracks = useMemo<NativeSubtitleTrack[]>(
     () =>
-      tracks.map(track => {
-        const language = subtitleLanguage(track.name)
-        const label = subtitleLabel(track)
-        return {
-          key: `${track.external ? 'external' : track.embedded ? 'embedded' : 'torrent'}:${track.index}:${track.name}`,
-          name: track.name,
-          url:
-            track.url ??
-            (track.external
-              ? `data:text/vtt;charset=utf-8,${encodeURIComponent(
-                  subtitleToVtt(track.name, track.content ?? ''),
-                )}`
-              : torrentId !== null
-                ? subtitleUrl(torrentId, track.index)
-                : ''),
-          srclang: language.code,
-          label: track.external ? `${label} (external)` : label,
-        }
-      }),
+      tracks
+        .filter(track => !track.bitmap)
+        .map(track => {
+          const language = subtitleLanguage(track.name)
+          const label = subtitleLabel(track)
+          return {
+            key: `${track.external ? 'external' : track.embedded ? 'embedded' : 'torrent'}:${track.index}:${track.name}`,
+            name: track.name,
+            url:
+              track.url ??
+              (track.external
+                ? `data:text/vtt;charset=utf-8,${encodeURIComponent(
+                    subtitleToVtt(track.name, track.content ?? ''),
+                  )}`
+                : torrentId !== null
+                  ? subtitleUrl(torrentId, track.index)
+                  : ''),
+            srclang: language.code,
+            label: track.external ? `${label} (external)` : label,
+          }
+        }),
     [torrentId, tracks],
   )
 
@@ -463,7 +467,7 @@ export function useSubtitleTracks(
   const syncNativeModes = useCallback(() => {
     const media = mediaRef.current
     if (!media) return
-    const current = tracksRef.current
+    const current = tracksRef.current.filter(track => !track.bitmap)
     for (let index = 0; index < media.textTracks.length; index += 1) {
       const track = current[index]
       const visible = track?.name === selected && (!selectedIsAss || nativeFallback)
@@ -772,6 +776,8 @@ export function useSubtitleTracks(
       loadingEmbedded: embeddedLoading,
       selected,
       selectTrack,
+      selectedIsAss,
+      selectedBitmapStream,
       delay,
       setDelay: updateDelay,
       adjustDelay,
@@ -782,7 +788,6 @@ export function useSubtitleTracks(
       setBackground: updateBackground,
       outline,
       setOutline: updateOutline,
-      selectedIsAss,
     }),
     [
       adjustDelay,
@@ -794,6 +799,7 @@ export function useSubtitleTracks(
       resetDelay,
       selectTrack,
       selected,
+      selectedBitmapStream,
       selectedIsAss,
       updateBackground,
       updateDelay,

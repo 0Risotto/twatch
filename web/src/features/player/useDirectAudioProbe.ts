@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { apiPaths } from '@/lib/endpoints'
 
-import { fetchMediaMeta, type MediaMetaTarget } from './mediaMeta'
+import { fetchMediaMeta, isUsefulMediaMeta, type MediaMetaTarget } from './mediaMeta'
 import type { PlaybackTrack } from './playbackTrack'
 import { nativeAudioTracksSupported } from './useNativeAudioTracks'
 
@@ -57,6 +57,7 @@ export function hlsUrlFor(
   track: PlaybackTrack,
   clientId?: string,
   startSeconds = 0,
+  subtitleStream: number | null = null,
 ): string | null {
   if (!track.streamPath) return null
   const base =
@@ -71,6 +72,9 @@ export function hlsUrlFor(
   if (Number.isFinite(startSeconds) && startSeconds > 0.05) {
     params.set('start', startSeconds.toFixed(3))
   }
+  if (subtitleStream != null && Number.isInteger(subtitleStream) && subtitleStream >= 0) {
+    params.set('subtitleStream', String(subtitleStream))
+  }
   const query = params.toString()
   return query ? `${base}?${query}` : base
 }
@@ -79,7 +83,7 @@ async function probe(track: PlaybackTrack): Promise<ProbeResult | null> {
   const target = metaTarget(track)
   if (!target) return EMPTY
   const meta = await fetchMediaMeta(target, { timeoutMs: PROBE_TIMEOUT_MS })
-  if (!meta) return null
+  if (!meta || !isUsefulMediaMeta(meta)) return null
   const tracks: DirectAudioTrack[] = meta.audioTracks
   return { tracks, useHls: tracks.length > 1 && !NATIVE_AUDIO_TRACKS }
 }

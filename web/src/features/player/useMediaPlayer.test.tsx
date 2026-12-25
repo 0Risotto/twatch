@@ -239,6 +239,113 @@ describe('useMediaPlayer bug fixes', () => {
     )
   })
 
+  it('keeps the advertised duration fixed while HLS media duration grows', async () => {
+    const media = videoElement(30)
+    const ref = { current: media as HTMLMediaElement | null }
+    const download = makeDownload({
+      id: 41,
+      label: 'show.mkv',
+      fileNames: ['show.mkv'],
+      streamPath: '/api/transcode/download/41/index.m3u8',
+    })
+    const track = downloadTrack(download)
+    const { result, rerender } = renderHook(
+      ({ duration }: { duration: number | null }) => useMediaPlayer(track, ref, { duration }),
+      { initialProps: { duration: null as number | null } },
+    )
+
+    act(() => {
+      media.dispatchEvent(new Event('durationchange'))
+    })
+    expect(result.current.state.duration).toBe(30)
+
+    rerender({ duration: 600 })
+    act(() => {
+      Object.defineProperty(media, 'duration', { configurable: true, value: 300 })
+      media.dispatchEvent(new Event('durationchange'))
+    })
+    expect(result.current.state.duration).toBe(600)
+
+    act(() => {
+      Object.defineProperty(media, 'duration', { configurable: true, value: 900 })
+      media.dispatchEvent(new Event('durationchange'))
+    })
+    expect(result.current.state.duration).toBe(600)
+
+    media.currentTime = 250
+    act(() => {
+      media.dispatchEvent(new Event('timeupdate'))
+      media.dispatchEvent(new Event('playing'))
+      result.current.saveProgress(true)
+    })
+    await waitFor(() =>
+      expect(api.saveProgress).toHaveBeenCalledWith(
+        'magnet:test',
+        'show.mkv',
+        250,
+        600,
+        expect.any(Number),
+      ),
+    )
+  })
+
+  it('bounds an offset HLS timeline to the advertised duration through resume, seek, and persistence', async () => {
+    const media = videoElement(80)
+    const ref = { current: media as HTMLMediaElement | null }
+    const download = makeDownload({
+      id: 42,
+      label: 'show.mkv',
+      fileNames: ['show.mkv'],
+      streamPath: '/api/transcode/download/42/index.m3u8?start=120.000',
+      resumePosition: 300,
+    })
+    const track = downloadTrack(download)
+    const { result, rerender } = renderHook(
+      ({ duration }: { duration: number | null }) =>
+        useMediaPlayer(track, ref, { duration, timeOffset: 120 }),
+      { initialProps: { duration: null as number | null } },
+    )
+
+    act(() => {
+      media.dispatchEvent(new Event('durationchange'))
+    })
+    expect(result.current.state.duration).toBe(200)
+    expect(media.currentTime).toBe(0)
+
+    rerender({ duration: 600 })
+    act(() => {
+      Object.defineProperty(media, 'duration', { configurable: true, value: 800 })
+      media.dispatchEvent(new Event('durationchange'))
+    })
+    expect(result.current.state.duration).toBe(600)
+    expect(media.currentTime).toBe(180)
+    expect(result.current.state.resumed).toBe(true)
+    expect(result.current.clock.getSnapshot().currentTime).toBe(300)
+
+    act(() => result.current.seek(900))
+    expect(result.current.clock.getSnapshot().currentTime).toBe(600)
+    expect(media.currentTime).toBe(480)
+
+    act(() => result.current.seek(500))
+    expect(media.currentTime).toBe(380)
+    expect(result.current.clock.getSnapshot().currentTime).toBe(500)
+
+    act(() => {
+      media.dispatchEvent(new Event('timeupdate'))
+      media.dispatchEvent(new Event('playing'))
+      result.current.saveProgress(true)
+    })
+    await waitFor(() =>
+      expect(api.saveProgress).toHaveBeenCalledWith(
+        'magnet:test',
+        'show.mkv',
+        500,
+        600,
+        expect.any(Number),
+      ),
+    )
+  })
+
   it('keeps playing after seeking while playing and stays paused while paused', () => {
     const media = videoElement(100)
     let paused = false

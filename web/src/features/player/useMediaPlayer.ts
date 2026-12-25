@@ -92,13 +92,37 @@ interface PlayerOptions {
   onSeek?: (time: number) => void
 }
 
-function readBuffered(media: HTMLMediaElement, offset = 0) {
+function positiveDuration(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function resolveTotalDuration(
+  advertisedDuration: number | null | undefined,
+  mediaDuration: number | null | undefined,
+  offset: number,
+  fallbackDuration = 0,
+): number {
+  const advertised = positiveDuration(advertisedDuration)
+  if (advertised != null) return advertised
+  const mediaTotal =
+    typeof mediaDuration === 'number' && Number.isFinite(mediaDuration) && mediaDuration > 0
+      ? mediaDuration + offset
+      : 0
+  return Math.max(mediaTotal, fallbackDuration)
+}
+
+function readBuffered(media: HTMLMediaElement, offset = 0, limit?: number | null) {
+  const max = positiveDuration(limit)
   const ranges = []
   for (let index = 0; index < media.buffered.length; index += 1) {
-    ranges.push({
-      start: media.buffered.start(index) + offset,
-      end: media.buffered.end(index) + offset,
-    })
+    const start = media.buffered.start(index) + offset
+    const end = media.buffered.end(index) + offset
+    if (max != null) {
+      if (start >= max) continue
+      ranges.push({ start, end: Math.min(end, max) })
+    } else {
+      ranges.push({ start, end })
+    }
   }
   return ranges
 }
@@ -149,8 +173,13 @@ export function useMediaPlayer(
   const activityAt = useRef(0)
   const offsetRef = useRef(offset)
   offsetRef.current = offset
-  const advertisedDurationRef = useRef(advertisedDuration ?? null)
-  advertisedDurationRef.current = advertisedDuration ?? null
+  const trackKey = track?.key ?? ''
+  const knownAdvertisedDurations = useRef(new Map<string, number>())
+  const advertised = positiveDuration(advertisedDuration)
+  if (advertised != null) knownAdvertisedDurations.current.set(trackKey, advertised)
+  const knownAdvertisedDuration = knownAdvertisedDurations.current.get(trackKey) ?? null
+  const advertisedDurationRef = useRef<number | null>(knownAdvertisedDuration)
+  advertisedDurationRef.current = knownAdvertisedDuration
   const resumePositionRef = useRef<number | null>(null)
   const lastPositionState = useRef(0)
   const canonicalRateRef = useRef(DEFAULT_PLAYBACK_RATE)
@@ -192,10 +221,15 @@ export function useMediaPlayer(
         ((media === mediaRef.current && media.isConnected) || media.currentTime > 0.001),
       )
       const currentTime = hasMediaTime && media ? media.currentTime + offset : positionRef.current
-      let duration = Math.max(lastDurationRef.current, advertisedDurationRef.current ?? 0)
-      if (hasMediaTime && media && Number.isFinite(media.duration) && media.duration > 0) {
-        duration = Math.max(duration, media.duration + offset)
-      }
+      const duration = (() => {
+        const known = knownAdvertisedDurations.current.get(trackKey) ?? null
+        if (known != null) return known
+        let fallback = lastDurationRef.current
+        if (hasMediaTime && media && Number.isFinite(media.duration) && media.duration > 0) {
+          fallback = Math.max(fallback, media.duration + offset)
+        }
+        return fallback
+      })()
       if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return
       if (currentTime < 0) return
       const clamped = Math.min(currentTime, duration)
@@ -215,7 +249,7 @@ export function useMediaPlayer(
         // Progress is best-effort; a later tick will retry.
       })
     },
-    [label, mediaRef, offset, url],
+    [label, mediaRef, offset, trackKey, url],
   )
   const saveProgress = useCallback(
     (force = false) => persistProgress(mediaRef.current, force),
@@ -231,7 +265,7 @@ export function useMediaPlayer(
     lastSaved.current = 0
     lastSavedPosition.current = null
     positionRef.current = 0
-    lastDurationRef.current = 0
+    lastDurationRef.current = advertisedDurationRef.current ?? 0
     activityAt.current = Date.now()
     resumeApplied.current = false
     startedAt.current = performance.now()
@@ -265,7 +299,7 @@ export function useMediaPlayer(
     setState({
       ...initialState,
       paused: media?.paused ?? true,
-      duration: advertisedDuration ?? 0,
+      duration: advertisedDurationRef.current ?? 0,
       volume: nextVolume,
       muted: nextMuted,
       rate: nextRate,
@@ -306,9 +340,10 @@ export function useMediaPlayer(
     if (!media) return
 
     const totalDuration = () =>
-      Math.max(
-        Number.isFinite(media.duration) ? media.duration + offsetRef.current : 0,
-        advertisedDurationRef.current ?? 0,
+      resolveTotalDuration(
+        advertisedDurationRef.current,
+        media.duration,
+        offsetRef.current,
         lastDurationRef.current,
       )
 
@@ -374,7 +409,7 @@ export function useMediaPlayer(
 
     const sync = () => {
       const duration = updatePosition()
-      clock.setBuffered(readBuffered(media, offsetRef.current))
+      clock.setBuffered(readBuffered(media, offsetRef.current, duration))
       setState(previous =>
         updateIfChanged(previous, {
           paused: media.paused,
@@ -423,7 +458,8 @@ export function useMediaPlayer(
       if (total > 0) lastDurationRef.current = total
       syncMediaSessionPosition(false)
     }
-    const onProgress = () => clock.setBuffered(readBuffered(media, offsetRef.current))
+    const onProgress = () =>
+      clock.setBuffered(readBuffered(media, offsetRef.current, totalDuration()))
     const onWaiting = () => {
       if (media.paused || media.readyState >= 3) return
       setState(previous => updateIfChanged(previous, { waiting: true }))
@@ -464,11 +500,7 @@ export function useMediaPlayer(
       // browser; seeking at loadedmetadata alone can race Chromium's decoder.
       if (!isHlsSource && media.isConnected && media.readyState < 2) return
       const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0
-      const total = Math.max(
-        mediaDuration + offsetRef.current,
-        advertisedDurationRef.current ?? 0,
-        lastDurationRef.current,
-      )
+      const total = totalDuration()
       if (total <= 0) return
       if (resumePosition >= total - 5) {
         // HLS event playlists initially report only the generated prefix as duration.
@@ -642,11 +674,10 @@ export function useMediaPlayer(
   }, [mediaRef, streamPath, track?.key])
 
   useEffect(() => {
-    if (!advertisedDuration || advertisedDuration <= 0) return
-    setState(previous => ({
-      ...previous,
-      duration: Math.max(previous.duration, advertisedDuration),
-    }))
+    const advertised = positiveDuration(advertisedDuration)
+    if (advertised == null) return
+    lastDurationRef.current = advertised
+    setState(previous => updateIfChanged(previous, { duration: advertised }))
   }, [advertisedDuration])
 
   // Persist periodically while playing; pause/seek/track switches also flush.
@@ -788,9 +819,11 @@ export function useMediaPlayer(
       const media = mediaRef.current
       if (!media) return
       const wasPlaying = !media.paused && !media.ended
-      const duration = Math.max(
-        Number.isFinite(media.duration) ? media.duration + offset : 0,
-        advertisedDuration ?? 0,
+      const duration = resolveTotalDuration(
+        advertisedDurationRef.current,
+        media.duration,
+        offset,
+        lastDurationRef.current,
       )
       const target = Math.max(0, duration ? Math.min(time, duration) : time)
       if (!Number.isFinite(target)) return
@@ -834,7 +867,7 @@ export function useMediaPlayer(
         }
       }, 2_500)
     },
-    [advertisedDuration, clock, mediaRef, offset],
+    [clock, mediaRef, offset],
   )
 
   const skip = useCallback(
