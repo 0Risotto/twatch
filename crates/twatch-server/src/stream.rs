@@ -19,10 +19,10 @@ use twatch_engine::stream::{StreamPhase, StreamService};
 
 use crate::state::AppState;
 
-const STREAM_POLL: Duration = Duration::from_millis(250);
+const STREAM_POLL: Duration = Duration::from_millis(120);
 const STREAM_MAX_WAIT: Duration = Duration::from_secs(60);
 const STREAM_STALL_WAIT: Duration = Duration::from_secs(8);
-const STREAM_REPORT_INTERVAL: u64 = 64 * 1024;
+const STREAM_REPORT_INTERVAL: u64 = 256 * 1024;
 
 /// Wraps a response body stream and reports the consumed byte offset back to
 /// the gateway so torrent read-ahead can be paced against player consumption.

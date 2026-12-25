@@ -21,9 +21,10 @@ use ffmpeg::{AudioStream, Chapter, playlist_ready, probe_media};
 use validation::{valid_file, valid_key};
 
 const START_TIMEOUT: Duration = Duration::from_secs(45);
-const POLL_INTERVAL: Duration = Duration::from_millis(100);
+const POLL_INTERVAL: Duration = Duration::from_millis(30);
 const SESSION_IDLE_TTL: Duration = Duration::from_secs(90);
-const CLIENT_LEASE_TTL: Duration = Duration::from_secs(45);
+const CLIENT_LEASE_TTL: Duration = Duration::from_secs(120);
+const FORCE_KEYFRAMES_EXPR: &str = "expr:gte(t,1+n_forced*1)";
 const PROBE_TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_PROBE_CACHE: usize = 256;
 /// Keep the number of concurrent ffmpeg jobs bounded.  Multi-stream playback
@@ -105,6 +106,10 @@ impl HardwareEncoder {
                 "veryfast".into(),
                 "-global_quality".into(),
                 "23".into(),
+                "-maxrate".into(),
+                "12M".into(),
+                "-bufsize".into(),
+                "24M".into(),
                 "-pix_fmt".into(),
                 "nv12".into(),
             ],
@@ -115,12 +120,20 @@ impl HardwareEncoder {
                 "h264_vaapi".into(),
                 "-qp".into(),
                 "23".into(),
+                "-maxrate".into(),
+                "12M".into(),
+                "-bufsize".into(),
+                "24M".into(),
             ],
             Self::VideoToolbox => vec![
                 "-c:v".into(),
                 "h264_videotoolbox".into(),
                 "-b:v".into(),
                 "6M".into(),
+                "-maxrate".into(),
+                "12M".into(),
+                "-bufsize".into(),
+                "24M".into(),
                 "-pix_fmt".into(),
                 "yuv420p".into(),
             ],
@@ -160,6 +173,27 @@ fn first_vaapi_device() -> Option<PathBuf> {
         .collect();
     devices.sort();
     devices.into_iter().next()
+}
+
+fn software_video_args() -> Vec<String> {
+    vec![
+        "-c:v".into(),
+        "libx264".into(),
+        "-preset".into(),
+        "ultrafast".into(),
+        "-tune".into(),
+        "zerolatency".into(),
+        "-crf".into(),
+        "22".into(),
+        "-maxrate".into(),
+        "12M".into(),
+        "-bufsize".into(),
+        "24M".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-force_key_frames".into(),
+        FORCE_KEYFRAMES_EXPR.into(),
+    ]
 }
 
 fn hardware_encoder_candidates() -> Vec<HardwareEncoder> {
@@ -517,26 +551,9 @@ impl TranscodeService {
             command.args(["-c:v", "copy"]);
         } else if let Some(encoder) = &hardware {
             command.args(encoder.video_args());
-            command.args(["-force_key_frames", "expr:gte(t,n_forced*2)"]);
+            command.args(["-force_key_frames", FORCE_KEYFRAMES_EXPR]);
         } else {
-            command.args([
-                "-c:v",
-                "libx264",
-                "-preset",
-                "superfast",
-                "-tune",
-                "zerolatency",
-                "-crf",
-                "22",
-                "-maxrate",
-                "12M",
-                "-bufsize",
-                "24M",
-                "-pix_fmt",
-                "yuv420p",
-                "-force_key_frames",
-                "expr:gte(t,n_forced*2)",
-            ]);
+            command.args(software_video_args());
         }
 
         // Seeking with input `-ss` and stream-copied packets is not exact:
@@ -558,13 +575,15 @@ impl TranscodeService {
                     "-f",
                     "hls",
                     "-hls_time",
-                    "2",
+                    "1",
                     "-hls_init_time",
                     "1",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",
                     "0",
+                    "-hls_flags",
+                    "temp_file+independent_segments",
                     "-master_pl_name",
                     "index.m3u8",
                     "-var_stream_map",
@@ -579,13 +598,15 @@ impl TranscodeService {
                     "-f",
                     "hls",
                     "-hls_time",
-                    "2",
+                    "1",
                     "-hls_init_time",
                     "1",
                     "-hls_playlist_type",
                     "event",
                     "-hls_list_size",
                     "0",
+                    "-hls_flags",
+                    "temp_file+independent_segments",
                     "-hls_segment_filename",
                 ])
                 .arg(dir.join("seg%05d.ts"))
@@ -953,6 +974,28 @@ mod tests {
     }
 
     #[test]
+    fn hardware_encoders_cap_bitrate() {
+        let vaapi = HardwareEncoder::Vaapi(PathBuf::from("/dev/dri/renderD128"));
+        for video in [
+            HardwareEncoder::Qsv.video_args(),
+            vaapi.video_args(),
+            HardwareEncoder::VideoToolbox.video_args(),
+        ] {
+            assert!(video.windows(2).any(|pair| pair == ["-maxrate", "12M"]));
+            assert!(video.windows(2).any(|pair| pair == ["-bufsize", "24M"]));
+        }
+    }
+
+    #[test]
+    fn software_encoder_uses_fast_preset_and_short_segments() {
+        let video = software_video_args();
+        assert!(video.windows(2).any(|pair| pair == ["-preset", "ultrafast"]));
+        assert!(video.windows(2).any(|pair| pair == ["-tune", "zerolatency"]));
+        assert!(video.windows(2).any(|pair| pair == ["-force_key_frames", FORCE_KEYFRAMES_EXPR]));
+        assert_eq!(FORCE_KEYFRAMES_EXPR, "expr:gte(t,1+n_forced*1)");
+    }
+
+    #[test]
     fn disables_stream_copy_when_seeking() {
         assert!(should_copy_video(Some("h264"), false));
         assert!(!should_copy_video(Some("h264"), true));
@@ -968,7 +1011,7 @@ mod tests {
         assert!(should_copy_audio(std::slice::from_ref(&aac), false));
         assert!(!should_copy_audio(std::slice::from_ref(&aac), true));
         let flac = AudioStream { codec: Some("flac".to_owned()), ..aac.clone() };
-        assert!(!should_copy_audio(&[flac.clone()], false));
+        assert!(!should_copy_audio(std::slice::from_ref(&flac), false));
         assert!(!should_copy_audio(&[aac.clone(), flac.clone()], false));
         assert!(should_copy_audio(&[aac.clone(), aac], false));
     }

@@ -200,6 +200,11 @@ pub async fn download_file(
             params.start.unwrap_or(0.0),
         )
         .await?
+    } else if let Some(key) = state.transcode.download_key(id).await {
+        // Segment requests arrive thousands of times per movie; reuse the key
+        // remembered by the playlist request instead of snapshotting every
+        // download entry.
+        key
     } else {
         download_input(&state, id, &headers)
             .await
