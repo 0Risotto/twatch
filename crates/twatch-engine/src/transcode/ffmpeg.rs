@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::config::TRANSCODE_PROBE_TIMEOUT;
+use super::TRANSCODE_PROBE_TIMEOUT;
 
 fn positive_extinf(playlist: &str) -> bool {
     playlist.lines().any(|line| {

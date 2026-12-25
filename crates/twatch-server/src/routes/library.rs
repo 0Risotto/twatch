@@ -1,14 +1,19 @@
+use std::path::PathBuf;
+
 use axum::Json;
+use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use tokio_util::io::ReaderStream;
 
 use twatch_core::gateway::{DeleteReport, LibraryEntry, MediaKind};
+use twatch_engine::library::LibraryGroupsResponse;
 
 use super::transcode;
 use crate::error::ApiError;
-use crate::library_store::{self, LibraryGroupsResponse};
+use crate::library_groups;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -52,13 +57,11 @@ pub async fn library_thumbnail(State(state): State<AppState>, Path(id): Path<Str
     match entry.media.kind {
         MediaKind::Image => {
             let mime = mime_guess::from_path(&entry.name).first_or_octet_stream().to_string();
-            crate::thumbnails::ThumbnailService::serve_file(path, &mime).await
+            serve_thumbnail(path, &mime).await
         }
         MediaKind::Video | MediaKind::Audio => {
             match state.thumbnails.ensure(&entry.id, &path, entry.size, entry.modified_ms).await {
-                Ok(thumbnail) => {
-                    crate::thumbnails::ThumbnailService::serve_file(thumbnail, "image/jpeg").await
-                }
+                Ok(thumbnail) => serve_thumbnail(thumbnail, "image/jpeg").await,
                 Err(error) => {
                     tracing::debug!(library = %entry.id, "Library thumbnail unavailable: {error}");
                     (StatusCode::NOT_FOUND, "Thumbnail unavailable").into_response()
@@ -69,15 +72,36 @@ pub async fn library_thumbnail(State(state): State<AppState>, Path(id): Path<Str
     }
 }
 
+async fn serve_thumbnail(path: PathBuf, content_type: &str) -> Response {
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(file) => file,
+        Err(_) => return (StatusCode::NOT_FOUND, "Thumbnail not found").into_response(),
+    };
+    let len = match file.metadata().await {
+        Ok(metadata) => metadata.len(),
+        Err(_) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Could not read thumbnail").into_response();
+        }
+    };
+    let body = Body::from_stream(ReaderStream::new(file));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::CACHE_CONTROL, "private, max-age=86400")
+        .body(body)
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 pub async fn library_groups(
     State(state): State<AppState>,
 ) -> Result<Json<LibraryGroupsResponse>, ApiError> {
-    library_store::library_groups(&state).map(Json)
+    library_groups::library_groups(&state).map(Json)
 }
 
 pub async fn refresh_library_thumbnails(
     State(state): State<AppState>,
 ) -> Result<Json<super::dto::OkResponse>, ApiError> {
-    library_store::refresh_thumbnails(&state)?;
+    library_groups::refresh_thumbnails(&state)?;
     Ok(Json(super::dto::OkResponse { ok: true }))
 }

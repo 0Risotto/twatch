@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex as AsyncMutex;
 use twatch_core::config::paths;
+use twatch_core::config::url::validate_public_url;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -322,8 +323,11 @@ impl TunnelManager {
                         self.set_error(generation, error.clone());
                         return Err(error);
                     }
-                    let health_url =
-                        format!("{}{}", url.trim_end_matches('/'), crate::routes::paths::HEALTH);
+                    let health_url = format!(
+                        "{}{}",
+                        url.trim_end_matches('/'),
+                        twatch_core::domain::common::routes::HEALTH
+                    );
                     let client = reqwest::Client::new();
                     let mut healthy = false;
                     for attempt in 0..20 {
@@ -549,32 +553,10 @@ fn redact_line(line: &str) -> String {
         .join(" ")
 }
 
-pub fn validate_public_url(raw: &str) -> Result<String, String> {
-    let url = raw.trim().trim_end_matches('/');
-    let Some(rest) = url.strip_prefix("https://") else {
-        return Err("Public tunnel URL must start with https://".into());
-    };
-    if rest.is_empty() || rest.contains(['/', '?', '#', '@', ' ']) || rest.starts_with('.') {
-        return Err("Public tunnel URL must be a base https://host[:port] URL".into());
-    }
-    Ok(url.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn validates_public_urls() {
-        assert_eq!(
-            validate_public_url("https://party.example.com/").unwrap(),
-            "https://party.example.com"
-        );
-        assert!(validate_public_url("http://party.example.com").is_err());
-        assert!(validate_public_url("https://party.example.com/path").is_err());
-        assert!(validate_public_url("https://user@party.example.com").is_err());
-    }
 
     #[tokio::test]
     async fn starts_and_stops_mock_adapter() {

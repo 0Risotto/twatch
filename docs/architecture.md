@@ -25,22 +25,28 @@ module has already moved:
 L1  twatch-core + twatch-party  pure domain models, ports, use-case logic,
                                 timeline/readiness logic (no I/O)
 L2  twatch-engine               concrete adapters: librqbit, storage, plugins,
-                                covers, transcode, thumbnails, tunnels, remote clients
+                                covers, SQLite library store, transcode,
+                                thumbnails, tunnels, media probes, books,
+                                outbound party client
 L3  twatch-server               axum HTTP/WS transport, auth, static SPA,
                                 range streaming, request/response mapping
 L4  twatchd                     composition root, CLI, lifecycle, wiring
 ```
 
 Dependencies point downward: L4 may depend on L1–L3; L3 may use L1/L2 types and
-services but should not construct adapters; L2 depends on L1; L1 has no
-workspace dependencies and no filesystem/network/process I/O.
+services but should not construct adapters; L2 depends on L1 (including pure
+`twatch-party` for the outbound party client); L1 has no workspace dependencies
+and no filesystem/network/process I/O.
 
-Current status: `library_store`, `transcode`, `thumbnails`, `tunnel`, and
-remote book/party client logic still live in `twatch-server`;
-`twatch-server::state::AppState::new` still constructs several adapters. The
-daemon wires the `librqbit` session through `twatch_engine::session` and
-`StreamService` directly. Moving the remaining adapters into `twatch-engine` and
-making `twatchd` the sole composition root is planned follow-up work.
+Current status: `twatch-engine` owns the concrete adapters — librqbit stream
+session, storage/plugins/covers, SQLite `LibraryStore`, HLS transcode,
+thumbnails, tunnels, embedded-subtitle probing/extraction, remote book import,
+and the outbound party client. `twatchd` is the composition root: it constructs
+the adapters and `AppState::from_services`, starts the gateway tick, transcode
+reaper, and party tick tasks, and cleans up transcoders/tunnels on shutdown.
+`twatch-server` is transport and request mapping: it injects engine service
+handles and keeps only serialization/projection helpers (for example
+`library_groups` projects gateway snapshots before calling `LibraryStore`).
 
 Here "gateway" refers specifically to `twatch_core::gateway::Gateway` (the
 application service), not to the HTTP server crate.
@@ -48,29 +54,32 @@ application service), not to the HTTP server crate.
 ## Current request path
 
 ```text
-Browser / Electron
-        │ HTTP + WebSocket
+twatchd (composition root: adapters, tasks, lifecycle)
+        │ injects services and starts runtime tasks
         ▼
 twatch-server (axum routes, AppState, auth, transport)
         │ snapshots, commands, events       │ direct service calls
         ▼                                   ▼
-twatch-core::gateway::Gateway      twatch-engine services + server-local
-        │ ports                       adapters (LibraryStore, transcode,
-        ▼                             thumbnails, tunnel, plugins, covers)
+twatch-core::gateway::Gateway      twatch-engine adapters (LibraryStore,
+        │ ports                       transcode, thumbnails, tunnel, plugins,
+        ▼                             covers, books, party client, media)
 twatch-engine adapters
 ```
 
 At startup `twatchd` creates the `librqbit` session (via
 `twatch_engine::session`) and `StreamService`, wires
 `TorrentPort`/`HistoryPort`/`TaskSpawner` through shaku, builds the `Gateway`,
-spawns its tick loop, and calls `twatch_server::serve`. `twatch-server` serves
-the SPA and routes requests to the `Gateway` snapshot/command API and to the
-concrete engine and server-local services above.
+constructs the remaining engine adapters, and builds `AppState::from_services`.
+It spawns the gateway tick loop, transcode reaper, and party tick loops, calls
+`twatch_server::serve`, and stops transcoders/tunnels on shutdown.
+`twatch-server` only serves the SPA and maps requests to the `Gateway`
+snapshot/command API and the injected engine services.
 
 The `Gateway` owns the active browse session, transfers, history, local library
 scanning/progress, and event stream. It is independent of HTTP and desktop UI
 code. The SQLite library index (`library.db`) is owned by `LibraryStore` in
-`twatch-server` and projects gateway snapshots for `/api/library/groups`.
+`twatch-engine`; `twatch-server::library_groups` projects gateway snapshots
+before syncing and querying that store for `/api/library/groups`.
 
 `TorrentPort`, `StreamPort`, `HistoryPort`, and `TaskSpawner` are the adapter
 boundaries. Tests replace them with in-memory implementations.

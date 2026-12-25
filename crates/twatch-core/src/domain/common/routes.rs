@@ -13,6 +13,12 @@ pub const TRANSCODE_DOWNLOAD_PREFIX: &str = "/api/transcode/download/";
 pub const TRANSCODE_LIBRARY_PREFIX: &str = "/api/transcode/library/";
 /// Prefix for embedded-subtitle paths.
 pub const EMBEDDED_SUBTITLE_PREFIX: &str = "/api/embedded-subtitles/";
+/// Health check route used by tunnel adapters and the server.
+pub const HEALTH: &str = "/api/health";
+/// Outbound guest watch-party routes used by the client adapter.
+pub const PARTY_GUEST_JOIN: &str = "/api/party/guest/join";
+pub const PARTY_GUEST_LEAVE: &str = "/api/party/guest/leave";
+pub const PARTY_GUEST_WS: &str = "/api/party/guest/ws";
 
 /// Build the direct stream path for a torrent file.
 #[must_use]

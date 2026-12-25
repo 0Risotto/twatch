@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use axum::Json;
 use axum::extract::State;
 
 use twatch_core::config::paths;
+use twatch_core::config::url::validate_public_url;
 use twatch_core::gateway::ConfigView;
 use twatch_core::theme::{self, ThemeSpec};
+use twatch_engine::platform;
 
 use super::dto::{ConfigPatch, OkResponse, OpenFolderRequest};
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::tunnel::validate_public_url;
 
 pub async fn themes() -> Json<Vec<ThemeSpec>> {
     Json(theme::THEMES.to_vec())
@@ -84,31 +84,7 @@ fn folder_target(state: &AppState, target: &str) -> Result<PathBuf, ApiError> {
 }
 
 fn open_folder(path: &Path) -> Result<(), ApiError> {
-    #[cfg(target_os = "windows")]
-    let candidates: &[(&str, &[&str])] = &[("explorer", &[])];
-    #[cfg(target_os = "macos")]
-    let candidates: &[(&str, &[&str])] = &[("open", &[])];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let candidates: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"])];
-
-    let mut last_error = None;
-    for (program, args) in candidates {
-        let result = Command::new(program)
-            .args(*args)
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        match result {
-            Ok(_) => return Ok(()),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(ApiError::bad_request(format!(
-        "Could not open the file explorer: {}",
-        last_error.map(|error| error.to_string()).unwrap_or_else(|| "no opener available".into())
-    )))
+    platform::open_folder(path).map_err(ApiError::bad_request)
 }
 
 pub async fn open_folder_handler(

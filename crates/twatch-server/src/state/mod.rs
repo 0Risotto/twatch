@@ -7,20 +7,30 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use twatch_core::config::paths;
+use twatch_core::config::url::validate_public_url;
 use twatch_core::gateway::Gateway;
 use twatch_engine::covers::CoverService;
+use twatch_engine::library::LibraryStore;
 use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
 use twatch_engine::stream::StreamService;
+use twatch_engine::thumbnails::ThumbnailService;
+use twatch_engine::transcode::TranscodeService;
+use twatch_engine::tunnel::TunnelManager;
 use twatch_party::PartyManager;
-
-use crate::library_store::LibraryStore;
-use crate::thumbnails::ThumbnailService;
-use crate::transcode::TranscodeService;
-use crate::tunnel::{TunnelManager, validate_public_url};
 
 pub use config::ServerConfig;
 pub use guest::{GuestGrant, GuestLocalMedia, GuestSession};
+
+/// Concrete adapter handles constructed by the daemon composition root.
+pub struct ServerServices {
+    pub covers: Arc<CoverService>,
+    pub plugins: Arc<PluginRegistry>,
+    pub repositories: Arc<RepositoryClient>,
+    pub transcode: Arc<TranscodeService>,
+    pub thumbnails: Arc<ThumbnailService>,
+    pub library_store: Arc<LibraryStore>,
+    pub tunnel: Arc<TunnelManager>,
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -43,32 +53,23 @@ pub struct AppState {
 
 impl AppState {
     #[must_use]
-    pub fn new(
+    pub fn from_services(
         gateway: Arc<Gateway>,
         stream: Option<StreamService>,
         config: &ServerConfig,
+        services: ServerServices,
     ) -> Self {
-        let config_dir = gateway.config().config_dir;
-        let transcode = Arc::new(TranscodeService::new(paths::transcode_dir(&config_dir)));
-        let plugins = Arc::new(PluginRegistry::load(paths::plugins_dir(&config_dir)));
-        let covers =
-            Arc::new(CoverService::new(paths::covers_file(&config_dir), Arc::clone(&plugins)));
-        let repositories = Arc::new(RepositoryClient::new());
-        let thumbnails = Arc::new(ThumbnailService::new(paths::thumbnails_dir(&config_dir)));
-        let library_store = Arc::new(LibraryStore::new(paths::library_db_file(&config_dir)));
-        let local_url = format!("http://127.0.0.1:{}", config.bind.port());
-        let tunnel = Arc::new(TunnelManager::new(&gateway.config().config_dir, local_url));
         Self {
             gateway,
             stream,
-            covers,
-            plugins,
-            repositories,
-            transcode,
-            thumbnails,
-            library_store,
+            covers: services.covers,
+            plugins: services.plugins,
+            repositories: services.repositories,
+            transcode: services.transcode,
+            thumbnails: services.thumbnails,
+            library_store: services.library_store,
             party: Arc::new(PartyManager::new()),
-            tunnel,
+            tunnel: services.tunnel,
             guests: Arc::new(Mutex::new(HashMap::new())),
             guest_session: Arc::new(Mutex::new(None)),
             web_dir: config.web_dir.clone().map(Arc::new),

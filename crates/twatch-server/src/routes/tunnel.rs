@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::extract::State;
 
+use twatch_engine::tunnel::TunnelStatus;
+
 use super::dto::TunnelStartRequest;
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::tunnel::TunnelStatus;
 
 pub async fn tunnel_status(State(state): State<AppState>) -> Json<TunnelStatus> {
     Json(state.tunnel.status().await)

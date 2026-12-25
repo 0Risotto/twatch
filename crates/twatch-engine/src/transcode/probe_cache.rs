@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio::sync::Mutex;
 
-use crate::config::{TRANSCODE_MAX_PROBE_CACHE, TRANSCODE_PROBE_TTL};
 use crate::media::bearer_header;
+
+use super::{TRANSCODE_MAX_PROBE_CACHE, TRANSCODE_PROBE_TTL};
 
 use super::ffmpeg::{self, Chapter, MediaProbe, probe_media};
 

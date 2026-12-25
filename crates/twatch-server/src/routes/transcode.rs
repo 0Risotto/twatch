@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use crate::error::ApiError;
 use crate::media::source::{base_url, source_url, wait_for_download_stream};
 use crate::state::AppState;
-use crate::transcode::{AudioTrackInfo, ChapterInfo, MediaProbeInfo, TranscodeService};
+use twatch_engine::transcode::{AudioTrackInfo, ChapterInfo, MediaProbeInfo, TranscodeService};
 
 pub(super) fn library_key(id: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -295,7 +295,7 @@ pub async fn release_library(
 #[cfg(test)]
 mod tests {
     use super::{metadata_from_probe, stream_key};
-    use crate::transcode::MediaProbeInfo;
+    use twatch_engine::transcode::MediaProbeInfo;
 
     #[test]
     fn metadata_failure_returns_service_unavailable() {

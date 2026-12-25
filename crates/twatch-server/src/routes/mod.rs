@@ -10,7 +10,6 @@ mod history;
 mod library;
 pub(crate) mod local_catalog;
 mod party;
-mod party_client;
 pub(crate) mod paths;
 mod playback;
 mod plugins;

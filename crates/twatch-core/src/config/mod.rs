@@ -10,6 +10,7 @@ use std::path::PathBuf;
 pub mod atomic;
 pub mod limits;
 pub mod paths;
+pub mod url;
 
 /// Constructed via [`Config::load()`], which merges a JSON config file
 /// with these defaults.

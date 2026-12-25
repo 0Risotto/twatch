@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::ffmpeg::AudioStream;
-use crate::media::labels::language_label;
+use twatch_core::domain::media::language_label;
 
 pub(super) fn hls_audio_labels(audio: &[AudioStream]) -> Vec<String> {
     let mut labels: Vec<String> = audio

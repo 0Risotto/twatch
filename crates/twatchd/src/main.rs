@@ -78,7 +78,7 @@ async fn run() -> Result<()> {
 
     let server_config = wiring::server_config(local_addr, args.web_dir, token, allow_remote);
 
-    let result = twatch_server::serve(listener, gateway, stream, server_config).await;
+    let result = wiring::serve(listener, gateway, stream, &config, server_config).await;
     let _ = std::fs::remove_file(paths::running_url_file(&config.config_dir));
     result
 }

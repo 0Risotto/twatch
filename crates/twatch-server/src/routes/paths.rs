@@ -80,9 +80,9 @@ pub const PARTY_LEAVE: &str = "/api/party/leave";
 pub const PARTY_STATE: &str = "/api/party/state";
 pub const PARTY_RESCAN_LOCAL: &str = "/api/party/rescan-local";
 pub const PARTY_WS: &str = "/api/party/ws";
-pub const PARTY_GUEST_JOIN: &str = "/api/party/guest/join";
-pub const PARTY_GUEST_LEAVE: &str = "/api/party/guest/leave";
-pub const PARTY_GUEST_WS: &str = "/api/party/guest/ws";
+pub use twatch_core::domain::common::routes::{
+    PARTY_GUEST_JOIN, PARTY_GUEST_LEAVE, PARTY_GUEST_WS,
+};
 pub const TUNNEL_STATUS: &str = "/api/tunnel/status";
 pub const TUNNEL_START: &str = "/api/tunnel/start";
 pub const TUNNEL_STOP: &str = "/api/tunnel/stop";

@@ -13,14 +13,20 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use twatch_core::config::Config;
+use twatch_core::config::{Config, paths};
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::HistoryEntry;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::torrent::ports::TorrentPort;
 use twatch_core::domain::torrent::{TorrentFile, TorrentId, TorrentInfo, TorrentStats};
 use twatch_core::gateway::Gateway;
-use twatch_server::state::{AppState, ServerConfig};
+use twatch_engine::covers::CoverService;
+use twatch_engine::library::LibraryStore;
+use twatch_engine::plugin::{PluginRegistry, RepositoryClient};
+use twatch_engine::thumbnails::ThumbnailService;
+use twatch_engine::transcode::TranscodeService;
+use twatch_engine::tunnel::TunnelManager;
+use twatch_server::state::{AppState, ServerConfig, ServerServices};
 
 struct MockTorrent;
 #[async_trait]
@@ -92,12 +98,25 @@ fn test_state() -> AppState {
     test_state_at(&temp_dir())
 }
 
+fn test_services(server: &ServerConfig, config_dir: &Path) -> ServerServices {
+    let plugins = Arc::new(PluginRegistry::load(paths::plugins_dir(config_dir)));
+    let covers = Arc::new(CoverService::new(paths::covers_file(config_dir), Arc::clone(&plugins)));
+    let repositories = Arc::new(RepositoryClient::new());
+    let transcode = Arc::new(TranscodeService::new(paths::transcode_dir(config_dir)));
+    let thumbnails = Arc::new(ThumbnailService::new(paths::thumbnails_dir(config_dir)));
+    let library_store = Arc::new(LibraryStore::new(paths::library_db_file(config_dir)));
+    let local_url = format!("http://127.0.0.1:{}", server.bind.port());
+    let tunnel = Arc::new(TunnelManager::new(config_dir, local_url));
+    ServerServices { covers, plugins, repositories, transcode, thumbnails, library_store, tunnel }
+}
+
 fn test_state_at(dir: &Path) -> AppState {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("index.html"), "<html><body>twatch</body></html>").unwrap();
 
+    let config_dir = dir.join("config");
     let config = Config {
-        config_dir: dir.join("config"),
+        config_dir: config_dir.clone(),
         session_path: dir.join("cache"),
         download_dir: dir.join("downloads"),
         ..Config::default()
@@ -114,7 +133,8 @@ fn test_state_at(dir: &Path) -> AppState {
         token: "test-token".into(),
         allow_remote: false,
     };
-    AppState::new(gateway, None, &server)
+    let services = test_services(&server, &config_dir);
+    AppState::from_services(gateway, None, &server, services)
 }
 
 fn app() -> axum::Router {
@@ -1734,8 +1754,9 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
     std::fs::create_dir_all(dir.join("downloads")).unwrap();
     std::fs::write(dir.join("downloads").join("Local.Movie.2024.1080p.mkv"), b"local movie")
         .unwrap();
+    let config_dir = dir.join("config");
     let config = Config {
-        config_dir: dir.join("config"),
+        config_dir: config_dir.clone(),
         session_path: dir.join("cache"),
         download_dir: dir.join("downloads"),
         ..Config::default()
@@ -1788,7 +1809,8 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
         token: "test-token".into(),
         allow_remote: false,
     };
-    let state = AppState::new(gateway, None, &server);
+    let services = test_services(&server, &config_dir);
+    let state = AppState::from_services(gateway, None, &server, services);
     let app = twatch_server::router(state);
 
     let response = app.oneshot(request("/api/library/groups", Some("test-token"))).await.unwrap();

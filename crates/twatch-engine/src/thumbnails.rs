@@ -6,12 +6,8 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
-use tokio_util::io::ReaderStream;
 use twatch_core::domain::common::hash::Fnv1a64;
 
 const MAX_CONCURRENT_JOBS: usize = 2;
@@ -131,27 +127,5 @@ impl ThumbnailService {
             .await
             .map_err(|error| format!("Could not save thumbnail: {error}"))?;
         Ok(destination)
-    }
-
-    pub async fn serve_file(path: PathBuf, content_type: &str) -> Response {
-        let file = match tokio::fs::File::open(&path).await {
-            Ok(file) => file,
-            Err(_) => return (StatusCode::NOT_FOUND, "Thumbnail not found").into_response(),
-        };
-        let len = match file.metadata().await {
-            Ok(metadata) => metadata.len(),
-            Err(_) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, "Could not read thumbnail")
-                    .into_response();
-            }
-        };
-        let body = Body::from_stream(ReaderStream::new(file));
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, content_type)
-            .header(header::CONTENT_LENGTH, len)
-            .header(header::CACHE_CONTROL, "private, max-age=86400")
-            .body(body)
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
     }
 }

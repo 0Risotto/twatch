@@ -12,11 +12,18 @@ use std::time::{Duration, Instant};
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
-use crate::config::{
-    TRANSCODE_CLIENT_LEASE_TTL, TRANSCODE_MAX_SESSIONS, TRANSCODE_POLL_INTERVAL,
-    TRANSCODE_SESSION_IDLE_TTL, TRANSCODE_START_TIMEOUT,
-};
 use crate::media::bearer_header;
+
+const TRANSCODE_START_TIMEOUT: Duration = Duration::from_secs(45);
+const TRANSCODE_POLL_INTERVAL: Duration = Duration::from_millis(30);
+const TRANSCODE_SESSION_IDLE_TTL: Duration = Duration::from_secs(90);
+const TRANSCODE_CLIENT_LEASE_TTL: Duration = Duration::from_secs(120);
+const TRANSCODE_PROBE_TTL: Duration = Duration::from_secs(30 * 60);
+const TRANSCODE_MAX_PROBE_CACHE: usize = 256;
+const TRANSCODE_MAX_SESSIONS: usize = 4;
+const TRANSCODE_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+/// How often idle transcode sessions are reaped.
+pub const REAPER_INTERVAL: Duration = Duration::from_secs(15);
 
 mod command;
 mod encoder;
@@ -929,6 +936,15 @@ seg00000.ts
         assert!(playlist_ready(&dir).await);
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pins_transcode_timings() {
+        assert_eq!(TRANSCODE_START_TIMEOUT, Duration::from_secs(45));
+        assert_eq!(TRANSCODE_SESSION_IDLE_TTL, Duration::from_secs(90));
+        assert_eq!(TRANSCODE_CLIENT_LEASE_TTL, Duration::from_secs(120));
+        assert_eq!(TRANSCODE_PROBE_TIMEOUT, Duration::from_secs(8));
+        assert_eq!(REAPER_INTERVAL, Duration::from_secs(15));
     }
 
     #[tokio::test]

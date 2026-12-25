@@ -42,7 +42,7 @@ pub async fn continue_watching(State(state): State<AppState>) -> Json<Vec<Contin
         if !in_progress(progress) {
             continue;
         }
-        let parsed = super::local_catalog::parse_local_name(&entry);
+        let parsed = twatch_core::domain::media::naming::parse_local_name(&entry);
         items.push(ContinueWatchingItem {
             id: format!("library:{}", entry.id),
             source: "library".into(),

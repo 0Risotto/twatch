@@ -1,4 +1,4 @@
-//! Human-readable media labels shared across transcoding and subtitles.
+//! Pure media metadata labels shared by adapters and transport.
 
 /// Map an ISO 639-2/639-1 language code to a display label.
 ///
@@ -26,3 +26,19 @@ pub fn language_label(code: Option<&str>) -> Option<String> {
     };
     Some(label.to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::language_label;
+
+    #[test]
+    fn maps_known_and_unknown_language_codes() {
+        assert_eq!(language_label(Some("eng")).as_deref(), Some("English"));
+        assert_eq!(language_label(Some("jp")).as_deref(), Some("Japanese"));
+        assert_eq!(language_label(Some("xyz")).as_deref(), Some("XYZ"));
+        assert_eq!(language_label(Some("  ")), None);
+        assert_eq!(language_label(None), None);
+    }
+}
+
+pub mod naming;

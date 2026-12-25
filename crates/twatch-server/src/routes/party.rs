@@ -21,12 +21,31 @@ use super::dto::{
     AttachPartyMediaRequest, CreatePartyRequest, GuestJoinRequest, GuestLeaveRequest,
     InvitePartyRequest, JoinPartyRequest, LeavePartyRequest,
 };
-use super::party_client::{guest_remote_ws_loop, remote_join, remote_leave};
 use crate::auth;
 use crate::error::ApiError;
 use crate::state::{AppState, GuestLocalMedia, GuestSession};
 
+use twatch_engine::party_client::{
+    GuestClientSink, guest_remote_ws_loop, remote_join, remote_leave,
+};
+
 const MAX_WS_MESSAGE_BYTES: usize = 8192;
+
+struct PartyGuestSink(AppState);
+
+impl GuestClientSink for PartyGuestSink {
+    fn set_error(&self, code: &str, message: String) {
+        self.0.set_guest_error(code, message);
+    }
+
+    fn set_snapshot(&self, code: &str, room: PartyRoomSnapshot) {
+        self.0.set_guest_snapshot(code, room);
+    }
+
+    fn record_clock_sample(&self, code: &str, client_sent_at_ms: u64, server_time_ms: u64) {
+        self.0.record_guest_clock_sample(code, client_sent_at_ms, server_time_ms);
+    }
+}
 
 fn ensure_enabled(state: &AppState) -> Result<(), ApiError> {
     if state.gateway.config().watch_party_enabled {
@@ -298,14 +317,16 @@ pub async fn join_party(
         )
         .await;
     }
-    let snapshot = remote_join(&remote_base, &code, &invite, &request.client_id, name).await?;
+    let snapshot = remote_join(&remote_base, &code, &invite, &request.client_id, name)
+        .await
+        .map_err(ApiError::bad_request)?;
     if !state.gateway.config().watch_party_enabled {
         state.gateway.update_watch_party_enabled(true)?;
     }
     let (input_tx, input_rx) = mpsc::unbounded_channel();
     let (events, _) = broadcast::channel(128);
     let task = tokio::spawn(guest_remote_ws_loop(
-        state.clone(),
+        PartyGuestSink(state.clone()),
         remote_base.clone(),
         code.clone(),
         invite.clone(),

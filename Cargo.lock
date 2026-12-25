@@ -3537,6 +3537,7 @@ dependencies = [
  "librqbit",
  "reqwest 0.12.28",
  "rquickjs",
+ "rusqlite",
  "serde",
  "serde_json",
  "shaku",
@@ -3544,6 +3545,8 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "twatch-core",
+ "twatch-party",
+ "url",
 ]
 
 [[package]]
@@ -3567,13 +3570,10 @@ dependencies = [
  "axum",
  "futures-util",
  "mime_guess",
- "reqwest 0.12.28",
- "rusqlite",
  "rust-embed",
  "serde",
  "serde_json",
  "tokio",
- "tokio-tungstenite",
  "tokio-util",
  "tower",
  "tower-http",

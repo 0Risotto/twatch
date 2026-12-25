@@ -6,19 +6,14 @@
 pub mod auth;
 pub mod config;
 pub mod error;
-pub mod library_store;
+pub mod library_groups;
 pub mod media;
 pub mod routes;
 pub mod state;
 pub mod static_files;
 pub mod stream;
 pub mod subtitles;
-pub mod thumbnails;
-pub mod transcode;
-pub mod tunnel;
 pub mod ws;
-
-use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware;
@@ -26,11 +21,8 @@ use axum::routing::{delete, get, patch, post, put};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
-use twatch_core::gateway::Gateway;
-use twatch_engine::stream::StreamService;
-
 use crate::routes::paths;
-use crate::state::{AppState, ServerConfig};
+use crate::state::AppState;
 
 /// Build the complete application router.
 pub fn router(state: AppState) -> Router {
@@ -139,43 +131,12 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Serve until the process is stopped.
-pub async fn serve(
-    listener: TcpListener,
-    gateway: Arc<Gateway>,
-    stream: StreamService,
-    config: ServerConfig,
-) -> anyhow::Result<()> {
-    let state = AppState::new(gateway, Some(stream), &config);
-    let transcode = Arc::clone(&state.transcode);
-    let reaper = Arc::clone(&state.transcode);
-    let reaper_handle = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(crate::config::TRANSCODE_REAPER_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            interval.tick().await;
-            reaper.reap_idle().await;
-        }
-    });
-    let party = Arc::clone(&state.party);
-    let party_handle = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(crate::config::PARTY_TICK_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            interval.tick().await;
-            party.tick();
-        }
-    });
-    let tunnel = Arc::clone(&state.tunnel);
+pub async fn serve(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     let app = router(state);
-    let result = tokio::select! {
+    tokio::select! {
         result = axum::serve(listener, app) => result.map_err(anyhow::Error::from),
         _ = shutdown_signal() => Ok(()),
-    };
-    reaper_handle.abort();
-    party_handle.abort();
-    transcode.stop_all().await;
-    tunnel.stop().await;
-    result
+    }
 }
 
 async fn shutdown_signal() {
