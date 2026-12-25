@@ -94,9 +94,7 @@ export function basename(path: string): string {
   return parts[parts.length - 1] || path
 }
 
-export function clamp(value: number, min = 0, max = 1): number {
-  return Math.min(max, Math.max(min, value))
-}
+export { clamp } from './core/guards'
 
 export function shortHash(hash: string): string {
   return hash.length > 12 ? hash.slice(0, 8) : hash

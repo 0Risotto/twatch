@@ -7,6 +7,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+
 import {
   clampMiniPosition,
   defaultMiniPosition,
@@ -23,7 +25,7 @@ interface SlotRect {
   height: number
 }
 
-const MINI_POSITION_KEY = 'twatch.miniplayer-position:v2'
+const MINI_POSITION_KEY = STORAGE_KEYS.miniPlayerPosition
 
 function hasStoredMiniPosition(): boolean {
   try {

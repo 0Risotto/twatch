@@ -9,7 +9,8 @@ import type { DownloadSnapshot, FileSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { canPreview, fileKind, previewLabel } from '@/lib/fileIcons'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { canPreview, fileKind, previewLabel } from '@/lib/fileKinds'
 import { formatBytes, pluralize } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
@@ -119,7 +120,7 @@ export function TorrentPage() {
     try {
       const download = await api.watchFile(index)
       addDownloadToStore(download)
-      sessionStorage.setItem('twatch.pendingStream', String(download.id))
+      sessionStorage.setItem(STORAGE_KEYS.pendingStream, String(download.id))
       addToast('info', 'Preparing stream — the player will start as soon as pieces arrive.')
       navigate(`/player?download=${download.id}`, { state: { from: '/torrent' } })
     } catch (error) {

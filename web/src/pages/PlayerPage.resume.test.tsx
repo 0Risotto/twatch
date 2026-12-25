@@ -10,9 +10,9 @@ import { useAppStore } from '@/store/app'
 
 import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
-import { PlayerPage } from './PlayerPage'
-
 import { withMedia } from '@/test/fixtures'
+
+import { PlayerPage } from './PlayerPage'
 
 vi.mock('@/features/player/useDirectAudioProbe', () => ({
   hlsUrlFor: () => null,

@@ -1,3 +1,4 @@
+import { releaseTagUrl } from './config/links'
 import { parseVersion } from './updates'
 
 export interface ReleaseNote {
@@ -33,7 +34,7 @@ export const RELEASE_NOTES: ReleaseNote[] = Object.entries(releaseSources)
         version,
         tag: `v${version}`,
         markdown,
-        url: `https://github.com/0Risotto/twatch/releases/tag/v${version}`,
+        url: releaseTagUrl(version),
       },
     ]
   })

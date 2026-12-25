@@ -7,13 +7,14 @@ import type { FileSnapshot, SessionSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { canPreview, fileKind, FileTypeIcon, isAudio, isImage, MediaIcon } from '@/lib/fileIcons'
+import { canPreview, fileKind, isAudio, isImage } from '@/lib/fileKinds'
 import { formatBytes, pluralize } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { FileTypeIcon, MediaIcon } from '@/components/ui/FileIcon'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 

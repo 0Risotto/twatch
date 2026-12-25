@@ -1,4 +1,7 @@
 import { cn } from '@/lib/cn'
+
+import { RangeSlider } from '@/components/ui/RangeSlider'
+
 import {
   clampRate,
   formatRate,
@@ -6,9 +9,7 @@ import {
   PLAYBACK_RATE_STEP,
   type RateBounds,
   rateValueText,
-} from '@/lib/playbackRate'
-
-import { RangeSlider } from '@/components/ui/RangeSlider'
+} from '@/features/player/playbackRate'
 
 interface SpeedSliderProps {
   rate: number

@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 
-import { TYPE_ICONS, typeLabel } from '@/features/catalog/catalogUi'
+import { TYPE_ICONS, typeLabel } from '@/components/media/MediaTypeMeta'
 
 import { LibraryPoster } from './LibraryPoster'
 

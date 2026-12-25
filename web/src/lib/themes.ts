@@ -1,5 +1,10 @@
 import type { ThemeMode } from '@/types/api'
 
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { writeStorageItem } from '@/lib/storage/jsonStore'
+
+export const DEFAULT_THEME = 'mono-dark'
+
 /** Built-in palettes. Each base has a dark and light variant. */
 export const THEME_BASES = [
   { value: 'tokyonight', label: 'Tokyo Night', emoji: '🌃' },
@@ -55,15 +60,11 @@ export function isKnownTheme(name: string): boolean {
 }
 
 export function applyTheme(name: string): void {
-  const effective = isKnownTheme(name) ? name : 'mono-dark'
+  const effective = isKnownTheme(name) ? name : DEFAULT_THEME
   const { mode } = splitTheme(effective)
   const root = document.documentElement
   root.dataset.theme = effective
   root.dataset.mode = mode
-  try {
-    localStorage.setItem('twatch.theme', effective)
-    localStorage.setItem('twatch.mode', mode)
-  } catch {
-    // Storage is optional.
-  }
+  writeStorageItem(STORAGE_KEYS.theme, effective)
+  writeStorageItem(STORAGE_KEYS.mode, mode)
 }

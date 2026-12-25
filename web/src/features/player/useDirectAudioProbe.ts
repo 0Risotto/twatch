@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { fetchMediaMeta, type MediaMetaTarget } from '@/lib/mediaMeta'
-import { nativeAudioTracksSupported } from '@/lib/useNativeAudioTracks'
+import { fetchMediaMeta, type MediaMetaTarget } from '@/features/player/mediaMeta'
+import { nativeAudioTracksSupported } from '@/features/player/useNativeAudioTracks'
 
 import type { PlaybackTrack } from './playbackTrack'
 

@@ -7,10 +7,10 @@ import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
 
+import { withMedia } from '@/test/fixtures'
+
 import { downloadTrack } from './playbackTrack'
 import { useWatchParty } from './useWatchParty'
-
-import { withMedia } from '@/test/fixtures'
 
 vi.mock('@/lib/api', () => ({
   api: {

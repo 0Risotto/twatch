@@ -33,6 +33,8 @@ import {
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { readJson, writeJson } from '@/lib/storage/jsonStore'
 
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -65,26 +67,18 @@ function formatOf(name: string): string {
   return extension || 'BOOK'
 }
 
-const OPEN_BOOKS_KEY = 'twatch.reader.open-books'
+const OPEN_BOOKS_KEY = STORAGE_KEYS.readerOpenBooks
 const MAX_OPEN_BOOKS = 8
 
 function readOpenBooks(): string[] {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(OPEN_BOOKS_KEY) ?? '[]') as unknown
-    return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === 'string').slice(-MAX_OPEN_BOOKS)
-      : []
-  } catch {
-    return []
-  }
+  const parsed = readJson<unknown>(OPEN_BOOKS_KEY, [])
+  return Array.isArray(parsed)
+    ? parsed.filter((value): value is string => typeof value === 'string').slice(-MAX_OPEN_BOOKS)
+    : []
 }
 
 function writeOpenBooks(ids: string[]): void {
-  try {
-    window.localStorage.setItem(OPEN_BOOKS_KEY, JSON.stringify(ids.slice(-MAX_OPEN_BOOKS)))
-  } catch {
-    // Tabs are best-effort.
-  }
+  writeJson(OPEN_BOOKS_KEY, ids.slice(-MAX_OPEN_BOOKS))
 }
 
 interface TocNode extends TocEntry {

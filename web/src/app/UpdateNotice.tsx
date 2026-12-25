@@ -6,17 +6,7 @@ import { releaseUrl, type UpdaterController, useUpdater } from '@/lib/updater'
 
 import { Button } from '@/components/ui/Button'
 
-import { useUpdateNotice } from './useUpdateNotice'
-
-const DISMISS_KEY = 'twatch.update-dismissed'
-
-function readDismissed(version: string): boolean {
-  try {
-    return window.localStorage.getItem(`${DISMISS_KEY}:${version}`) === '1'
-  } catch {
-    return false
-  }
-}
+import { dismissUpdate, isUpdateDismissed, useUpdateNotice } from './useUpdateNotice'
 
 function BrowserUpdateNotice() {
   const { release, dismiss } = useUpdateNotice()
@@ -53,7 +43,7 @@ function ElectronUpdateNotice({ updater }: { updater: UpdaterController }) {
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null)
 
   useEffect(() => {
-    if (version && readDismissed(version)) setDismissedVersion(version)
+    if (version && isUpdateDismissed(version)) setDismissedVersion(version)
   }, [version])
 
   if (!state || !version) return null
@@ -61,11 +51,7 @@ function ElectronUpdateNotice({ updater }: { updater: UpdaterController }) {
   if (dismissedVersion === version) return null
 
   const dismiss = () => {
-    try {
-      window.localStorage.setItem(`${DISMISS_KEY}:${version}`, '1')
-    } catch {
-      // Best-effort dismissal.
-    }
+    dismissUpdate(version)
     setDismissedVersion(version)
   }
   const downloading = state.status === 'downloading'

@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
+import { withMedia } from '@/test/fixtures'
+
 import { downloadTrack, libraryTrack } from './playbackTrack'
 import { downloadHeading, findDownloadLibraryMatch, playerHeading } from './playerTitle'
-
-import { withMedia } from '@/test/fixtures'
 
 function download(label: string, torrentName = label): DownloadSnapshot {
   return withMedia({

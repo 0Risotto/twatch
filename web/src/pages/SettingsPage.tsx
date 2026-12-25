@@ -29,6 +29,7 @@ import type {
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { GITHUB_REPO_URL } from '@/lib/config/links'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
@@ -1171,7 +1172,7 @@ export function SettingsPage() {
                 <dt className="text-[var(--muted)]">Project</dt>
                 <dd>
                   <a
-                    href="https://github.com/0Risotto/twatch"
+                    href={GITHUB_REPO_URL}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"

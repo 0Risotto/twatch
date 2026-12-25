@@ -24,10 +24,11 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 
 import { CoverArt } from '@/components/CoverArt'
+import { typeLabel } from '@/components/media/MediaTypeMeta'
 import { PageHeader } from '@/components/PageHeader'
 
 import { CatalogSearchExperience } from '@/features/catalog/CatalogSearchExperience'
-import { CatalogPoster, pluginName, typeLabel } from '@/features/catalog/catalogUi'
+import { CatalogPoster, pluginName } from '@/features/catalog/catalogUi'
 import { LibraryPoster } from '@/features/library/LibraryPoster'
 import {
   episodeCode as episodeCodeFor,

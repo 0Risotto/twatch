@@ -1,6 +1,5 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 
-import { BookOpen, Disc3, Film, Gamepad2, Sparkles, Tv } from 'lucide-react'
 import { m } from 'motion/react'
 
 import type { CatalogItem, MediaType, PluginSummary } from '@/types/api'
@@ -9,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { riseItem, stagger } from '@/lib/motion'
 
 import { CoverArt } from '@/components/CoverArt'
+import { typeLabel } from '@/components/media/MediaTypeMeta'
 
 export const TYPE_FILTERS: Array<{ value: MediaType | 'all'; label: string }> = [
   { value: 'all', label: 'All' },
@@ -19,27 +19,6 @@ export const TYPE_FILTERS: Array<{ value: MediaType | 'all'; label: string }> = 
   { value: 'music', label: 'Music' },
   { value: 'game', label: 'Games' },
 ]
-
-export const TYPE_ICONS: Record<MediaType, React.ReactNode> = {
-  movie: <Film className="size-3" />,
-  series: <Tv className="size-3" />,
-  anime: <Sparkles className="size-3" />,
-  book: <BookOpen className="size-3" />,
-  music: <Disc3 className="size-3" />,
-  game: <Gamepad2 className="size-3" />,
-}
-
-export function typeLabel(type: MediaType): string {
-  return {
-    movie: 'Movie',
-    series: 'Show',
-    anime: 'Anime',
-    book: 'Book',
-    music: 'Music',
-    game: 'Game',
-  }[type]
-}
-
 export function byline(item: CatalogItem): string | null {
   if (item.authors.length) return item.authors.join(', ')
   if (item.artists.length)

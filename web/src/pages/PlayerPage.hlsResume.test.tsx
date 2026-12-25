@@ -10,9 +10,9 @@ import { api } from '@/lib/api'
 
 import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
-import { PlayerPage } from './PlayerPage'
-
 import { mediaForFiles } from '@/test/fixtures'
+
+import { PlayerPage } from './PlayerPage'
 
 const mockHls = vi.hoisted(() => {
   class MockHls {

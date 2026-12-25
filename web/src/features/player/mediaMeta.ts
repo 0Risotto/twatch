@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/core/guards'
+
 export type TranscodeSource = 'download' | 'library'
 
 export interface MediaAudioTrack {
@@ -52,10 +54,6 @@ export function parseTranscodeMetaTarget(source: string | null): MediaMetaTarget
   } catch {
     return null
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function normalizeMediaMeta(raw: unknown): MediaMeta {

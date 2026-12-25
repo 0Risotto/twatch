@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { STORAGE_KEYS, updateDismissedKey } from '@/lib/config/storageKeys'
+import { readStorageItem, writeStorageItem } from '@/lib/storage/jsonStore'
 import { fetchLatestRelease, isNewerVersion, type ReleaseInfo } from '@/lib/updates'
 
 import { useAppStore } from '@/store/app'
 
-const CACHE_KEY = 'twatch.update-check'
+const CACHE_KEY = STORAGE_KEYS.updateCheck
 const CACHE_MS = 6 * 60 * 60 * 1_000
 
 interface CachedRelease {
@@ -13,9 +15,9 @@ interface CachedRelease {
 }
 
 function readCache(): CachedRelease | null {
+  const raw = readStorageItem(CACHE_KEY)
+  if (!raw) return null
   try {
-    const raw = window.localStorage.getItem(CACHE_KEY)
-    if (!raw) return null
     const parsed = JSON.parse(raw) as CachedRelease
     if (typeof parsed.checkedAt !== 'number') return null
     return parsed
@@ -25,19 +27,15 @@ function readCache(): CachedRelease | null {
 }
 
 function writeCache(release: ReleaseInfo | null): void {
-  try {
-    window.localStorage.setItem(CACHE_KEY, JSON.stringify({ checkedAt: Date.now(), release }))
-  } catch {
-    // Best-effort cache.
-  }
+  writeStorageItem(CACHE_KEY, JSON.stringify({ checkedAt: Date.now(), release }))
 }
 
-function readDismissed(version: string): boolean {
-  try {
-    return window.localStorage.getItem(`twatch.update-dismissed:${version}`) === '1'
-  } catch {
-    return false
-  }
+export function isUpdateDismissed(version: string): boolean {
+  return readStorageItem(updateDismissedKey(version)) === '1'
+}
+
+export function dismissUpdate(version: string): void {
+  writeStorageItem(updateDismissedKey(version), '1')
 }
 
 export function useUpdateNotice() {
@@ -69,17 +67,13 @@ export function useUpdateNotice() {
 
   const dismiss = useCallback(() => {
     if (!release) return
-    try {
-      window.localStorage.setItem(`twatch.update-dismissed:${release.version}`, '1')
-    } catch {
-      // Best-effort dismissal.
-    }
+    dismissUpdate(release.version)
     setDismissedVersion(release.version)
   }, [release])
 
   return {
     release:
-      release && release.version !== dismissedVersion && !readDismissed(release.version)
+      release && release.version !== dismissedVersion && !isUpdateDismissed(release.version)
         ? release
         : null,
     dismiss,

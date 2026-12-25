@@ -5,8 +5,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { WsFrame } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
 import { clearLiveSocket, notifyLiveFrame, setLiveSocket } from '@/lib/liveSocket'
-import { applyTheme, isKnownTheme } from '@/lib/themes'
+import { readStorageItem } from '@/lib/storage/jsonStore'
+import { applyTheme, DEFAULT_THEME, isKnownTheme } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
 
@@ -95,11 +97,8 @@ export function useThemeSync(): void {
   const config = useAppStore(state => state.config)
 
   useEffect(() => {
-    const stored =
-      typeof localStorage === 'undefined'
-        ? undefined
-        : (localStorage.getItem('twatch.theme') ?? undefined)
-    const candidate = config?.theme ?? stored ?? 'mono-dark'
-    applyTheme(isKnownTheme(candidate) ? candidate : 'mono-dark')
+    const stored = readStorageItem(STORAGE_KEYS.theme) ?? undefined
+    const candidate = config?.theme ?? stored ?? DEFAULT_THEME
+    applyTheme(isKnownTheme(candidate) ? candidate : DEFAULT_THEME)
   }, [config?.theme])
 }

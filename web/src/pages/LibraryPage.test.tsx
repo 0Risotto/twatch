@@ -13,9 +13,9 @@ import { useAppStore } from '@/store/app'
 
 import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
-import { LibraryPage } from './LibraryPage'
-
 import { mediaForFiles } from '@/test/fixtures'
+
+import { LibraryPage } from './LibraryPage'
 
 vi.mock('@/lib/api', () => ({
   api: {

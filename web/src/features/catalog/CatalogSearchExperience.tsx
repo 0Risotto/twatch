@@ -8,6 +8,8 @@ import type { CatalogItem, CatalogPluginStatus, MediaType } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { readJson, writeJson } from '@/lib/storage/jsonStore'
 import { useDebounced } from '@/lib/useDebounced'
 
 import { Button } from '@/components/ui/Button'
@@ -17,7 +19,9 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
-import { CatalogResultGrid, pluginName, TYPE_FILTERS, typeLabel } from './catalogUi'
+import { typeLabel } from '@/components/media/MediaTypeMeta'
+
+import { CatalogResultGrid, pluginName, TYPE_FILTERS } from './catalogUi'
 
 const CatalogItemDialog = lazy(() =>
   import('./CatalogItemDialog').then(module => ({ default: module.CatalogItemDialog })),
@@ -35,26 +39,9 @@ interface SavedFilter {
   sort: SortMode
 }
 
-const RECENT_SEARCHES_KEY = 'twatch.catalog-recent-searches'
-const RECENT_FILTERS_KEY = 'twatch.catalog-recent-filters'
+const RECENT_SEARCHES_KEY = STORAGE_KEYS.catalogRecentSearches
+const RECENT_FILTERS_KEY = STORAGE_KEYS.catalogRecentFilters
 const MAX_RECENT = 8
-
-function readStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeStorage(key: string, value: unknown) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Storage can be unavailable in private browsing; recents are optional.
-  }
-}
 
 function filterLabel(
   type: MediaType | 'all',
@@ -111,10 +98,10 @@ export function CatalogSearchExperience({
   const [sort, setSort] = useState<SortMode>('relevance')
   const [selected, setSelected] = useState<CatalogItem | null>(null)
   const [recentSearches, setRecentSearches] = useState<string[]>(() =>
-    readStorage<string[]>(RECENT_SEARCHES_KEY, []),
+    readJson<string[]>(RECENT_SEARCHES_KEY, []),
   )
   const [recentFilters, setRecentFilters] = useState<SavedFilter[]>(() =>
-    readStorage<SavedFilter[]>(RECENT_FILTERS_KEY, []),
+    readJson<SavedFilter[]>(RECENT_FILTERS_KEY, []),
   )
   const debounced = useDebounced(query.trim(), 280)
   const types = type === 'all' ? [] : [type]
@@ -240,7 +227,7 @@ export function CatalogSearchExperience({
         cleaned,
         ...previous.filter(entry => entry.toLowerCase() !== cleaned.toLowerCase()),
       ].slice(0, MAX_RECENT)
-      writeStorage(RECENT_SEARCHES_KEY, next)
+      writeJson(RECENT_SEARCHES_KEY, next)
       return next
     })
   }
@@ -263,7 +250,7 @@ export function CatalogSearchExperience({
         0,
         MAX_RECENT,
       )
-      writeStorage(RECENT_FILTERS_KEY, next)
+      writeJson(RECENT_FILTERS_KEY, next)
       return next
     })
   }, [canSearch, hasActiveFilters, type, pluginId, year, genre, sort, plugins.data])
@@ -400,7 +387,7 @@ export function CatalogSearchExperience({
                         type="button"
                         onClick={() => {
                           setRecentSearches([])
-                          writeStorage(RECENT_SEARCHES_KEY, [])
+                          writeJson(RECENT_SEARCHES_KEY, [])
                         }}
                         className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
                       >
@@ -427,7 +414,7 @@ export function CatalogSearchExperience({
                         type="button"
                         onClick={() => {
                           setRecentFilters([])
-                          writeStorage(RECENT_FILTERS_KEY, [])
+                          writeJson(RECENT_FILTERS_KEY, [])
                         }}
                         className="text-[11px] font-medium text-[var(--faint)] hover:text-[var(--fg)]"
                       >

@@ -23,10 +23,11 @@ import {
 
 import { cn } from '@/lib/cn'
 import { formatPlaybackTimes, formatTime } from '@/lib/format'
-import { subtitleLabel } from '@/lib/subtitles'
-import type { HlsAudioController } from '@/lib/useHlsPlayback'
 
 import { RangeSlider } from '@/components/ui/RangeSlider'
+
+import { subtitleLabel } from '@/features/player/subtitles'
+import type { HlsAudioController } from '@/features/player/useHlsPlayback'
 
 import type { PlayerClock } from './playerClock'
 import { usePlayerClock } from './playerClock'

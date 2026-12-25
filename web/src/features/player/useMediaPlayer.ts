@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import { api } from '@/lib/api'
+
 import {
   applyPreservePitch,
   applyRate,
@@ -11,8 +12,11 @@ import {
   clearTransientRate,
   DEFAULT_PLAYBACK_RATE,
   isTransientRate,
-} from '@/lib/playbackRate'
-import { readPlaybackPreferences, writePlaybackPreferences } from '@/lib/playerPreferences'
+} from '@/features/player/playbackRate'
+import {
+  readPlaybackPreferences,
+  writePlaybackPreferences,
+} from '@/features/player/playerPreferences'
 
 import type { PlaybackTrack } from './playbackTrack'
 import { trackPreferenceKey } from './playbackTrack'

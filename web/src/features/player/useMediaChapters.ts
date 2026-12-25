@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { fetchMediaMeta, type MediaMetaTarget, transcodeMetaUrl } from '@/lib/mediaMeta'
+import { fetchMediaMeta, type MediaMetaTarget, transcodeMetaUrl } from '@/features/player/mediaMeta'
 
 import type { PlaybackTrack } from './playbackTrack'
 

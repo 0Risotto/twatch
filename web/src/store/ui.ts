@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { readStorageItem, writeStorageItem } from '@/lib/storage/jsonStore'
+
 export type MotionPreference = 'system' | 'full' | 'reduced'
 
 interface UiState {
@@ -18,8 +21,7 @@ interface UiState {
 }
 
 function readMotion(): MotionPreference {
-  if (typeof localStorage === 'undefined') return 'system'
-  const saved = localStorage.getItem('twatch.motion')
+  const saved = readStorageItem(STORAGE_KEYS.motion)
   return saved === 'full' || saved === 'reduced' || saved === 'system' ? saved : 'system'
 }
 
@@ -33,7 +35,7 @@ export const useUiStore = create<UiState>(set => ({
   setCommandOpen: commandOpen => set({ commandOpen }),
   setShortcutsOpen: shortcutsOpen => set({ shortcutsOpen }),
   setMotion: motion => {
-    localStorage.setItem('twatch.motion', motion)
+    writeStorageItem(STORAGE_KEYS.motion, motion)
     set({ motion })
   },
   setActivityOpen: activityOpen => set({ activityOpen }),

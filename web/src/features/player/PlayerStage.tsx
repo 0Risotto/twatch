@@ -8,14 +8,15 @@ import type { QueueFile } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
 import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
-import { fetchMediaMeta } from '@/lib/mediaMeta'
-import { LOCAL_RATE_BOUNDS, PLAYER_HUD_EVENT, rateStatusText } from '@/lib/playbackRate'
-import type { HlsAudioController } from '@/lib/useHlsPlayback'
+import { measureBufferAhead } from '@/lib/media/buffer'
 
 import { useAppStore } from '@/store/app'
 
-import { VideoSurface } from '@/components/media/VideoSurface'
+import { fetchMediaMeta } from '@/features/player/mediaMeta'
+import { LOCAL_RATE_BOUNDS, PLAYER_HUD_EVENT, rateStatusText } from '@/features/player/playbackRate'
+import type { HlsAudioController } from '@/features/player/useHlsPlayback'
 
 import { NEXT_UP_SECONDS } from './playbackContext'
 import type { PlaybackQueueDetail, PlaybackTrack } from './playbackTrack'
@@ -31,6 +32,7 @@ import type { useMediaPlayer } from './useMediaPlayer'
 import { usePlayerHeading } from './usePlayerHeading'
 import { usePlayerTouchGestures } from './usePlayerTouchGestures'
 import type { useSubtitleTracks } from './useSubtitleTracks'
+import { VideoSurface } from './VideoSurface'
 
 type Player = ReturnType<typeof useMediaPlayer>
 type Subtitles = ReturnType<typeof useSubtitleTracks>
@@ -53,23 +55,10 @@ const PLAYER_SHORTCUTS: Array<[string, string]> = [
   ['?', 'Toggle this help'],
 ]
 
-function measureBufferAhead(media: HTMLMediaElement | null): number {
-  if (!media) return 0
-  let ahead = 0
-  for (let index = 0; index < media.buffered.length; index += 1) {
-    const start = media.buffered.start(index)
-    const end = media.buffered.end(index)
-    if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
-      ahead = Math.max(ahead, end - media.currentTime)
-    }
-  }
-  return ahead
-}
-
 function readDiagnosticsPreference(): boolean {
   try {
     if (new URLSearchParams(window.location.search).get('diagnostics') === '1') return true
-    return window.localStorage.getItem('twatch.player-diagnostics') === '1'
+    return window.localStorage.getItem(STORAGE_KEYS.playerDiagnostics) === '1'
   } catch {
     return false
   }
@@ -80,7 +69,7 @@ function canToggleDiagnostics(): boolean {
   try {
     return (
       new URLSearchParams(window.location.search).has('diagnostics') ||
-      window.localStorage.getItem('twatch.player-diagnostics') === '1'
+      window.localStorage.getItem(STORAGE_KEYS.playerDiagnostics) === '1'
     )
   } catch {
     return false

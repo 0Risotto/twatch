@@ -12,9 +12,9 @@ import { useAppStore } from '@/store/app'
 
 import { PlaybackProvider } from '@/features/player/PlaybackProvider'
 
-import { PlayerPage } from './PlayerPage'
-
 import { mediaForFiles, withMedia } from '@/test/fixtures'
+
+import { PlayerPage } from './PlayerPage'
 
 const mockHls = vi.hoisted(() => {
   const state = {

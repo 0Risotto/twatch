@@ -1,3 +1,6 @@
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { isRecord } from '@/lib/core/guards'
+
 import { clampRate, DEFAULT_PLAYBACK_RATE, roundRate } from './playbackRate'
 
 export interface PlaybackPreferences {
@@ -6,14 +9,10 @@ export interface PlaybackPreferences {
   rate?: number
 }
 
-const PLAYBACK_KEY = 'twatch.playback-preferences'
+const PLAYBACK_KEY = STORAGE_KEYS.playbackPreferences
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 type Store = Record<string, unknown>
-
-function isRecord(value: unknown): value is Store {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
 
 function isSafeKey(key: string | undefined): key is string {
   return typeof key === 'string' && key.length > 0 && !RESERVED_KEYS.has(key)
@@ -87,7 +86,7 @@ export interface HlsPreferences {
   qualityBitrate?: number | null
 }
 
-const HLS_KEY = 'twatch.hls-preferences'
+const HLS_KEY = STORAGE_KEYS.hlsPreferences
 
 function normalizeHlsPreferences(raw: unknown): HlsPreferences {
   if (!isRecord(raw)) return {}

@@ -16,9 +16,9 @@ import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
 
-import { HomePage } from './HomePage'
-
 import { withMedia } from '@/test/fixtures'
+
+import { HomePage } from './HomePage'
 
 vi.mock('@/lib/api', () => ({
   api: {

@@ -2,11 +2,12 @@ import { ChevronDown, ChevronRight, Eye, Folder, FolderOpen, Pencil, Play } from
 
 import type { FileSnapshot } from '@/types/api'
 
-import { canPreview, fileKind, FileTypeIcon, previewLabel } from '@/lib/fileIcons'
+import { canPreview, fileKind, previewLabel } from '@/lib/fileKinds'
 import { formatBytes } from '@/lib/format'
 
 import { Badge } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
+import { FileTypeIcon } from '@/components/ui/FileIcon'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 
 import type { FolderInfo, TreeRow } from '@/features/torrent/tree'

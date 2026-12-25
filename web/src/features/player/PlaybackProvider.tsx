@@ -6,9 +6,13 @@ import type { ReactNode } from 'react'
 import type { DownloadSnapshot, LibraryEntry, PlaybackSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
 import { useCover } from '@/lib/covers'
-import { mediaKind } from '@/lib/fileIcons'
+import { mediaKind } from '@/lib/fileKinds'
 import { onLiveFrame, sendLiveMessage } from '@/lib/liveSocket'
+
+import { useAppStore } from '@/store/app'
+
 import {
   applyRate,
   applyTransientRate,
@@ -17,17 +21,15 @@ import {
   isTransientRate,
   LOCAL_RATE_BOUNDS,
   rateLimitText,
-} from '@/lib/playbackRate'
+} from '@/features/player/playbackRate'
 import {
   DOWNLOAD_HEARTBEAT_INTERVAL_MS,
   PREPARE_TIMEOUT_MS,
   preparePollDelay,
   TRANSCODE_LEASE_INTERVAL_MS,
-} from '@/lib/streamTiming'
-import { useHlsDuration } from '@/lib/useHlsDuration'
-
-import { useAppStore } from '@/store/app'
-import { useStableDownload } from '@/store/useStableDownload'
+} from '@/features/player/streamTiming'
+import { useHlsDuration } from '@/features/player/useHlsDuration'
+import { useStableDownload } from '@/features/player/useStableDownload'
 
 import { PartyOverlay } from './PartyOverlay'
 import type { PlaybackContextValue } from './playbackContext'
@@ -43,9 +45,9 @@ import { useSubtitleTracks } from './useSubtitleTracks'
 import type { PartyController } from './useWatchParty'
 import { useWatchParty } from './useWatchParty'
 
-const ACTIVE_DOWNLOAD_KEY = 'twatch.active-download'
-const AUTO_FULLSCREEN_KEY = 'twatch.player-auto-fullscreen'
-const CLIENT_ID_KEY = 'twatch.client-id'
+const ACTIVE_DOWNLOAD_KEY = STORAGE_KEYS.activeDownload
+const AUTO_FULLSCREEN_KEY = STORAGE_KEYS.playerAutoFullscreen
+const CLIENT_ID_KEY = STORAGE_KEYS.clientId
 
 interface SeekDecision {
   allow: boolean

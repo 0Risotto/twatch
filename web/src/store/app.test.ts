@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { DownloadSnapshot, FileSnapshot, SessionSnapshot } from '@/types/api'
 
-import { useAppStore } from './app'
-
 import { withMedia } from '@/test/fixtures'
+
+import { useAppStore } from './app'
 
 function file(index: number, name: string): FileSnapshot {
   return {

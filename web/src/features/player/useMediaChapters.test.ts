@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
 
+import { withMedia } from '@/test/fixtures'
+
 import { downloadTrack } from './playbackTrack'
 import { useMediaChapters } from './useMediaChapters'
-
-import { withMedia } from '@/test/fixtures'
 
 const download: DownloadSnapshot = withMedia({
   id: 4,

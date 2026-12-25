@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { GITHUB_RELEASES_URL, releaseTagUrl } from '@/lib/config/links'
+
 export type UpdaterStatus =
   | 'idle'
   | 'checking'
@@ -107,7 +109,5 @@ export function useUpdater(): UpdaterController {
 }
 
 export function releaseUrl(version?: string | null): string {
-  return version
-    ? `https://github.com/0Risotto/twatch/releases/tag/v${version}`
-    : 'https://github.com/0Risotto/twatch/releases'
+  return version ? releaseTagUrl(version) : GITHUB_RELEASES_URL
 }

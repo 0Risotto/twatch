@@ -39,6 +39,7 @@ export default tseslint.config(
             ['^@/features(/.*)?$'],
             ['^@/pages(/.*)?$'],
             ['^@/app(/.*)?$'],
+            ['^@/test(/.*)?$'],
             ['^\\.'],
             ['^\\u0000'],
           ],
@@ -54,6 +55,10 @@ export default tseslint.config(
   },
   {
     files: ['**/*.test.{ts,tsx}', 'src/test/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    files: ['*.config.ts', 'vite.alias.ts', 'e2e/**/*.ts'],
     languageOptions: { globals: { ...globals.node } },
   },
   {

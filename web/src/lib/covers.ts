@@ -3,14 +3,16 @@ import { useEffect, useState } from 'react'
 import type { CoverInfo } from '@/types/api'
 
 import { api } from './api'
-import { mediaKind } from './fileIcons'
+import { STORAGE_KEYS } from './config/storageKeys'
+import { mediaKind } from './fileKinds'
+import { readStorageItem, writeStorageItem } from './storage/jsonStore'
 
 interface CacheEntry {
   value: CoverInfo | null
   expiresAt: number
 }
 
-const STORAGE_KEY = 'twatch.cover-cache-v1'
+const STORAGE_KEY = STORAGE_KEYS.coverCache
 const COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const MISS_TTL_MS = 60 * 60 * 1000
 const MAX_CACHE_ENTRIES = 250
@@ -41,7 +43,7 @@ function hydrate() {
   if (hydrated) return
   hydrated = true
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = readStorageItem(STORAGE_KEY)
     if (!raw) return
     const parsed = JSON.parse(raw) as Record<string, CacheEntry>
     if (!parsed || typeof parsed !== 'object') return
@@ -62,12 +64,8 @@ function hydrate() {
 }
 
 function persist() {
-  try {
-    const entries = [...cache.entries()].filter(([, entry]) => entry.expiresAt > Date.now())
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
-  } catch {
-    // Persistence is best-effort.
-  }
+  const entries = [...cache.entries()].filter(([, entry]) => entry.expiresAt > Date.now())
+  writeStorageItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
 }
 
 function getCached(key: string): { hit: boolean; value: CoverInfo | null } {

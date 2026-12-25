@@ -2,7 +2,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react'
 
 import type { DownloadSnapshot, MediaDescriptor, QueueFile, SubtitleTrack } from '@/types/api'
 
-import { useAppStore } from './app'
+import { useAppStore } from '@/store/app'
 
 function sameMedia(left: MediaDescriptor, right: MediaDescriptor): boolean {
   return (

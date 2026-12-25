@@ -4,7 +4,8 @@ import { useInView } from 'motion/react'
 
 import { cn } from '@/lib/cn'
 import { useCover } from '@/lib/covers'
-import { FileTypeIcon, MediaIcon } from '@/lib/fileIcons'
+
+import { FileTypeIcon, MediaIcon } from '@/components/ui/FileIcon'
 
 interface CoverArtProps {
   title: string

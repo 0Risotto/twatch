@@ -1,10 +1,11 @@
 import { AlertTriangle, Copy, Eye, MonitorPlay, Music2, Play } from 'lucide-react'
 
-import { type FileKind, FileTypeIcon, kindLabel } from '@/lib/fileIcons'
+import { type FileKind, kindLabel } from '@/lib/fileKinds'
 import { formatBytes, formatEta, formatPercent, formatSpeed } from '@/lib/format'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { FileTypeIcon } from '@/components/ui/FileIcon'
 import { ProgressBar } from '@/components/ui/Progress'
 
 import type { PlaybackTrack } from '@/features/player/playbackTrack'

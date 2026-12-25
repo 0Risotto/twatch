@@ -5,9 +5,9 @@ import type { DownloadSnapshot } from '@/types/api'
 
 import { useAppStore } from '@/store/app'
 
-import { useStableDownload } from './useStableDownload'
-
 import { withMedia } from '@/test/fixtures'
+
+import { useStableDownload } from './useStableDownload'
 
 function download(overrides: Partial<DownloadSnapshot> = {}): DownloadSnapshot {
   return withMedia({

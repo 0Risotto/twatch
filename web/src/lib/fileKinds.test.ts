@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { canPreview, extensionOf, fileKind, mediaKind, previewLabel } from './fileIcons'
+import { canPreview, extensionOf, fileKind, mediaKind, previewLabel } from './fileKinds'
 
-describe('file icons', () => {
+describe('file kinds', () => {
   it('reads extensions', () => {
     expect(extensionOf('folder/Movie.2024.MKV')).toBe('mkv')
     expect(extensionOf('no-extension')).toBe('')

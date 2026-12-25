@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadSnapshot } from '@/types/api'
 
+import { withMedia } from '@/test/fixtures'
+
 import { downloadTrack } from './playbackTrack'
 import { hlsUrlFor, useDirectAudioProbe } from './useDirectAudioProbe'
 
-import { withMedia } from '@/test/fixtures'
-
-vi.mock('@/lib/useNativeAudioTracks', () => ({
+vi.mock('@/features/player/useNativeAudioTracks', () => ({
   nativeAudioTracksSupported: () => false,
 }))
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { TouchEvent as ReactTouchEvent } from 'react'
 
-import { formatRate, holdRateFor, type RateBounds } from '@/lib/playbackRate'
+import { formatRate, holdRateFor, type RateBounds } from '@/features/player/playbackRate'
 
 const DOUBLE_TAP_MS = 320
 const SINGLE_TAP_MS = 340

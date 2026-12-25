@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ToastLevel } from '@/types/api'
 
+import { externalSubtitleKey as externalSubtitleStorageKey } from '@/lib/config/storageKeys'
+
 import type { PlaybackTrack } from './playbackTrack'
 import type { ExternalSubtitle } from './useSubtitleTracks'
 
-const EXTERNAL_SUBTITLE_PREFIX = 'twatch.external-subtitle:'
-
 function externalSubtitleKey(track: PlaybackTrack): string {
   const key = track.historyUrl ? `${track.historyUrl}|${track.title}` : track.key
-  return `${EXTERNAL_SUBTITLE_PREFIX}${key}`
+  return externalSubtitleStorageKey(key)
 }
 
 function readExternalSubtitle(track: PlaybackTrack | null): ExternalSubtitle | null {

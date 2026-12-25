@@ -9,18 +9,17 @@ import type { LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { fileKind } from '@/lib/fileIcons'
+import { fileKind } from '@/lib/fileKinds'
 
 import { useAppStore } from '@/store/app'
-import { useStableDownload } from '@/store/useStableDownload'
 
 import { usePlayback } from '@/features/player/playbackContext'
 import { downloadTrack } from '@/features/player/playbackTrack'
+import { PlayerEmptyState } from '@/features/player/PlayerEmptyState'
+import { PlayerSlot } from '@/features/player/PlayerSlot'
 import { useDirectAudioProbe } from '@/features/player/useDirectAudioProbe'
 import { usePlayerHeading } from '@/features/player/usePlayerHeading'
-
-import { PlayerEmptyState } from './player/PlayerEmptyState'
-import { PlayerSlot } from './player/PlayerSlot'
+import { useStableDownload } from '@/features/player/useStableDownload'
 
 export function PlayerPage() {
   const [params] = useSearchParams()

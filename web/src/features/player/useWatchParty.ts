@@ -13,20 +13,23 @@ import type {
 } from '@/types/party'
 
 import { api } from '@/lib/api'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { measureBufferAhead } from '@/lib/media/buffer'
+
+import { useAppStore } from '@/store/app'
+
 import {
   applyRate,
   applyTransientRate,
   clampRate,
   formatRate,
   isTransientRate,
-} from '@/lib/playbackRate'
-
-import { useAppStore } from '@/store/app'
+} from '@/features/player/playbackRate'
 
 import type { PlaybackTrack } from './playbackTrack'
 
-const PARTY_NAME_KEY = 'twatch.party-name'
-const PARTY_CLIENT_ID_KEY = 'twatch.party-client-id'
+const PARTY_NAME_KEY = STORAGE_KEYS.partyName
+const PARTY_CLIENT_ID_KEY = STORAGE_KEYS.partyClientId
 
 function readPartyClientId(fallback: string): string {
   try {
@@ -72,19 +75,6 @@ function queueIndexOfTrack(track: PlaybackTrack | null, room: PartyRoomSnapshot 
   if (track.queue.length === 0) return 0
   const position = track.queue.findIndex(file => file.index === track.fileIndex)
   return position >= 0 ? position : 0
-}
-
-function measureBufferAhead(media: HTMLMediaElement | null): number {
-  if (!media) return 0
-  let ahead = 0
-  for (let index = 0; index < media.buffered.length; index += 1) {
-    const start = media.buffered.start(index)
-    const end = media.buffered.end(index)
-    if (media.currentTime >= start - 0.25 && media.currentTime <= end) {
-      ahead = Math.max(ahead, end - media.currentTime)
-    }
-  }
-  return ahead
 }
 
 function targetPosition(playback: PartyPlayback, serverNowMs: number): number {

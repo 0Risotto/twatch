@@ -1,3 +1,5 @@
+import { LATEST_RELEASE_API_URL } from './config/links'
+
 export interface ReleaseInfo {
   version: string
   url: string
@@ -23,7 +25,7 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 
 export async function fetchLatestRelease(signal?: AbortSignal): Promise<ReleaseInfo | null> {
   try {
-    const response = await fetch('https://api.github.com/repos/0Risotto/twatch/releases/latest', {
+    const response = await fetch(LATEST_RELEASE_API_URL, {
       signal,
       headers: { Accept: 'application/vnd.github+json' },
     })

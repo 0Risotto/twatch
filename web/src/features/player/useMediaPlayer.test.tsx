@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
-import { applyTransientRate } from '@/lib/playbackRate'
+
+import { applyTransientRate } from '@/features/player/playbackRate'
+
+import { withMedia } from '@/test/fixtures'
 
 import { downloadTrack } from './playbackTrack'
 import { useMediaPlayer } from './useMediaPlayer'
-
-import { withMedia } from '@/test/fixtures'
 
 vi.mock('@/lib/api', () => ({
   api: {

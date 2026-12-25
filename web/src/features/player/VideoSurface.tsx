@@ -4,8 +4,9 @@ import { TriangleAlert } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 
 import { cn } from '@/lib/cn'
-import { type HlsAudioController, useHlsPlayback } from '@/lib/useHlsPlayback'
-import { useNativeAudioTracks } from '@/lib/useNativeAudioTracks'
+
+import { type HlsAudioController, useHlsPlayback } from '@/features/player/useHlsPlayback'
+import { useNativeAudioTracks } from '@/features/player/useNativeAudioTracks'
 
 export interface VideoSurfaceError {
   title: string

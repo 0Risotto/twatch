@@ -6,7 +6,7 @@ import {
   LOCAL_RATE_BOUNDS,
   type RateBounds,
   stepRate,
-} from '@/lib/playbackRate'
+} from '@/features/player/playbackRate'
 
 interface ShortcutActions {
   enabled: boolean

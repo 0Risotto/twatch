@@ -11,6 +11,8 @@ import type { RefObject } from 'react'
 import type { SubtitleTrack } from '@/types/api'
 
 import { api } from '@/lib/api'
+import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+
 import {
   matchingSubtitles,
   rawSubtitleUrl,
@@ -19,7 +21,7 @@ import {
   subtitleLanguage,
   subtitleToVtt,
   subtitleUrl,
-} from '@/lib/subtitles'
+} from '@/features/player/subtitles'
 
 import type { PlaybackTrack } from './playbackTrack'
 import { trackPreferenceKey } from './playbackTrack'
@@ -120,7 +122,7 @@ interface SubtitlePreference {
   outline: boolean
 }
 
-const STORAGE_KEY = 'twatch.subtitle-preferences'
+const STORAGE_KEY = STORAGE_KEYS.subtitlePreferences
 const SIZES: SubtitleSize[] = ['sm', 'md', 'lg']
 const BACKGROUNDS: SubtitleBackground[] = ['soft', 'solid', 'none']
 

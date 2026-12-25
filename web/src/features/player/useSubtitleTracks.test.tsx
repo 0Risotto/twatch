@@ -57,10 +57,10 @@ vi.mock('jassub/dist/jassub-worker-modern.wasm?url', () => ({
 }))
 vi.mock('jassub/dist/default.woff2?url', () => ({ default: '/assets/default.woff2' }))
 
+import { withMedia } from '@/test/fixtures'
+
 import { downloadTrack } from './playbackTrack'
 import { subtitleFontPixels, useSubtitleTracks } from './useSubtitleTracks'
-
-import { withMedia } from '@/test/fixtures'
 
 const download: DownloadSnapshot = withMedia({
   id: 1,

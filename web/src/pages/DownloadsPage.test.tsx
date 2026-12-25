@@ -10,9 +10,9 @@ import { api } from '@/lib/api'
 
 import { useAppStore } from '@/store/app'
 
-import { DownloadsPage } from './DownloadsPage'
-
 import { mediaForFiles, withMedia } from '@/test/fixtures'
+
+import { DownloadsPage } from './DownloadsPage'
 
 vi.mock('@/lib/api', () => ({
   api: {

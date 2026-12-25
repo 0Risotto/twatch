@@ -14,7 +14,7 @@ import type {
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { canPreview, fileKind, isImage } from '@/lib/fileIcons'
+import { canPreview, fileKind, isImage } from '@/lib/fileKinds'
 import { formatBytes } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
@@ -25,7 +25,9 @@ import { Modal } from '@/components/ui/Modal'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { ToolbarSelect } from '@/components/ui/ToolbarSelect'
 
-import { byline, CatalogPoster, pluginName, TYPE_ICONS, typeLabel } from './catalogUi'
+import { TYPE_ICONS, typeLabel } from '@/components/media/MediaTypeMeta'
+
+import { byline, CatalogPoster, pluginName } from './catalogUi'
 
 const NO_EPISODES: CatalogEpisode[] = []
 

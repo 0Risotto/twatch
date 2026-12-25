@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useAppStore } from '@/store/app'
 
+import { withMedia } from '@/test/fixtures'
+
 import { PlayerClock } from './playerClock'
 import { Seekbar } from './Seekbar'
-
-import { withMedia } from '@/test/fixtures'
 
 function seekAt(percent: number) {
   const slider = screen.getByRole('slider', { name: 'Seek' })

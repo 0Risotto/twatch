@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { readerBookKey } from '@/lib/config/storageKeys'
+
 import type { ReaderAnnotation, ReaderBookmark, ReaderProgress, ReaderSettings } from './types'
 
 interface StoredReaderState {
@@ -13,7 +15,7 @@ const DEFAULT_PROGRESS: ReaderProgress = { locator: '', percent: 0, label: 'Not 
 const DEFAULT_SETTINGS: ReaderSettings = { fontSize: 100, spread: false }
 
 function key(bookId: string) {
-  return `twatch.reader.${bookId}`
+  return readerBookKey(bookId)
 }
 
 function load(bookId: string): StoredReaderState {
