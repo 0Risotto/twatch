@@ -1,8 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import { E2E_CACHE, ensureFixtures, ffmpegAvailable } from './playerFixtures'
-
-const TOKEN = 'e2e-token'
+import { ensureFixtures, ffmpegAvailable } from './playerFixtures'
+import { E2E_TOKEN } from './support/env'
 
 async function libraryEntry(page: Page, name: string) {
   await page.goto('/library')
@@ -21,7 +20,7 @@ async function libraryEntry(page: Page, name: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(`/?token=${TOKEN}`)
+  await page.goto(`/?token=${E2E_TOKEN}`)
   await expect(page).toHaveTitle(/twatch/i)
 })
 
@@ -275,11 +274,4 @@ test('double-tap seeks in mobile touch mode', async ({ page, isMobile }) => {
   await page.touchscreen.tap(x, y)
   await page.touchscreen.tap(x, y)
   await expect(page.getByText('+10s')).toBeVisible({ timeout: 3_000 })
-})
-
-test.afterAll(async () => {
-  if (!(await ffmpegAvailable())) return
-  // Leave generated files in place for the other Playwright project; the
-  // daemon's cache root is recreated on the next e2e run.
-  void E2E_CACHE
 })

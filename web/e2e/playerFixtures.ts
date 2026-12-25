@@ -2,9 +2,11 @@ import { execFile } from 'node:child_process'
 import { access, mkdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
+import { E2E_DOWNLOADS } from './support/env'
+
 const run = promisify(execFile)
 
-export const E2E_CACHE = '/tmp/twatch-playwright/downloads'
+const E2E_CACHE = E2E_DOWNLOADS
 
 async function exists(path: string): Promise<boolean> {
   try {

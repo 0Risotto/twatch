@@ -1,7 +1,7 @@
 import { type ConsoleMessage, expect, type Page, test } from '@playwright/test'
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 
-const TOKEN = 'e2e-token'
+import { E2E_BASE_URL, E2E_DOWNLOADS, E2E_REPOSITORY, E2E_TOKEN } from './support/env'
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = []
@@ -13,7 +13,7 @@ function collectErrors(page: Page): string[] {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(`/?token=${TOKEN}`)
+  await page.goto(`/?token=${E2E_TOKEN}`)
   await expect(page).toHaveTitle(/twatch/i)
 })
 
@@ -31,7 +31,7 @@ test('boots the console and authenticates the API', async ({ page }) => {
 
 test('rejects unauthenticated API requests', async ({ playwright }) => {
   const context = await playwright.request.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: E2E_BASE_URL,
   })
   const response = await context.get('/api/bootstrap')
   expect(response.status()).toBe(401)
@@ -94,7 +94,7 @@ test('searches and opens a catalog item', async ({ page }) => {
 
 test('opens a local book through the player fallback', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book playback is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   const path = `${downloads}/Book.Sample.mobi`
   await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample book')
@@ -112,7 +112,7 @@ test('opens a local book through the player fallback', async ({ page, isMobile }
 
 test('reads a local PDF in the app', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book reading is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   const path = `${downloads}/Reader.Sample.pdf`
   await mkdir(downloads, { recursive: true })
   await writeFile(path, await readFile(new URL('./fixtures/sample.pdf', import.meta.url)))
@@ -158,7 +158,7 @@ test('reads a local PDF in the app', async ({ page, isMobile }) => {
 
 test('reads a local EPUB in the app', async ({ page, isMobile }) => {
   test.skip(isMobile, 'book reading is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   const path = `${downloads}/Reader.Sample.epub`
   await mkdir(downloads, { recursive: true })
   await writeFile(path, await readFile(new URL('./fixtures/sample.epub', import.meta.url)))
@@ -194,7 +194,7 @@ test('reads a local EPUB in the app', async ({ page, isMobile }) => {
 
 test('searches local media from the catalog search', async ({ page, isMobile }) => {
   test.skip(isMobile, 'catalog search is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   const path = `${downloads}/Shelf.Sample.mp4`
   await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample shelf media')
@@ -209,7 +209,7 @@ test('searches local media from the catalog search', async ({ page, isMobile }) 
 
 test('installs a plugin from a local repository', async ({ page, isMobile }) => {
   test.skip(isMobile, 'repository installation is covered in the desktop project')
-  const repository = '/tmp/twatch-playwright/repository'
+  const repository = E2E_REPOSITORY
   const plugin = `${repository}/plugins/e2e`
   await mkdir(plugin, { recursive: true })
   await writeFile(`${repository}/index.json`, JSON.stringify([{ main: 'plugins/e2e' }]))
@@ -268,7 +268,7 @@ test('opens catalog search', async ({ page }) => {
 
 test('indexes files from the local downloads folder', async ({ page, isMobile }) => {
   test.skip(isMobile, 'library playback is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   await mkdir(downloads, { recursive: true })
   await writeFile(`${downloads}/Library.Sample.mp4`, 'sample media')
 
@@ -290,7 +290,7 @@ test('indexes files from the local downloads folder', async ({ page, isMobile })
 
 test('deletes a file from the local library', async ({ page, isMobile }) => {
   test.skip(isMobile, 'library deletion is covered in the desktop project')
-  const downloads = '/tmp/twatch-playwright/downloads'
+  const downloads = E2E_DOWNLOADS
   const path = `${downloads}/Delete.Sample.mp4`
   await mkdir(downloads, { recursive: true })
   await writeFile(path, 'sample media')

@@ -1,7 +1,15 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 4173
-const TOKEN = 'e2e-token'
+import {
+  E2E_BASE_URL,
+  E2E_CONFIG,
+  E2E_DOWNLOADS,
+  E2E_PORT,
+  E2E_ROOT,
+  E2E_SESSION,
+  E2E_TOKEN,
+} from './e2e/support/env'
+
 const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 
 export default defineConfig({
@@ -12,7 +20,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
+    baseURL: E2E_BASE_URL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     launchOptions: chromiumExecutable ? { executablePath: chromiumExecutable } : undefined,
@@ -22,9 +30,9 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `rm -rf /tmp/twatch-playwright && mkdir -p /tmp/twatch-playwright/config/twatch/plugins /tmp/twatch-playwright/downloads /tmp/twatch-playwright/session && cp -r examples/plugins/demo /tmp/twatch-playwright/config/twatch/plugins/ && printf '{"download_dir":"/tmp/twatch-playwright/downloads","session_path":"/tmp/twatch-playwright/session"}\\n' > /tmp/twatch-playwright/config/twatch/config.json && XDG_CONFIG_HOME=/tmp/twatch-playwright/config cargo run -p twatchd -- --port ${PORT} --token ${TOKEN} --web-dir web/dist`,
+    command: `rm -rf ${E2E_ROOT} && mkdir -p ${E2E_CONFIG}/twatch/plugins ${E2E_DOWNLOADS} ${E2E_SESSION} && cp -r examples/plugins/demo ${E2E_CONFIG}/twatch/plugins/ && printf '{"download_dir":"${E2E_DOWNLOADS}","session_path":"${E2E_SESSION}"}\\n' > ${E2E_CONFIG}/twatch/config.json && XDG_CONFIG_HOME=${E2E_CONFIG} cargo run -p twatchd -- --port ${E2E_PORT} --token ${E2E_TOKEN} --web-dir web/dist`,
     cwd: '..',
-    url: `http://127.0.0.1:${PORT}/api/health`,
+    url: `${E2E_BASE_URL}/api/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },
