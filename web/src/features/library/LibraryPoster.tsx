@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
+import { apiPaths } from '@/lib/endpoints'
+
 import { CoverArt } from '@/components/CoverArt'
 
 export function LibraryPoster({
@@ -29,7 +31,7 @@ export function LibraryPoster({
 
   if (stage !== 'failed' && representative) {
     const version = `${representative.modifiedMs ?? representative.size}-${group.thumbnailVersion}`
-    const localSource = `/api/library/${encodeURIComponent(representative.id)}/thumbnail?v=${version}`
+    const localSource = apiPaths.libraryThumbnail(representative.id, version)
     if (stage === 'catalog' && group.poster) {
       return (
         <img

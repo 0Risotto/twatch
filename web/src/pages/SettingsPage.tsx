@@ -30,6 +30,8 @@ import type {
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { GITHUB_REPO_URL } from '@/lib/config/links'
+import { errorMessage } from '@/lib/errors'
+import { queryKeys } from '@/lib/queryKeys'
 import { applyTheme, splitTheme, THEME_BASES, themeLabel, themeName } from '@/lib/themes'
 
 import { useAppStore } from '@/store/app'
@@ -97,19 +99,19 @@ export function SettingsPage() {
   const motion = useUiStore(state => state.motion)
   const setMotion = useUiStore(state => state.setMotion)
 
-  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const plugins = useQuery({ queryKey: queryKeys.plugins, queryFn: api.plugins })
   const tunnel = useQuery({
-    queryKey: ['tunnel-status'],
+    queryKey: queryKeys.tunnelStatus,
     queryFn: api.tunnelStatus,
     refetchInterval: 2_000,
   })
   const invalidatePluginCatalogQueries = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['catalog-rows'] }),
-      queryClient.invalidateQueries({ queryKey: ['catalog-row'] }),
-      queryClient.invalidateQueries({ queryKey: ['catalog-search'] }),
-      queryClient.invalidateQueries({ queryKey: ['catalog-item'] }),
-      queryClient.invalidateQueries({ queryKey: ['catalog-releases'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.catalogRows }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.catalogRowRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.catalogSearchRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.catalogItemRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.catalogReleasesRoot }),
     ])
   }
   const refreshPlugins = async () => {
@@ -208,7 +210,7 @@ export function SettingsPage() {
       setConfig(next)
       addToast('success', `Theme set to ${themeLabel(base)} ${nextMode}`)
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save theme')
+      addToast('error', errorMessage(error, 'Could not save theme'))
     } finally {
       setSavingTheme(null)
     }
@@ -226,7 +228,7 @@ export function SettingsPage() {
           : 'Seeding after completion disabled',
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save seeding setting')
+      addToast('error', errorMessage(error, 'Could not save seeding setting'))
     } finally {
       setSavingSeeding(false)
     }
@@ -248,7 +250,7 @@ export function SettingsPage() {
         parsed === 0 ? 'Upload speed unlimited' : `Upload capped at ${parsed} KiB/s`,
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save upload limit')
+      addToast('error', errorMessage(error, 'Could not save upload limit'))
     } finally {
       setSavingUploadLimit(false)
     }
@@ -261,10 +263,7 @@ export function SettingsPage() {
       setConfig(next)
       addToast('success', enabled ? 'Watch parties enabled' : 'Watch parties disabled')
     } catch (error) {
-      addToast(
-        'error',
-        error instanceof Error ? error.message : 'Could not save watch party setting',
-      )
+      addToast('error', errorMessage(error, 'Could not save watch party setting'))
     } finally {
       setSavingParty(false)
     }
@@ -284,10 +283,7 @@ export function SettingsPage() {
       setConfig(next)
       addToast('success', enabled ? 'Public invite links enabled' : 'Public invite links disabled')
     } catch (error) {
-      addToast(
-        'error',
-        error instanceof Error ? error.message : 'Could not save public link setting',
-      )
+      addToast('error', errorMessage(error, 'Could not save public link setting'))
     } finally {
       setSavingPublicLinks(false)
     }
@@ -297,7 +293,7 @@ export function SettingsPage() {
     try {
       await api.openFolder(target)
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not open folder')
+      addToast('error', errorMessage(error, 'Could not open folder'))
     }
   }
 
@@ -306,13 +302,13 @@ export function SettingsPage() {
     setTunnelBusy(true)
     try {
       const status = await api.startTunnel({ adapter: selectedAdapter, fields: tunnelFields })
-      queryClient.setQueryData(['tunnel-status'], status)
+      queryClient.setQueryData(queryKeys.tunnelStatus, status)
       addToast(
         'success',
         status.publicUrl ? `Tunnel live at ${status.publicUrl}` : 'Tunnel started',
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not start tunnel')
+      addToast('error', errorMessage(error, 'Could not start tunnel'))
       void tunnel.refetch()
     } finally {
       setTunnelBusy(false)
@@ -323,10 +319,10 @@ export function SettingsPage() {
     setTunnelBusy(true)
     try {
       const status = await api.stopTunnel()
-      queryClient.setQueryData(['tunnel-status'], status)
+      queryClient.setQueryData(queryKeys.tunnelStatus, status)
       addToast('success', 'Public sharing stopped')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not stop tunnel')
+      addToast('error', errorMessage(error, 'Could not stop tunnel'))
     } finally {
       setTunnelBusy(false)
     }
@@ -345,7 +341,7 @@ export function SettingsPage() {
       setConfig(next)
       addToast('success', `Stream buffer target set to ${parsed} MiB`)
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save stream buffer')
+      addToast('error', errorMessage(error, 'Could not save stream buffer'))
     } finally {
       setSavingStreamBuffer(false)
     }
@@ -367,7 +363,7 @@ export function SettingsPage() {
         parsed === 0 ? 'No seeding ratio limit' : `Seeding stops at ratio ${parsed.toFixed(2)}`,
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save ratio limit')
+      addToast('error', errorMessage(error, 'Could not save ratio limit'))
     } finally {
       setSavingRatioLimit(false)
     }
@@ -380,7 +376,7 @@ export function SettingsPage() {
       await refreshPlugins()
       addToast('success', 'Plugin directory rescanned')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not rescan plugins')
+      addToast('error', errorMessage(error, 'Could not rescan plugins'))
     } finally {
       setRescanningPlugins(false)
     }
@@ -393,7 +389,7 @@ export function SettingsPage() {
       await refreshPlugins()
       addToast('success', plugin.enabled ? 'Plugin disabled' : 'Plugin enabled')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not update plugin')
+      addToast('error', errorMessage(error, 'Could not update plugin'))
     } finally {
       setTogglingPlugin(null)
     }
@@ -408,7 +404,7 @@ export function SettingsPage() {
       setRemovePluginTarget(null)
       addToast('success', 'Plugin removed')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not remove plugin')
+      addToast('error', errorMessage(error, 'Could not remove plugin'))
     } finally {
       setRemovingPlugin(false)
     }
@@ -424,7 +420,7 @@ export function SettingsPage() {
       setSettingsView(view)
       setSettingsValues({ ...view.values })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not load plugin settings')
+      addToast('error', errorMessage(error, 'Could not load plugin settings'))
     } finally {
       setLoadingSettings(false)
     }
@@ -441,7 +437,7 @@ export function SettingsPage() {
       await invalidatePluginCatalogQueries()
       addToast('success', 'Plugin settings saved')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not save plugin settings')
+      addToast('error', errorMessage(error, 'Could not save plugin settings'))
     } finally {
       setSavingSettings(false)
     }
@@ -474,7 +470,7 @@ export function SettingsPage() {
         addToast('warning', 'Repository did not declare any plugins')
       }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not preview repository')
+      addToast('error', errorMessage(error, 'Could not preview repository'))
     } finally {
       setPreviewingRepository(false)
     }
@@ -502,7 +498,7 @@ export function SettingsPage() {
         addToast('warning', `${result.failures.length} plugin(s) could not be installed`)
       }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not install plugins')
+      addToast('error', errorMessage(error, 'Could not install plugins'))
     } finally {
       setInstallingRepository(false)
     }

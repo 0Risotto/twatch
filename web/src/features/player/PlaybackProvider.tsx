@@ -8,6 +8,7 @@ import type { DownloadSnapshot, LibraryEntry, PlaybackSnapshot } from '@/types/a
 import { api } from '@/lib/api'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
 import { useCover } from '@/lib/covers'
+import { errorMessage } from '@/lib/errors'
 import { mediaKind } from '@/lib/fileKinds'
 import { onLiveFrame, sendLiveMessage } from '@/lib/liveSocket'
 
@@ -287,10 +288,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setExternalSubtitle({ name: file.name, content })
         addToast('success', `Loaded ${file.name}`)
       } catch (error) {
-        addToast(
-          'error',
-          error instanceof Error ? error.message : 'Could not read that subtitle file',
-        )
+        addToast('error', errorMessage(error, 'Could not read that subtitle file'))
       }
     },
     [addToast, setExternalSubtitle],
@@ -458,7 +456,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (!cancelled) {
-          addToast('error', error instanceof Error ? error.message : 'Could not prepare stream')
+          addToast('error', errorMessage(error, 'Could not prepare stream'))
         }
       }
     }
@@ -599,7 +597,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           navigate(`/player?download=${next.id}`, { replace: true, state: location.state })
         }
       } catch (reason) {
-        addToast('error', reason instanceof Error ? reason.message : 'Could not start playback')
+        addToast('error', errorMessage(reason, 'Could not start playback'))
       }
     },
     [

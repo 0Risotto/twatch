@@ -10,6 +10,7 @@ import type { LibraryEntry } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { fileKind } from '@/lib/fileKinds'
+import { queryKeys } from '@/lib/queryKeys'
 
 import { useAppStore } from '@/store/app'
 
@@ -44,7 +45,7 @@ export function PlayerPage() {
   const providedLibraryEntry =
     (location.state as { libraryEntry?: LibraryEntry } | null)?.libraryEntry ?? null
   const library = useQuery({
-    queryKey: ['library'],
+    queryKey: queryKeys.library,
     queryFn: api.library,
     enabled: Boolean(requestedLibraryId),
     staleTime: 0,

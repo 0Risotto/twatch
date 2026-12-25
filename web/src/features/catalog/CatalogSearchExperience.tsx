@@ -9,6 +9,8 @@ import type { CatalogItem, CatalogPluginStatus, MediaType } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { errorMessage } from '@/lib/errors'
+import { queryKeys } from '@/lib/queryKeys'
 import { readJson, writeJson } from '@/lib/storage/jsonStore'
 import { useDebounced } from '@/lib/useDebounced'
 
@@ -86,7 +88,7 @@ export function CatalogSearchExperience({
   showDiscovery?: boolean
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const plugins = useQuery({ queryKey: queryKeys.plugins, queryFn: api.plugins })
   const queryParam = searchParams.get('q') ?? ''
   const writtenQuery = useRef<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -150,7 +152,7 @@ export function CatalogSearchExperience({
   }, [])
 
   const search = useInfiniteQuery({
-    queryKey: ['catalog-search', debounced, type],
+    queryKey: queryKeys.catalogSearch(debounced, type),
     queryFn: ({ pageParam }) => api.catalogSearch(debounced, types, pageParam),
     initialPageParam: 0,
     getNextPageParam: lastPage => lastPage.nextPage ?? undefined,
@@ -449,9 +451,7 @@ export function CatalogSearchExperience({
         <EmptyState
           icon={<Search className="size-6" />}
           title="Search failed"
-          description={
-            search.error instanceof Error ? search.error.message : 'The catalog did not respond.'
-          }
+          description={errorMessage(search.error, 'The catalog did not respond.')}
           action={
             <Button variant="secondary" onClick={() => void search.refetch()}>
               Try again

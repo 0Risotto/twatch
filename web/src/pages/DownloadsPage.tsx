@@ -23,9 +23,11 @@ import type { DownloadSnapshot, LibraryEntry } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 import { fileKind, previewLabel } from '@/lib/fileKinds'
 import { formatBytes, formatEta, formatPercent, formatSpeed, pluralize } from '@/lib/format'
 import { springs } from '@/lib/motion'
+import { queryKeys } from '@/lib/queryKeys'
 
 import { useAppStore } from '@/store/app'
 
@@ -140,7 +142,7 @@ function DownloadCard({
     try {
       await action()
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Action failed')
+      addToast('error', errorMessage(error, 'Action failed'))
     } finally {
       setBusy(null)
     }
@@ -422,7 +424,7 @@ export function DownloadsPage() {
   const downloads = useAppStore(state => state.downloads)
   const seedAfterCompletion = useAppStore(state => state.config?.seedAfterCompletion ?? true)
   const libraryGroups = useQuery({
-    queryKey: ['library-groups'],
+    queryKey: queryKeys.libraryGroups,
     queryFn: api.libraryGroups,
     staleTime: 10_000,
     retry: false,
@@ -567,7 +569,7 @@ export function DownloadsPage() {
           : 'Removed from activity — files remain on disk',
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not remove download')
+      addToast('error', errorMessage(error, 'Could not remove download'))
     } finally {
       setRemoveBusy(false)
     }

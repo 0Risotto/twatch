@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { LibraryGroupsResponse } from '@/types/library'
 
 import { api } from '@/lib/api'
+import { queryKeys } from '@/lib/queryKeys'
 
 import type { PlaybackTrack } from './playbackTrack'
 import type { PlayerHeading, PlayerLibraryMatch } from './playerTitle'
@@ -37,7 +38,7 @@ export function usePlayerHeading(track: PlaybackTrack | null): PlayerHeading {
     track && track.source === 'download' && !track.library?.catalogLink,
   )
   const libraryGroups = useQuery({
-    queryKey: ['library-groups'],
+    queryKey: queryKeys.libraryGroups,
     queryFn: api.libraryGroups,
     enabled: needsLibraryMatch,
     staleTime: 10_000,

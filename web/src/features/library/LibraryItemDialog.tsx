@@ -6,6 +6,7 @@ import type { MediaType } from '@/types/api'
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { cn } from '@/lib/cn'
+import { apiPaths } from '@/lib/endpoints'
 import { formatBytes } from '@/lib/format'
 
 import { Badge } from '@/components/ui/Badge'
@@ -81,7 +82,10 @@ function FileStill({
 }) {
   const localThumbnail =
     file.source === 'local' && file.size > 0
-      ? `/api/library/${encodeURIComponent(file.id)}/thumbnail?v=${file.modifiedMs ?? file.size}-${group.thumbnailVersion}`
+      ? apiPaths.libraryThumbnail(
+          file.id,
+          `${file.modifiedMs ?? file.size}-${group.thumbnailVersion}`,
+        )
       : null
   const source = file.catalogLink?.episodeThumbnail ?? group.poster ?? localThumbnail
   const [failed, setFailed] = useState(false)

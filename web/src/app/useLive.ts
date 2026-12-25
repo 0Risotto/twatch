@@ -6,7 +6,10 @@ import type { WsFrame } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { apiPaths } from '@/lib/endpoints'
+import { errorMessage } from '@/lib/errors'
 import { clearLiveSocket, notifyLiveFrame, setLiveSocket } from '@/lib/liveSocket'
+import { queryKeys } from '@/lib/queryKeys'
 import { readStorageItem } from '@/lib/storage/jsonStore'
 import { applyTheme, DEFAULT_THEME, isKnownTheme } from '@/lib/themes'
 
@@ -34,14 +37,12 @@ export function useLive(): void {
         useAppStore.getState().applyBootstrap(data)
       } catch (error) {
         if (cancelled) return
-        useAppStore
-          .getState()
-          .addToast('error', error instanceof Error ? error.message : 'Could not reach twatchd')
+        useAppStore.getState().addToast('error', errorMessage(error, 'Could not reach twatchd'))
       }
       if (cancelled) return
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const current = new WebSocket(`${protocol}//${window.location.host}/api/ws`)
+      const current = new WebSocket(`${protocol}//${window.location.host}${apiPaths.ws}`)
       socket = current
       setLiveSocket(current)
 
@@ -55,13 +56,13 @@ export function useLive(): void {
           const frame = JSON.parse(event.data as string) as WsFrame
           useAppStore.getState().applyFrame(frame)
           if (frame.type === 'plugins') {
-            queryClient.setQueryData(['plugins'], frame.plugins)
+            queryClient.setQueryData(queryKeys.plugins, frame.plugins)
             for (const queryKey of [
-              ['catalog-rows'],
-              ['catalog-row'],
-              ['catalog-search'],
-              ['catalog-item'],
-              ['catalog-releases'],
+              queryKeys.catalogRows,
+              queryKeys.catalogRowRoot,
+              queryKeys.catalogSearchRoot,
+              queryKeys.catalogItemRoot,
+              queryKeys.catalogReleasesRoot,
             ]) {
               void queryClient.invalidateQueries({ queryKey })
             }

@@ -19,6 +19,7 @@ import type { PartyParticipant, PartyStatus } from '@/types/party'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 import { formatTime } from '@/lib/format'
 
 import { useAppStore } from '@/store/app'
@@ -205,7 +206,7 @@ export function PartyOverlay({
       setInviteCopied(true)
       addToast('success', 'Invite link copied')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not create the invite link')
+      addToast('error', errorMessage(error, 'Could not create the invite link'))
     } finally {
       setInviteBusy(false)
     }

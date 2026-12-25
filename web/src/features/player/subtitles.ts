@@ -1,5 +1,7 @@
 import type { SubtitleTrack } from '@/types/api'
 
+import { apiPaths } from '@/lib/endpoints'
+
 const SUBTITLE_EXTENSIONS = new Set(['srt', 'ass', 'ssa', 'vtt'])
 
 export function isSubtitleFile(name: string): boolean {
@@ -204,12 +206,12 @@ export function subtitleLabel(
 }
 
 export function subtitleUrl(torrentId: number, fileIndex: number): string {
-  return `/api/subtitles/${torrentId}/${fileIndex}`
+  return apiPaths.subtitles(torrentId, fileIndex)
 }
 
 /** Original subtitle bytes (ASS/SSA/VTT/SRT) for client-side rendering. */
 export function rawSubtitleUrl(torrentId: number, fileIndex: number): string {
-  return `/api/subtitles/${torrentId}/${fileIndex}?format=raw`
+  return apiPaths.subtitles(torrentId, fileIndex, true)
 }
 
 export function subtitleExtension(name: string): string {

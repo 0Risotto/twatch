@@ -9,6 +9,7 @@ import type { QueueFile } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { apiPaths } from '@/lib/endpoints'
 import { formatBytes, formatPlaybackTimes, formatSpeed } from '@/lib/format'
 import { measureBufferAhead } from '@/lib/media/buffer'
 
@@ -546,7 +547,7 @@ export function PlayerStage({
         const snapshot = await api.prewarmFile(nextQueueFile.index)
         if (snapshot.media.playback === 'hls' && snapshot.id != null) {
           void fetchMediaMeta({ source: 'download', id: String(snapshot.id) })
-          void fetch(`/api/transcode/download/${snapshot.id}/index.m3u8`).catch(() => {})
+          void fetch(apiPaths.transcodePlaylist('download', snapshot.id)).catch(() => {})
         }
       } catch {
         prefetchedQueue.current.delete(token)

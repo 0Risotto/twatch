@@ -12,6 +12,8 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import type { LibraryEntry } from '@/types/api'
 
+import { errorMessage } from '@/lib/errors'
+
 import { Button } from '@/components/ui/Button'
 
 import { HIGHLIGHT_COLORS } from './annotationColors'
@@ -184,7 +186,7 @@ function PdfPage({
     }
 
     render().catch(reason => {
-      if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not render page')
+      if (!cancelled) setError(errorMessage(reason, 'Could not render page'))
     })
     return () => {
       cancelled = true
@@ -465,7 +467,7 @@ export const PdfReader = forwardRef<ReaderHandle, PdfReaderProps>(function PdfRe
       .catch(reason => {
         if (cancelled) return
         setLoading(false)
-        setError(reason instanceof Error ? reason.message : 'Could not open this PDF.')
+        setError(errorMessage(reason, 'Could not open this PDF.'))
       })
     return () => {
       cancelled = true

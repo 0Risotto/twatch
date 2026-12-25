@@ -34,6 +34,7 @@ import {
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { queryKeys } from '@/lib/queryKeys'
 import { readJson, writeJson } from '@/lib/storage/jsonStore'
 
 import { Button, IconButton } from '@/components/ui/Button'
@@ -121,7 +122,7 @@ export function BookPage() {
   const [params] = useSearchParams()
   const libraryId = params.get('library')
   const library = useQuery({
-    queryKey: ['library'],
+    queryKey: queryKeys.library,
     queryFn: api.library,
     staleTime: 30_000,
   })

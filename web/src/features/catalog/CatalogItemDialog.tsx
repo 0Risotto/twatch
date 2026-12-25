@@ -14,8 +14,10 @@ import type {
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 import { canPreview, fileKind, isImage } from '@/lib/fileKinds'
 import { formatBytes } from '@/lib/format'
+import { queryKeys } from '@/lib/queryKeys'
 
 import { useAppStore } from '@/store/app'
 
@@ -347,7 +349,7 @@ export function CatalogItemDialog({
   const [releaseSort, setReleaseSort] = useState<ReleaseSort>('default')
 
   const detail = useQuery({
-    queryKey: ['catalog-item', item?.pluginId, item?.type, item?.id],
+    queryKey: queryKeys.catalogItem(item?.pluginId, item?.type, item?.id),
     queryFn: () => api.catalogItem(item!.pluginId, item!.type, item!.id),
     enabled: item !== null,
     staleTime: 5 * 60_000,
@@ -387,7 +389,7 @@ export function CatalogItemDialog({
     item !== null && !detailLoadingSeries && (!hasEpisodes || episodeId !== null)
 
   const releases = useQuery({
-    queryKey: ['catalog-releases', item?.pluginId, item?.type, item?.id, episodeId],
+    queryKey: queryKeys.catalogReleases(item?.pluginId, item?.type, item?.id, episodeId),
     queryFn: () =>
       api.catalogReleases(item!.pluginId, item!.type, item!.id, episodeId ?? undefined),
     enabled: releasesEnabled,
@@ -423,7 +425,7 @@ export function CatalogItemDialog({
       addToast('success', 'Book imported into the local library')
       navigate(`/book?library=${encodeURIComponent(entry.id)}`)
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not import the book')
+      addToast('error', errorMessage(error, 'Could not import the book'))
     } finally {
       setImportingRelease(null)
     }
@@ -473,7 +475,7 @@ export function CatalogItemDialog({
       onClose()
       navigate(`/player?download=${download.id}`, { state: { from } })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not start playback')
+      addToast('error', errorMessage(error, 'Could not start playback'))
     } finally {
       setStartingRelease(null)
     }
@@ -513,7 +515,7 @@ export function CatalogItemDialog({
       addToast('success', entry?.label ? `Started ${entry.label}` : 'Download started')
       navigate('/downloads')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not start download')
+      addToast('error', errorMessage(error, 'Could not start download'))
     } finally {
       setDownloadingRelease(null)
     }
@@ -555,7 +557,7 @@ export function CatalogItemDialog({
     if (releases.isError) {
       return (
         <p className="rounded-[10px] border border-[var(--danger-soft)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]">
-          {releases.error instanceof Error ? releases.error.message : 'Could not load releases.'}
+          {errorMessage(releases.error, 'Could not load releases.')}
         </p>
       )
     }

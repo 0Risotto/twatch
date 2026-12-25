@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import type { RefObject } from 'react'
 
+import { errorMessage } from '@/lib/errors'
+
 import { readHlsPreferences, writeHlsPreferences } from './playerPreferences'
 
 export interface HlsAudioTrack {
@@ -384,7 +386,7 @@ export function useHlsPlayback(
 
     void setup().catch(error => {
       if (cancelled) return
-      fail(error instanceof Error ? error.message : 'HLS playback failed')
+      fail(errorMessage(error, 'HLS playback failed'))
     })
 
     return () => {

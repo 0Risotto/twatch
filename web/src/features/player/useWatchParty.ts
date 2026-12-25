@@ -14,6 +14,8 @@ import type {
 
 import { api } from '@/lib/api'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { apiPaths } from '@/lib/endpoints'
+import { errorMessage } from '@/lib/errors'
 import { measureBufferAhead } from '@/lib/media/buffer'
 
 import { useAppStore } from '@/store/app'
@@ -386,7 +388,7 @@ export function useWatchParty({
     }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(
-      `${protocol}//${window.location.host}/api/party/ws?code=${encodeURIComponent(code)}&clientId=${encodeURIComponent(partyClientId)}`,
+      `${protocol}//${window.location.host}${apiPaths.partyWs(code, partyClientId)}`,
     )
     wsRef.current = socket
     socket.onopen = () => {
@@ -592,10 +594,7 @@ export function useWatchParty({
       }
       addToastRef.current('success', `Watch party started · ${snapshot.code}`)
     } catch (error) {
-      addToastRef.current(
-        'error',
-        error instanceof Error ? error.message : 'Could not start watch party',
-      )
+      addToastRef.current('error', errorMessage(error, 'Could not start watch party'))
     } finally {
       setBusy(false)
     }
@@ -648,10 +647,7 @@ export function useWatchParty({
       })
       updateRoom(updated)
     } catch (error) {
-      addToastRef.current(
-        'error',
-        error instanceof Error ? error.message : 'Could not attach media to the party',
-      )
+      addToastRef.current('error', errorMessage(error, 'Could not attach media to the party'))
     } finally {
       if (attachingRef.current === snapshot.code) attachingRef.current = null
     }
@@ -680,10 +676,7 @@ export function useWatchParty({
         }
         addToastRef.current('success', `Joined watch party · ${joined.code}`)
       } catch (error) {
-        addToastRef.current(
-          'error',
-          error instanceof Error ? error.message : 'Could not join watch party',
-        )
+        addToastRef.current('error', errorMessage(error, 'Could not join watch party'))
       } finally {
         setBusy(false)
       }
@@ -715,10 +708,7 @@ export function useWatchParty({
       const state = await api.rescanPartyLocal()
       setLocalState(state)
     } catch (error) {
-      addToastRef.current(
-        'error',
-        error instanceof Error ? error.message : 'Could not rescan local files',
-      )
+      addToastRef.current('error', errorMessage(error, 'Could not rescan local files'))
     }
   }, [])
 

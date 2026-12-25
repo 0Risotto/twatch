@@ -14,7 +14,9 @@ import type {
 import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
+import { errorMessage } from '@/lib/errors'
 import { formatTime } from '@/lib/format'
+import { queryKeys } from '@/lib/queryKeys'
 
 import { useAppStore } from '@/store/app'
 import { useUiStore } from '@/store/ui'
@@ -267,7 +269,7 @@ function CatalogShelf({
   onOpen: (item: CatalogItem) => void
 }) {
   const shelf = useQuery({
-    queryKey: ['catalog-row', row.pluginId, row.id],
+    queryKey: queryKeys.catalogRow(row.pluginId, row.id),
     queryFn: () => api.catalogRow(row.pluginId, row.id, 0),
     staleTime: 5 * 60_000,
   })
@@ -302,7 +304,7 @@ function CatalogShelf({
 export function HomePage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins })
+  const plugins = useQuery({ queryKey: queryKeys.plugins, queryFn: api.plugins })
   const config = useAppStore(state => state.config)
   const setSession = useAppStore(state => state.setSession)
   const addToast = useAppStore(state => state.addToast)
@@ -312,18 +314,18 @@ export function HomePage() {
 
   const hasPlugins = (plugins.data?.length ?? 0) > 0
   const rows = useQuery({
-    queryKey: ['catalog-rows'],
+    queryKey: queryKeys.catalogRows,
     queryFn: api.catalogRows,
     enabled: hasPlugins,
     staleTime: 5 * 60_000,
   })
   const continueWatching = useQuery({
-    queryKey: ['continue-watching'],
+    queryKey: queryKeys.continueWatching,
     queryFn: api.continueWatching,
     staleTime: 0,
   })
   const libraryGroups = useQuery({
-    queryKey: ['library-groups'],
+    queryKey: queryKeys.libraryGroups,
     queryFn: api.libraryGroups,
     staleTime: 10_000,
     retry: false,
@@ -331,9 +333,9 @@ export function HomePage() {
   const continueEntries = continueWatching.data ?? []
 
   const refreshProgressQueries = () => {
-    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
-    void queryClient.invalidateQueries({ queryKey: ['history'] })
-    void queryClient.invalidateQueries({ queryKey: ['library'] })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.history })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.library })
   }
 
   const resume = async (entry: ContinueWatchingItem) => {
@@ -359,7 +361,7 @@ export function HomePage() {
       const download = await api.watchFile(file.index)
       navigate(`/player?download=${download.id}`, { state: { from: '/' } })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not resume playback')
+      addToast('error', errorMessage(error, 'Could not resume playback'))
     } finally {
       setResuming(null)
     }
@@ -390,16 +392,11 @@ export function HomePage() {
               refreshProgressQueries()
               addToast('success', 'Progress restored')
             })
-            .catch(error =>
-              addToast(
-                'error',
-                error instanceof Error ? error.message : 'Could not restore progress',
-              ),
-            )
+            .catch(error => addToast('error', errorMessage(error, 'Could not restore progress')))
         },
       })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not clear progress')
+      addToast('error', errorMessage(error, 'Could not clear progress'))
     } finally {
       setResuming(null)
     }
@@ -424,16 +421,11 @@ export function HomePage() {
               refreshProgressQueries()
               addToast('success', 'Marked as unwatched')
             })
-            .catch(error =>
-              addToast(
-                'error',
-                error instanceof Error ? error.message : 'Could not undo watched state',
-              ),
-            )
+            .catch(error => addToast('error', errorMessage(error, 'Could not undo watched state')))
         },
       })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not mark watched')
+      addToast('error', errorMessage(error, 'Could not mark watched'))
     } finally {
       setResuming(null)
     }

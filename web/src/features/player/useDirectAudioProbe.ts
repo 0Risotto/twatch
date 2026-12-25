@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { fetchMediaMeta, type MediaMetaTarget } from '@/features/player/mediaMeta'
-import { nativeAudioTracksSupported } from '@/features/player/useNativeAudioTracks'
+import { apiPaths } from '@/lib/endpoints'
 
+import { fetchMediaMeta, type MediaMetaTarget } from './mediaMeta'
 import type { PlaybackTrack } from './playbackTrack'
+import { nativeAudioTracksSupported } from './useNativeAudioTracks'
 
 export interface DirectAudioTrack {
   index: number
@@ -60,9 +61,9 @@ export function hlsUrlFor(
   if (!track.streamPath) return null
   const base =
     track.source === 'download' && track.download
-      ? `/api/transcode/download/${track.download.id}/index.m3u8`
+      ? apiPaths.transcodePlaylist('download', track.download.id)
       : track.source === 'library' && track.library
-        ? `/api/transcode/library/${encodeURIComponent(track.library.id)}/index.m3u8`
+        ? apiPaths.transcodePlaylist('library', track.library.id)
         : null
   if (!base) return null
   const params = new URLSearchParams()

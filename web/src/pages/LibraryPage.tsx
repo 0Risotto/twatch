@@ -20,8 +20,10 @@ import type { LibraryFileView, LibraryGroupView } from '@/types/library'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { springs } from '@/lib/motion'
+import { queryKeys } from '@/lib/queryKeys'
 
 import { useAppStore } from '@/store/app'
 
@@ -176,7 +178,7 @@ export function LibraryPage() {
   const [clearingHistory, setClearingHistory] = useState(false)
   const downloadSignatureRef = useRef('')
   const library = useQuery({
-    queryKey: ['library-groups'],
+    queryKey: queryKeys.libraryGroups,
     queryFn: api.libraryGroups,
     staleTime: 0,
   })
@@ -200,10 +202,10 @@ export function LibraryPage() {
     }
     if (downloadSignatureRef.current === downloadSignature) return
     downloadSignatureRef.current = downloadSignature
-    void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
-    void queryClient.invalidateQueries({ queryKey: ['library'] })
-    void queryClient.invalidateQueries({ queryKey: ['history'] })
-    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.library })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.history })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
   }, [downloadSignature, queryClient])
 
   const groups = useMemo(() => library.data?.groups ?? [], [library.data])
@@ -365,7 +367,7 @@ export function LibraryPage() {
       }
       navigate(`/player?download=${download.id}`, { state: { from: '/library' } })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not resume playback')
+      addToast('error', errorMessage(error, 'Could not resume playback'))
     } finally {
       setHistoryBusy(null)
     }
@@ -384,10 +386,10 @@ export function LibraryPage() {
   }
 
   const refreshHistoryQueries = () => {
-    void queryClient.invalidateQueries({ queryKey: ['library-groups'] })
-    void queryClient.invalidateQueries({ queryKey: ['library'] })
-    void queryClient.invalidateQueries({ queryKey: ['history'] })
-    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.library })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.history })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
   }
 
   const clearHistory = async () => {
@@ -406,7 +408,7 @@ export function LibraryPage() {
             : `Cleared ${report.deleted} history entries`,
       )
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not clear history')
+      addToast('error', errorMessage(error, 'Could not clear history'))
     } finally {
       setClearingHistory(false)
     }
@@ -417,10 +419,10 @@ export function LibraryPage() {
     setScanning(true)
     try {
       const data = await api.rescanLibrary()
-      await queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
       addToast('success', `Library refreshed · ${data.length} files`)
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not scan the library')
+      addToast('error', errorMessage(error, 'Could not scan the library'))
     } finally {
       setScanning(false)
     }
@@ -431,10 +433,10 @@ export function LibraryPage() {
     setRefreshingThumbnails(true)
     try {
       await api.refreshLibraryThumbnails()
-      await queryClient.invalidateQueries({ queryKey: ['library-groups'] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
       addToast('success', 'Thumbnails refreshed')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not refresh thumbnails')
+      addToast('error', errorMessage(error, 'Could not refresh thumbnails'))
     } finally {
       setRefreshingThumbnails(false)
     }
@@ -485,7 +487,7 @@ export function LibraryPage() {
       }
 
       if (deletedIds.length > 0) {
-        queryClient.setQueryData(['library-groups'], (current: typeof library.data) => {
+        queryClient.setQueryData(queryKeys.libraryGroups, (current: typeof library.data) => {
           if (!current) return current
           let removedSize = 0
           let removedFiles = 0
@@ -514,9 +516,9 @@ export function LibraryPage() {
           }
         })
       }
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
-      void queryClient.invalidateQueries({ queryKey: ['history'] })
-      void queryClient.invalidateQueries({ queryKey: ['continue-watching'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.library })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.history })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
       if (track?.source === 'library' && track.library && deletedIds.includes(track.library.id)) {
         deactivate()
       }
@@ -541,7 +543,7 @@ export function LibraryPage() {
         )
       }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not remove items')
+      addToast('error', errorMessage(error, 'Could not remove items'))
     } finally {
       setDeleting(false)
     }
@@ -727,7 +729,7 @@ export function LibraryPage() {
         <EmptyState
           icon={<LibraryBig className="size-6" />}
           title="Could not read the library"
-          description={library.error instanceof Error ? library.error.message : 'Try rescanning.'}
+          description={errorMessage(library.error, 'Try rescanning.')}
           action={
             <Button variant="secondary" onClick={() => void rescan()}>
               Rescan

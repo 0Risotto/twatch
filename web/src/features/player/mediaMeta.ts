@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/core/guards'
+import { apiPaths } from '@/lib/endpoints'
 
 export type TranscodeSource = 'download' | 'library'
 
@@ -37,7 +38,7 @@ function cacheKey(target: MediaMetaTarget): string {
 }
 
 export function transcodeMetaUrl(source: TranscodeSource, id: string | number): string {
-  return `/api/transcode/${source}/${encodeURIComponent(String(id))}/meta`
+  return apiPaths.transcodeMeta(source, id)
 }
 
 export function parseTranscodeMetaTarget(source: string | null): MediaMetaTarget | null {

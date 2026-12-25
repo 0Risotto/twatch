@@ -6,6 +6,7 @@ import { Copy, Highlighter, Loader2, StickyNote, X } from 'lucide-react'
 import type { LibraryEntry } from '@/types/api'
 
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 
 import { Button } from '@/components/ui/Button'
 
@@ -212,7 +213,7 @@ export const EpubReader = forwardRef<ReaderHandle, EpubReaderProps>(function Epu
     load().catch(reason => {
       if (cancelled) return
       setLoading(false)
-      setError(reason instanceof Error ? reason.message : 'Could not open this EPUB.')
+      setError(errorMessage(reason, 'Could not open this EPUB.'))
     })
 
     return () => {

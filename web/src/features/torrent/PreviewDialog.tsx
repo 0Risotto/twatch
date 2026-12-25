@@ -7,6 +7,7 @@ import type { FileSnapshot, SessionSnapshot } from '@/types/api'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorMessage } from '@/lib/errors'
 import { canPreview, fileKind, isAudio, isImage } from '@/lib/fileKinds'
 import { formatBytes, pluralize } from '@/lib/format'
 
@@ -94,7 +95,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
       })
       .catch(reason => {
         if (cancelled) return
-        setError(reason instanceof Error ? reason.message : 'Could not load torrent')
+        setError(errorMessage(reason, 'Could not load torrent'))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -113,7 +114,7 @@ export function PreviewDialog({ target, onClose, onOpen }: PreviewDialogProps) {
       onClose()
       navigate(`/player?download=${download.id}`, { state: { from } })
     } catch (reason) {
-      addToast('error', reason instanceof Error ? reason.message : 'Could not start playback')
+      addToast('error', errorMessage(reason, 'Could not start playback'))
       setWatching(null)
     }
   }

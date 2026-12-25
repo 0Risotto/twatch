@@ -10,6 +10,7 @@ import type { DownloadSnapshot, FileSnapshot } from '@/types/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { STORAGE_KEYS } from '@/lib/config/storageKeys'
+import { errorMessage } from '@/lib/errors'
 import { canPreview, fileKind, previewLabel } from '@/lib/fileKinds'
 import { formatBytes, pluralize } from '@/lib/format'
 
@@ -87,7 +88,7 @@ export function TorrentPage() {
       setSession(next)
     } catch (error) {
       if (previous) setSession(previous)
-      addToast('error', error instanceof Error ? error.message : 'Could not update selection')
+      addToast('error', errorMessage(error, 'Could not update selection'))
     }
   }
 
@@ -124,7 +125,7 @@ export function TorrentPage() {
       addToast('info', 'Preparing stream — the player will start as soon as pieces arrive.')
       navigate(`/player?download=${download.id}`, { state: { from: '/torrent' } })
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not start stream')
+      addToast('error', errorMessage(error, 'Could not start stream'))
     } finally {
       setBusy(null)
     }
@@ -144,7 +145,7 @@ export function TorrentPage() {
       )
       navigate('/downloads')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not start download')
+      addToast('error', errorMessage(error, 'Could not start download'))
     } finally {
       setBusy(null)
     }
@@ -162,7 +163,7 @@ export function TorrentPage() {
         addToast('success', `Deleted ${pluralize(report.deleted, 'file')}`)
       }
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not delete files')
+      addToast('error', errorMessage(error, 'Could not delete files'))
     } finally {
       setBusy(null)
     }
@@ -177,7 +178,7 @@ export function TorrentPage() {
       setRenameTarget(null)
       addToast('success', 'File renamed')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not rename file')
+      addToast('error', errorMessage(error, 'Could not rename file'))
     } finally {
       setBusy(null)
     }
@@ -189,7 +190,7 @@ export function TorrentPage() {
       setSession(null)
       navigate('/')
     } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Could not close session')
+      addToast('error', errorMessage(error, 'Could not close session'))
     }
   }
 
