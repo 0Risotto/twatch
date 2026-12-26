@@ -10,8 +10,8 @@ afterEach(cleanup)
 describe('ReleaseNotes', () => {
   it('sorts bundled notes newest first and includes the current release', () => {
     expect(RELEASE_NOTES.length).toBeGreaterThan(1)
-    expect(RELEASE_NOTES[0]?.version).toBe('0.5.4')
-    expect(RELEASE_NOTES.some(note => note.version === '0.5.4')).toBe(true)
+    expect(RELEASE_NOTES[0]?.version).toBe('0.5.5')
+    expect(RELEASE_NOTES.some(note => note.version === '0.5.5')).toBe(true)
     const versions = RELEASE_NOTES.map(note => note.version)
     expect(versions).toEqual(
       [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
@@ -19,32 +19,32 @@ describe('ReleaseNotes', () => {
   })
 
   it('expands the installed release by default and toggles older releases', () => {
-    render(<ReleaseNotes currentVersion="0.5.4" />)
+    render(<ReleaseNotes currentVersion="0.5.5" />)
 
-    const current = screen.getByRole('button', { name: /v0\.5\.4/ })
+    const current = screen.getByRole('button', { name: /v0\.5\.5/ })
     expect(current).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Installed')).toBeInTheDocument()
     expect(
-      screen.getByText(/This release hardens the new download-folder layout/),
+      screen.getByText(/This release fixes library entries lingering after media files/),
     ).toBeInTheDocument()
-    expect(document.querySelector('strong')?.textContent).toBe('Consistent torrent folders')
+    expect(document.querySelector('strong')?.textContent).toBe('Automatic library reconciliation')
 
-    const previous = screen.getByRole('button', { name: /v0\.5\.3/ })
+    const previous = screen.getByRole('button', { name: /v0\.5\.4/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     expect(
-      screen.queryByText(/This release makes download deletion safer and adds quick watchlist/),
+      screen.queryByText(/This release hardens the new download-folder layout/),
     ).not.toBeInTheDocument()
 
     fireEvent.click(previous)
     expect(previous).toHaveAttribute('aria-expanded', 'true')
     expect(
-      screen.getByText(/This release makes download deletion safer and adds quick watchlist/),
+      screen.getByText(/This release hardens the new download-folder layout/),
     ).toBeInTheDocument()
     expect(current).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('renders links as safe external links without raw markdown', () => {
-    render(<ReleaseNotes currentVersion="0.5.4" />)
+    render(<ReleaseNotes currentVersion="0.5.5" />)
 
     const links = screen.getAllByRole('link')
     expect(links.length).toBeGreaterThan(0)
