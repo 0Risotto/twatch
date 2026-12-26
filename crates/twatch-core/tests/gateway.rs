@@ -329,9 +329,23 @@ impl HistoryPort for MockHistory {
 
     fn mark_deleted(&self, url: &str, file_name: &str) {
         let mut entries = self.entries.lock().unwrap();
-        if let Some(entry) = entries.iter_mut().find(|entry| entry.url == url) {
-            entry.watched_files.retain(|name| name != file_name);
-            entry.downloaded_files.retain(|name| name != file_name);
+        let mut remove_index = None;
+        for (index, entry) in entries.iter_mut().enumerate() {
+            if entry.url == url {
+                entry.watched_files.retain(|name| name != file_name);
+                entry.downloaded_files.retain(|name| name != file_name);
+                entry.progress.remove(file_name);
+                if entry.watched_files.is_empty()
+                    && entry.downloaded_files.is_empty()
+                    && entry.progress.is_empty()
+                {
+                    remove_index = Some(index);
+                }
+                break;
+            }
+        }
+        if let Some(index) = remove_index {
+            entries.remove(index);
         }
     }
 
@@ -1038,6 +1052,27 @@ async fn remove_download_with_files_deletes_saved_file() {
 
     assert!(!path.exists());
     assert!(gateway.downloads().is_empty());
+}
+
+#[tokio::test]
+async fn remove_stream_with_files_finds_torrent_folder_without_subfolder_metadata() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gateway.tick();
+    // Stream entries historically left output_subfolder unset while the engine
+    // wrote the file under the torrent-name folder.
+    let path = dir.join("downloads").join("Mock Torrent").join("one.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"data").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(1)).await.unwrap();
+
+    assert!(!path.exists());
+    assert!(gateway.downloads().is_empty());
+    assert!(gateway.history().is_empty());
 }
 
 #[tokio::test]

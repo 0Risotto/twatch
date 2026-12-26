@@ -422,8 +422,11 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
         for name in entry.progress.keys() {
             names.insert(name.clone());
         }
+        // Entries with no watched/downloaded/progress files are preview-only
+        // or became empty after their downloaded files were deleted.  They
+        // should not reappear as ghost library cards.
         if names.is_empty() {
-            names.insert(entry.torrent_name.clone());
+            continue;
         }
 
         let mut created_history_group: Option<String> = None;

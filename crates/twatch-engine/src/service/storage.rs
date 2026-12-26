@@ -236,7 +236,8 @@ impl HistoryPort for RealStorage {
 
     fn mark_deleted(&self, url: &str, file_name: &str) {
         let mut state = super::lock_state(&self.state);
-        for e in &mut state.data.history {
+        let mut remove_index = None;
+        for (index, e) in state.data.history.iter_mut().enumerate() {
             if same_torrent(&e.url, url) {
                 e.watched_files.retain(|f| f != file_name);
                 e.downloaded_files.retain(|f| f != file_name);
@@ -247,8 +248,17 @@ impl HistoryPort for RealStorage {
                 if e.downloaded_files.is_empty() {
                     e.downloaded = false;
                 }
+                if e.watched_files.is_empty()
+                    && e.downloaded_files.is_empty()
+                    && e.progress.is_empty()
+                {
+                    remove_index = Some(index);
+                }
                 break;
             }
+        }
+        if let Some(index) = remove_index {
+            state.data.history.remove(index);
         }
         log_save_error(state.save());
     }

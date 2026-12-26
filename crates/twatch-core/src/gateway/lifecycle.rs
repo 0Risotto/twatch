@@ -1,4 +1,4 @@
-use super::files::safe_child_path;
+use super::files::download_output_candidates;
 use super::*;
 use crate::domain::common::routes;
 
@@ -616,25 +616,29 @@ impl Gateway {
         let info = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             downloads.iter().find(|entry| entry.id == id).map(|entry| {
-                (entry.url.clone(), entry.file_names.clone(), entry.output_subfolder.clone())
+                (
+                    entry.url.clone(),
+                    entry.torrent_name.clone(),
+                    entry.file_names.clone(),
+                    entry.output_subfolder.clone(),
+                )
             })
         };
-        let Some((url, file_names, output_subfolder)) = info else {
+        let Some((url, torrent_name, file_names, output_subfolder)) = info else {
             return Ok(());
         };
         let config = self.config();
-        let roots = [&config.download_dir, &config.session_path];
         let mut deleted = Vec::new();
         for name in &file_names {
             let mut removed = false;
-            for root in roots {
-                let root = match &output_subfolder {
-                    Some(folder) => root.join(folder),
-                    None => root.clone(),
-                };
-                let Some(path) = safe_child_path(&root, name) else {
-                    continue;
-                };
+            let candidates = download_output_candidates(
+                &config.download_dir,
+                &config.session_path,
+                &torrent_name,
+                std::slice::from_ref(name),
+                output_subfolder.as_deref(),
+            );
+            for path in candidates {
                 if !path.is_file() {
                     continue;
                 }

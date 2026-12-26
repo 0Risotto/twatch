@@ -1840,6 +1840,17 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
         downloaded_files: Vec::new(),
         progress: remote_progress,
     });
+    history.0.lock().unwrap().push(HistoryEntry {
+        url: "magnet:?xt=urn:btih:empty-preview".into(),
+        custom_name: None,
+        torrent_name: "Preview.Only.2025.1080p".into(),
+        added_at: 1_700_000_000,
+        watched: false,
+        watched_files: Vec::new(),
+        downloaded: false,
+        downloaded_files: Vec::new(),
+        progress: BTreeMap::new(),
+    });
     let store = Arc::new(JsonGatewayStore::new(config_dir.clone()));
     let gateway =
         Gateway::new(config, Arc::new(MockTorrent), history, Arc::new(MockSpawner), store);

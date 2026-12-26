@@ -76,6 +76,28 @@ fn rename_persists() {
 }
 
 #[test]
+fn mark_deleted_prunes_entries_once_no_files_remain() {
+    let tmp = std::env::temp_dir().join("twatch_test_storage_mark_deleted");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let s = test_storage(&tmp, "deleted.json");
+
+    s.add_entry("magnet:a", "A");
+    s.mark_downloaded("magnet:a", "one.mkv");
+    s.mark_watched("magnet:a", "one.mkv");
+    s.mark_deleted("magnet:a", "one.mkv");
+    assert!(s.history().is_empty());
+
+    s.add_entry("magnet:b", "B");
+    s.mark_downloaded("magnet:b", "one.mkv");
+    s.mark_downloaded("magnet:b", "two.mkv");
+    s.mark_deleted("magnet:b", "one.mkv");
+    assert_eq!(s.history().len(), 1);
+    assert_eq!(s.history()[0].downloaded_files, vec!["two.mkv".to_string()]);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
 fn remove_entry_shrinks_list() {
     let tmp = std::env::temp_dir().join("twatch_test_storage_remove");
     let _ = std::fs::remove_dir_all(&tmp);

@@ -40,6 +40,35 @@ impl Gateway {
         Ok(())
     }
 
+    /// Remove references to a deleted local file from every history entry and
+    /// prune entries that no longer reference any watched/downloaded file.
+    pub(super) fn forget_history_file(&self, file_name: &str) {
+        let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+        let matches: Vec<(String, String)> = self
+            .history
+            .history()
+            .into_iter()
+            .flat_map(|entry| {
+                let mut keys = std::collections::BTreeSet::new();
+                for name in entry
+                    .watched_files
+                    .iter()
+                    .chain(entry.downloaded_files.iter())
+                    .chain(entry.progress.keys())
+                {
+                    let other = name.rsplit(['/', '\\']).next().unwrap_or(name);
+                    if name == file_name || other == base {
+                        keys.insert(name.clone());
+                    }
+                }
+                keys.into_iter().map(move |key| (entry.url.clone(), key)).collect::<Vec<_>>()
+            })
+            .collect();
+        for (url, key) in matches {
+            self.history.mark_deleted(&url, &key);
+        }
+    }
+
     /// Remove several history entries, collecting missing/failed URLs.
     #[must_use]
     pub fn delete_history_entries(&self, urls: &[String]) -> DeleteReport {

@@ -20,6 +20,46 @@ pub(super) fn safe_child_path(root: &Path, relative: &str) -> Option<PathBuf> {
     (components > 0).then_some(path)
 }
 
+/// Candidate on-disk locations for a download entry's files.  Stream entries
+/// may store a bare file name while the torrent engine writes under a
+/// `torrent_name` folder, so include that folder as a fallback when no explicit
+/// output subfolder was recorded.
+pub(super) fn download_output_candidates(
+    download_dir: &Path,
+    session_path: &Path,
+    torrent_name: &str,
+    file_names: &[String],
+    output_subfolder: Option<&str>,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for root in [download_dir, session_path] {
+        let base = match output_subfolder {
+            Some(folder) => root.join(folder),
+            None => root.to_path_buf(),
+        };
+        for name in file_names {
+            if let Some(path) = safe_child_path(&base, name)
+                && !candidates.contains(&path)
+            {
+                candidates.push(path);
+            }
+        }
+        if output_subfolder.is_none() && !torrent_name.trim().is_empty() {
+            let Some(folder) = safe_child_path(root, torrent_name) else {
+                continue;
+            };
+            for name in file_names {
+                if let Some(path) = safe_child_path(&folder, name)
+                    && !candidates.contains(&path)
+                {
+                    candidates.push(path);
+                }
+            }
+        }
+    }
+    candidates
+}
+
 fn renamed_relative_path(old_name: &str, new_name: &str) -> String {
     match old_name.rsplit_once('/') {
         Some((parent, _)) if !parent.is_empty() => format!("{parent}/{new_name}"),
@@ -90,6 +130,9 @@ impl Gateway {
             }
             drop(guard);
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
+            for name in &removed_names {
+                self.forget_history_file(name);
+            }
             let mut downloads_changed = false;
             {
                 let mut downloads = self.downloads.write().unwrap_or_else(|e| e.into_inner());

@@ -1,6 +1,6 @@
 //! Local media discovery for the completed-downloads root.
 
-use super::files::safe_child_path;
+use super::files::download_output_candidates;
 use super::*;
 use crate::domain::common::hash::Fnv1a64;
 use crate::domain::common::routes;
@@ -43,26 +43,20 @@ impl Gateway {
     #[must_use]
     pub fn download_file_path(&self, id: u64) -> Option<PathBuf> {
         let config = self.config();
-        let (file_names, output_subfolder) = {
+        let (torrent_name, file_names, output_subfolder) = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
             let entry = downloads.iter().find(|entry| entry.id.raw() == id)?;
-            (entry.file_names.clone(), entry.output_subfolder.clone())
+            (entry.torrent_name.clone(), entry.file_names.clone(), entry.output_subfolder.clone())
         };
-        for root in [&config.download_dir, &config.session_path] {
-            let base = match &output_subfolder {
-                Some(folder) => root.join(folder),
-                None => root.clone(),
-            };
-            for name in &file_names {
-                let Some(path) = safe_child_path(&base, name) else {
-                    continue;
-                };
-                if path.is_file() {
-                    return Some(path);
-                }
-            }
-        }
-        None
+        download_output_candidates(
+            &config.download_dir,
+            &config.session_path,
+            &torrent_name,
+            &file_names,
+            output_subfolder.as_deref(),
+        )
+        .into_iter()
+        .find(|path| path.is_file())
     }
 
     /// Delete one indexed library file from its cache or downloads root.
@@ -82,6 +76,7 @@ impl Gateway {
         prune_empty_parents(&file.path, root);
         self.forget_library_file(id);
         self.clear_local_progress(id);
+        self.forget_history_file(&file.entry.name);
 
         let stale_stream = routes::library_stream_path(id);
         let cleared = {

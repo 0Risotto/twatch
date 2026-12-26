@@ -128,6 +128,24 @@ describe('DownloadsPage', () => {
     expect(screen.getByText('1.4 KB')).toBeInTheDocument()
   })
 
+  it('deletes a completed download with files and refreshes library queries', async () => {
+    vi.mocked(api.libraryGroups).mockResolvedValue({
+      groups: [],
+      filesCount: 0,
+      totalSize: 0,
+      thumbnailVersion: 1,
+    })
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
+    const card = document.querySelector('[data-download-id="1"]') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: 'Remove from activity' }))
+    expect(await screen.findByRole('heading', { name: 'Remove download?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete files' }))
+
+    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(1, { deleteFiles: true }))
+    await waitFor(() => expect(api.libraryGroups).toHaveBeenCalledTimes(2))
+  })
+
   it('opens a matched completed download without waiting for another library lookup', async () => {
     vi.mocked(api.library).mockResolvedValue([])
     vi.mocked(api.libraryGroups).mockResolvedValue({

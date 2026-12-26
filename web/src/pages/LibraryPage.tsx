@@ -420,6 +420,9 @@ export function LibraryPage() {
     try {
       const data = await api.rescanLibrary()
       await queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogSearchRoot })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogItemRoot })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogReleasesRoot })
       addToast('success', `Library refreshed · ${data.length} files`)
     } catch (error) {
       addToast('error', errorMessage(error, 'Could not scan the library'))
@@ -519,6 +522,9 @@ export function LibraryPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.library })
       void queryClient.invalidateQueries({ queryKey: queryKeys.history })
       void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogSearchRoot })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogItemRoot })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogReleasesRoot })
       if (track?.source === 'library' && track.library && deletedIds.includes(track.library.id)) {
         deactivate()
       }

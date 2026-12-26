@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDownToLine,
   Captions,
@@ -421,6 +421,7 @@ function DownloadCard({
 type SortMode = 'default' | 'largest' | 'fastest' | 'name'
 
 export function DownloadsPage() {
+  const queryClient = useQueryClient()
   const downloads = useAppStore(state => state.downloads)
   const seedAfterCompletion = useAppStore(state => state.config?.seedAfterCompletion ?? true)
   const libraryGroups = useQuery({
@@ -554,6 +555,16 @@ export function DownloadsPage() {
     }
   }
 
+  const refreshAfterRemoval = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.libraryGroups })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.library })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.history })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.catalogSearchRoot })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.catalogItemRoot })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.catalogReleasesRoot })
+  }
+
   const confirmRemove = async (deleteFiles: boolean) => {
     if (!removeTarget || removeBusy) return
     const target = removeTarget
@@ -561,6 +572,7 @@ export function DownloadsPage() {
     try {
       await api.removeDownload(target.id, deleteFiles ? { deleteFiles: true } : undefined)
       removeDownload(target.id)
+      refreshAfterRemoval()
       setRemoveTarget(null)
       addToast(
         'success',
@@ -637,6 +649,7 @@ export function DownloadsPage() {
       }
       const removed = removedIds.length
       if (removedIds.length > 0) {
+        refreshAfterRemoval()
         setSelectedIds(current => {
           const next = new Set(current)
           for (const id of removedIds) next.delete(id)
