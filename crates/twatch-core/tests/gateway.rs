@@ -25,10 +25,13 @@ use twatch_core::gateway::{
 
 struct MockTorrent {
     file_names: (String, String),
+    single_file: bool,
     stats: Mutex<TorrentStats>,
     completed: Mutex<bool>,
     stream_adds: Mutex<Vec<usize>>,
+    stream_dirs: Mutex<Vec<Option<PathBuf>>>,
     started: Mutex<Vec<Vec<usize>>>,
+    download_dirs: Mutex<Vec<PathBuf>>,
     removed: Mutex<bool>,
     updated: Mutex<Vec<Vec<usize>>>,
     pauses: Mutex<usize>,
@@ -39,6 +42,7 @@ impl MockTorrent {
     fn new() -> Self {
         Self {
             file_names: ("one.bin".into(), "two.bin".into()),
+            single_file: false,
             stats: Mutex::new(TorrentStats {
                 progress: 0.5,
                 download_speed: 1024 * 1024,
@@ -50,7 +54,9 @@ impl MockTorrent {
             }),
             completed: Mutex::new(false),
             stream_adds: Mutex::new(Vec::new()),
+            stream_dirs: Mutex::new(Vec::new()),
             started: Mutex::new(Vec::new()),
+            download_dirs: Mutex::new(Vec::new()),
             removed: Mutex::new(false),
             updated: Mutex::new(Vec::new()),
             pauses: Mutex::new(0),
@@ -63,18 +69,23 @@ impl MockTorrent {
         torrent.file_names = ("one.mkv".into(), "two.mp4".into());
         torrent
     }
+
+    fn with_single_file() -> Self {
+        let mut torrent = Self::new();
+        torrent.single_file = true;
+        torrent
+    }
 }
 
 #[async_trait]
 impl TorrentPort for MockTorrent {
     async fn preview(&self, _url: &str) -> Result<TorrentInfo> {
-        Ok(TorrentInfo {
-            name: "Mock Torrent".into(),
-            files: vec![
-                TorrentFile { index: 0, name: self.file_names.0.clone(), size: 1_000 },
-                TorrentFile { index: 1, name: self.file_names.1.clone(), size: 1_000 },
-            ],
-        })
+        let mut files =
+            vec![TorrentFile { index: 0, name: self.file_names.0.clone(), size: 1_000 }];
+        if !self.single_file {
+            files.push(TorrentFile { index: 1, name: self.file_names.1.clone(), size: 1_000 });
+        }
+        Ok(TorrentInfo { name: "Mock Torrent".into(), files })
     }
 
     async fn download(&self, _url: &str, _file_idx: usize) -> Result<TorrentId> {
@@ -88,6 +99,19 @@ impl TorrentPort for MockTorrent {
         _extra_indices: &[usize],
     ) -> Result<TorrentId> {
         self.stream_adds.lock().unwrap().push(file_idx);
+        self.stream_dirs.lock().unwrap().push(None);
+        Ok(TorrentId::new(7))
+    }
+
+    async fn download_with_extra_to_folder(
+        &self,
+        _url: &str,
+        file_idx: usize,
+        _extra_indices: &[usize],
+        dir: &Path,
+    ) -> Result<TorrentId> {
+        self.stream_adds.lock().unwrap().push(file_idx);
+        self.stream_dirs.lock().unwrap().push(Some(dir.to_path_buf()));
         Ok(TorrentId::new(7))
     }
 
@@ -95,9 +119,10 @@ impl TorrentPort for MockTorrent {
         &self,
         _url: &str,
         indices: &[usize],
-        _dir: &Path,
+        dir: &Path,
     ) -> Result<TorrentId> {
         self.started.lock().unwrap().push(indices.to_vec());
+        self.download_dirs.lock().unwrap().push(dir.to_path_buf());
         Ok(TorrentId::new(7))
     }
 
@@ -1136,7 +1161,8 @@ async fn new_downloads_use_managed_media_folder_and_delete_it_completely() {
 #[tokio::test]
 async fn shared_batch_folder_is_kept_until_the_last_download_is_deleted() {
     let dir = temp_dir();
-    let gateway = gateway(&dir);
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
     gateway.preview("magnet:test").await.unwrap();
     let entries = gateway.download_files(&[0, 1]).unwrap();
     let saved: serde_json::Value = serde_json::from_str(
@@ -1153,9 +1179,138 @@ async fn shared_batch_folder_is_kept_until_the_last_download_is_deleted() {
     assert!(!folder.join("one.bin").exists());
     assert!(folder.join("two.bin").exists());
     assert!(folder.join("notes.txt").exists());
+    assert_eq!(gateway.downloads().len(), 1);
+    assert_eq!(gateway.downloads()[0].id, entries[1].id);
+    assert!(!*torrent.removed.lock().unwrap());
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
 
     gateway.remove_download_with_files(DownloadId::new(entries[1].id)).await.unwrap();
     assert!(!folder.exists());
+    assert!(gateway.downloads().is_empty());
+    assert_eq!(*torrent.pauses.lock().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn new_stream_and_batch_download_share_the_same_managed_folder() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    gateway.preview("magnet:test").await.unwrap();
+    gateway.watch_file(0).unwrap();
+    gateway.download_files(&[1]).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let entries = saved.as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let stream_folder = entries[0]["output_subfolder"].as_str().unwrap();
+    assert!(stream_folder.starts_with("media/Mock Torrent ["));
+    assert_eq!(entries[1]["output_subfolder"].as_str(), Some(stream_folder));
+    let expected = gateway.config().download_dir.join(stream_folder);
+    assert_eq!(torrent.stream_dirs.lock().unwrap().last().cloned(), Some(Some(expected.clone())));
+    assert_eq!(torrent.download_dirs.lock().unwrap().last(), Some(&expected));
+}
+
+#[tokio::test]
+async fn legacy_stream_folder_is_reused_by_new_transactions_for_the_same_torrent() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::new());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        json!([{
+            "id": 2,
+            "url": "magnet:test",
+            "torrent_name": "Mock Torrent",
+            "label": "one.bin",
+            "file_names": ["one.bin"],
+            "total_size": 1_000,
+            "downloaded": 1_000,
+            "progress": 1.0,
+            "is_streaming": true,
+            "state": "completed",
+            "file_index": 0,
+            "file_indices": [],
+            "output_subfolder": null,
+            "queue": [],
+            "subtitles": []
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    gateway.restore_downloads();
+    gateway.preview("magnet:test").await.unwrap();
+    let new_entry = gateway.watch_file(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let new_saved = saved
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"].as_u64() == Some(new_entry.id))
+        .unwrap();
+    assert_eq!(new_saved["output_subfolder"].as_str(), Some("Mock Torrent"));
+    assert_eq!(
+        torrent.stream_dirs.lock().unwrap().last().cloned(),
+        Some(Some(gateway.config().download_dir.join("Mock Torrent")))
+    );
+}
+
+#[tokio::test]
+async fn legacy_single_file_layout_is_reused_by_new_downloads() {
+    let dir = temp_dir();
+    let torrent = Arc::new(MockTorrent::with_single_file());
+    let gateway = gateway_with_torrent(&dir, torrent.clone());
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        json!([{
+            "id": 2,
+            "url": "magnet:test",
+            "torrent_name": "Mock Torrent",
+            "label": "one.bin",
+            "file_names": ["one.bin"],
+            "total_size": 1_000,
+            "downloaded": 1_000,
+            "progress": 1.0,
+            "is_streaming": true,
+            "state": "completed",
+            "file_index": 0,
+            "file_indices": [],
+            "output_subfolder": null,
+            "queue": [],
+            "subtitles": []
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    gateway.restore_downloads();
+    gateway.preview("magnet:test").await.unwrap();
+    let snapshots = gateway.download_files(&[0]).unwrap();
+    let new_id = snapshots[0].id;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    gateway.tick();
+
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let new_saved = saved
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"].as_u64() == Some(new_id))
+        .unwrap();
+    assert!(new_saved["output_subfolder"].is_null());
+    assert_eq!(torrent.download_dirs.lock().unwrap().last(), Some(&gateway.config().download_dir));
 }
 
 #[tokio::test]

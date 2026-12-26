@@ -7,6 +7,28 @@ use super::*;
 impl Gateway {
     // ── Downloads ────────────────────────────────────────────────────
 
+    /// Pick the output folder for a new transfer of `url`.  If another
+    /// entry already uses this torrent, mirror its layout so every handle for
+    /// the same info hash points at the same on-disk folder.  Only brand-new
+    /// torrents adopt the managed `media/...` layout; legacy entries keep
+    /// working without splitting streams and downloads across folders.
+    fn transfer_output_subfolder(
+        &self,
+        url: &str,
+        torrent_name: &str,
+        legacy_subfolder: Option<String>,
+    ) -> Option<String> {
+        let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+        let existing = downloads
+            .iter()
+            .find(|entry| same_torrent(&entry.url, url) && entry.torrent_id.is_some())
+            .or_else(|| downloads.iter().find(|entry| same_torrent(&entry.url, url)));
+        match existing {
+            Some(entry) => entry.output_subfolder.clone().or(legacy_subfolder),
+            None => Some(managed_output_subfolder(url, torrent_name)),
+        }
+    }
+
     /// Start downloading one file for streaming.
     pub fn watch_file(&self, index: usize) -> GatewayResult<DownloadSnapshot> {
         self.open_stream(index, false)
@@ -20,15 +42,17 @@ impl Gateway {
     }
 
     fn open_stream(&self, index: usize, prewarm: bool) -> GatewayResult<DownloadSnapshot> {
-        let (url, torrent_name, file, subtitles, queue) = {
+        let (url, torrent_name, file, subtitles, queue, legacy_subfolder) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let file = session.files.get(index).ok_or(GatewayError::FileNotFound)?.clone();
             let subtitles = collect_subtitles(&session.files);
             let queue = playable_queue(&session.files);
-            (session.url.clone(), session.name.clone(), file, subtitles, queue)
+            let legacy_subfolder = (session.files.len() > 1).then(|| session.name.clone());
+            (session.url.clone(), session.name.clone(), file, subtitles, queue, legacy_subfolder)
         };
-        let managed_subfolder = managed_output_subfolder(&url, &torrent_name);
+        let output_subfolder =
+            self.transfer_output_subfolder(&url, &torrent_name, legacy_subfolder);
         // Opening the same file again should reuse the live stream instead of
         // creating a second download, a second torrent handle, and a second
         // ffmpeg transcode for the same media.  Renewing the lease also
@@ -287,7 +311,7 @@ impl Gateway {
             error: None,
             file_index: file.index,
             file_indices: Vec::new(),
-            output_subfolder: Some(managed_subfolder.clone()),
+            output_subfolder: output_subfolder.clone(),
             queue,
             resume_position,
             lookahead_file_index,
@@ -302,7 +326,7 @@ impl Gateway {
             self.persist_downloads();
         }
 
-        self.spawn_stream_add(id, url, file.index, extra_indices, Some(managed_subfolder));
+        self.spawn_stream_add(id, url, file.index, extra_indices, output_subfolder);
 
         Ok(snapshot)
     }
@@ -320,7 +344,7 @@ impl Gateway {
         let config = self.config();
         let download_dir = config.download_dir.clone();
         let cache_dir = config.session_path.clone();
-        let (url, torrent_name, files, subtitles) = {
+        let (url, torrent_name, files, subtitles, legacy_subfolder) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let files: Vec<TorrentFile> =
@@ -328,11 +352,21 @@ impl Gateway {
             if files.is_empty() {
                 return Err(GatewayError::NoMatchingFiles);
             }
-            (session.url.clone(), session.name.clone(), files, collect_subtitles(&session.files))
+            let legacy_subfolder = (session.files.len() > 1).then(|| session.name.clone());
+            (
+                session.url.clone(),
+                session.name.clone(),
+                files,
+                collect_subtitles(&session.files),
+                legacy_subfolder,
+            )
         };
-        let managed_subfolder = managed_output_subfolder(&url, &torrent_name);
-        let output_dir = download_dir.join(&managed_subfolder);
-        let output_subfolder = Some(managed_subfolder);
+        let output_subfolder =
+            self.transfer_output_subfolder(&url, &torrent_name, legacy_subfolder);
+        let output_dir = match &output_subfolder {
+            Some(folder) => download_dir.join(folder),
+            None => download_dir.clone(),
+        };
 
         let mut snapshots = Vec::with_capacity(files.len());
         let mut started_names = Vec::new();

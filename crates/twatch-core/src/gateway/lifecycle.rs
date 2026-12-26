@@ -727,6 +727,9 @@ impl Gateway {
             (info, others)
         };
         let (url, torrent_name, file_names, output_subfolder) = info;
+        // Remove/stop the engine handle before deleting files so an active
+        // transfer cannot race the cleanup or recreate files in the folder.
+        self.remove_download(id).await?;
         let config = self.config();
         let mut deleted = Vec::new();
         for name in &file_names {
@@ -772,7 +775,7 @@ impl Gateway {
                 self.emit(GatewayEvent::SessionChanged);
             }
         }
-        self.remove_download(id).await
+        Ok(())
     }
 
     pub async fn remove_download(&self, id: DownloadId) -> GatewayResult<()> {
