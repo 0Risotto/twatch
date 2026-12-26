@@ -10,8 +10,8 @@ afterEach(cleanup)
 describe('ReleaseNotes', () => {
   it('sorts bundled notes newest first and includes the current release', () => {
     expect(RELEASE_NOTES.length).toBeGreaterThan(1)
-    expect(RELEASE_NOTES[0]?.version).toBe('0.5.0')
-    expect(RELEASE_NOTES.some(note => note.version === '0.5.0')).toBe(true)
+    expect(RELEASE_NOTES[0]?.version).toBe('0.5.1')
+    expect(RELEASE_NOTES.some(note => note.version === '0.5.1')).toBe(true)
     const versions = RELEASE_NOTES.map(note => note.version)
     expect(versions).toEqual(
       [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
@@ -19,26 +19,28 @@ describe('ReleaseNotes', () => {
   })
 
   it('expands the installed release by default and toggles older releases', () => {
-    render(<ReleaseNotes currentVersion="0.5.0" />)
+    render(<ReleaseNotes currentVersion="0.5.1" />)
 
-    const current = screen.getByRole('button', { name: /v0\.5\.0/ })
+    const current = screen.getByRole('button', { name: /v0\.5\.1/ })
     expect(current).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Installed')).toBeInTheDocument()
-    expect(screen.getByText(/This release adds a persistent catalog watchlist/)).toBeInTheDocument()
-    expect(document.querySelector('strong')?.textContent).toBe('Catalog watchlist')
+    expect(screen.getByText(/This release fixes embedded subtitle extraction/)).toBeInTheDocument()
+    expect(document.querySelector('strong')?.textContent).toBe('Embedded subtitles')
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.10/ })
+    const previous = screen.getByRole('button', { name: /v0\.5\.0/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText(/This maintenance release reorganizes/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/This release adds a persistent catalog watchlist/),
+    ).not.toBeInTheDocument()
 
     fireEvent.click(previous)
     expect(previous).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText(/This maintenance release reorganizes/)).toBeInTheDocument()
+    expect(screen.getByText(/This release adds a persistent catalog watchlist/)).toBeInTheDocument()
     expect(current).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('renders links as safe external links without raw markdown', () => {
-    render(<ReleaseNotes currentVersion="0.5.0" />)
+    render(<ReleaseNotes currentVersion="0.5.1" />)
 
     const links = screen.getAllByRole('link')
     expect(links.length).toBeGreaterThan(0)

@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.5.0',
+  version: '0.5.1',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,18 +167,20 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.5.0' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.5.1' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.5\.0/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.5\.1/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
-    expect(screen.getByText(/This release adds a persistent catalog watchlist/)).toBeInTheDocument()
+    expect(screen.getByText(/This release fixes embedded subtitle extraction/)).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.4\.10/ })
+    const previous = screen.getByRole('button', { name: /v0\.5\.0/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
-    expect(await screen.findByText(/This maintenance release reorganizes/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/This release adds a persistent catalog watchlist/),
+    ).toBeInTheDocument()
   })
 })
