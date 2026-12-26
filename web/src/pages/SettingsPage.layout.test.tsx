@@ -53,7 +53,7 @@ function renderPage(entry: string) {
 }
 
 const bootstrap: BootstrapSnapshot = {
-  version: '0.5.5',
+  version: '0.6.0',
   config: {
     theme: 'mono-dark',
     configDir: '/config/twatch',
@@ -167,22 +167,22 @@ describe('Settings layout', () => {
     renderPage('/settings#system')
 
     expect(await screen.findByText('Engine')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '0.5.5' }))
+    fireEvent.click(screen.getByRole('button', { name: '0.6.0' }))
 
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /v0\.5\.5/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /v0\.6\.0/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
     expect(
-      screen.getByText(/This release fixes library entries lingering after media files/),
+      screen.getByText(/This release consolidates twatch's HTTP API around fewer/),
     ).toBeInTheDocument()
 
-    const previous = screen.getByRole('button', { name: /v0\.5\.4/ })
+    const previous = screen.getByRole('button', { name: /v0\.5\.5/ })
     expect(previous).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(previous)
     expect(
-      await screen.findByText(/This release hardens the new download-folder layout/),
+      await screen.findByText(/This release fixes library entries lingering after media files/),
     ).toBeInTheDocument()
   })
 })

@@ -3512,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-core"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3528,7 +3528,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-engine"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-party"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3563,7 +3563,7 @@ dependencies = [
 
 [[package]]
 name = "twatch-server"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3587,7 +3587,7 @@ dependencies = [
 
 [[package]]
 name = "twatchd"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "fs2",

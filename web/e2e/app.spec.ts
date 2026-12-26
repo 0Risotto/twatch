@@ -60,15 +60,17 @@ test('shows bundled release notes from Settings about', async ({ page }) => {
   await expect(
     page.getByText('Automatic updates are available in the packaged desktop app.'),
   ).toBeVisible()
-  const current = page.getByRole('button', { name: /v0\.5\.5/ })
+  const current = page.getByRole('button', { name: /v0\.6\.0/ })
   await expect(current).toHaveAttribute('aria-expanded', 'true')
+  await expect(
+    page.getByText(/This release consolidates twatch's HTTP API around fewer/),
+  ).toBeVisible()
+  const previous = page.getByRole('button', { name: /v0\.5\.5/ })
+  await expect(previous).toHaveAttribute('aria-expanded', 'false')
+  await previous.click()
   await expect(
     page.getByText(/This release fixes library entries lingering after media files/),
   ).toBeVisible()
-  const previous = page.getByRole('button', { name: /v0\.5\.4/ })
-  await expect(previous).toHaveAttribute('aria-expanded', 'false')
-  await previous.click()
-  await expect(page.getByText(/This release hardens the new download-folder layout/)).toBeVisible()
 })
 
 test('redirects retired history URLs to the library', async ({ page }) => {
