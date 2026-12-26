@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   normalizePlaybackPreferences,
   normalizeStoredRate,
+  readHlsDefaults,
   readHlsPreferences,
+  readPlaybackDefaults,
   readPlaybackPreferences,
+  writeHlsDefaults,
   writeHlsPreferences,
+  writePlaybackDefaults,
   writePlaybackPreferences,
 } from './playerPreferences'
 
@@ -51,5 +55,28 @@ describe('playerPreferences', () => {
     })
     writeHlsPreferences('Show', { qualityHeight: null, qualityBitrate: null })
     expect(readHlsPreferences('Show')?.qualityBitrate).toBeNull()
+  })
+
+  it('round-trips global playback and HLS defaults without dropping partial patches', () => {
+    writePlaybackDefaults({ volume: 0.25, rate: 1.5 })
+    writePlaybackDefaults({ muted: true })
+    expect(readPlaybackDefaults()).toEqual({ volume: 0.25, muted: true, rate: 1.5 })
+    writePlaybackDefaults({ volume: Number.NaN, rate: 99 })
+    expect(readPlaybackDefaults()).toEqual({ volume: 0.25, muted: true, rate: 4 })
+
+    writeHlsDefaults({ audioName: 'Japanese', audioLang: 'jpn' })
+    writeHlsDefaults({ qualityHeight: null, qualityBitrate: null })
+    expect(readHlsDefaults()).toEqual({
+      audioName: 'Japanese',
+      audioLang: 'jpn',
+      qualityHeight: null,
+      qualityBitrate: null,
+    })
+    writeHlsDefaults({ audioName: 'English', audioLang: '' })
+    expect(readHlsDefaults()).toEqual({
+      audioName: 'English',
+      qualityHeight: null,
+      qualityBitrate: null,
+    })
   })
 })

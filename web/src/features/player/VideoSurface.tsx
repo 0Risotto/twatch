@@ -64,8 +64,23 @@ export function VideoSurface({
     const media = resolvedRef.current
     if (!media) return
     let cancelled = false
+    let started = false
+    const detach = () => {
+      media.removeEventListener('loadeddata', start)
+      media.removeEventListener('canplay', start)
+      media.removeEventListener('pause', stop)
+      media.removeEventListener('twatch:userpause', stop)
+    }
+    const stop = () => {
+      cancelled = true
+      detach()
+    }
     const start = () => {
-      if (cancelled || media.ended) return
+      if (cancelled || started || media.ended) return
+      started = true
+      // Autoplay is one-shot for this source. Do not leave canplay listeners
+      // attached or a later buffering recovery will restart a user-paused video.
+      detach()
       const result = media.play?.()
       if (result && typeof result.catch === 'function') {
         void result.catch(() => {
@@ -73,25 +88,34 @@ export function VideoSurface({
         })
       }
     }
-    if (media.readyState >= 2) {
-      start()
-      return
-    }
     media.addEventListener('loadeddata', start)
     media.addEventListener('canplay', start)
+    media.addEventListener('pause', stop)
+    media.addEventListener('twatch:userpause', stop)
+    if (media.readyState >= 2) start()
     return () => {
       cancelled = true
-      media.removeEventListener('loadeddata', start)
-      media.removeEventListener('canplay', start)
+      detach()
     }
   }, [autoPlay, resolvedRef, source])
 
   const retryPlayback = () => {
     const media = resolvedRef.current
     const resumeAt = media?.currentTime ?? 0
-    const shouldPlay = autoPlay || (media ? !media.paused : false)
+    // Retry preserves the current playback intent: if the user paused before
+    // or during the retry, do not start playing when metadata arrives.
+    const shouldPlay = media ? !media.paused : false
     if (media) {
+      let cancelled = false
+      const cancel = () => {
+        cancelled = true
+        media.removeEventListener('loadedmetadata', restore)
+        media.removeEventListener('pause', cancel)
+        media.removeEventListener('twatch:userpause', cancel)
+      }
       const restore = () => {
+        if (cancelled) return
+        cancel()
         if (resumeAt > 0.5) {
           try {
             media.currentTime = resumeAt
@@ -105,7 +129,9 @@ export function VideoSurface({
           })
         }
       }
-      media.addEventListener('loadedmetadata', restore, { once: true })
+      media.addEventListener('loadedmetadata', restore)
+      media.addEventListener('pause', cancel)
+      media.addEventListener('twatch:userpause', cancel)
     }
     retry()
   }

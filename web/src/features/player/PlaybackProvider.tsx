@@ -905,9 +905,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           applyRate(element, rate)
           rawPlayerRef.current?.syncRate(rate)
         }
-        if (options.paused) {
+        if (options.paused === true) {
           element.pause()
-        } else if (element.paused) {
+        } else if (options.paused === false && element.paused) {
           void element.play().catch(() => {
             // Autoplay policy or a source restart may require another gesture.
           })
@@ -1165,7 +1165,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
                 rawPlayerRef.current?.pause()
                 break
               case 'setRate':
-                rawPlayerRef.current?.setRate(command.rate)
+                rawPlayerRef.current?.syncRate(command.rate)
                 break
             }
           }
@@ -1224,23 +1224,42 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!restoredPause || player.state.paused) return
+    const media = mediaRef.current
+    if (!media || media.paused) return
     restoredPauseRef.current = false
     setRestoredPause(false)
-  }, [player.state.paused, restoredPause])
+  }, [mediaRef, player.state.paused, restoredPause])
 
   useEffect(() => {
     if (!hlsActive || player.state.paused || !hlsRestartPaused) return
+    const media = mediaRef.current
+    if (!media || media.paused) return
     hlsRestartPausedRef.current = false
     setHlsRestartPaused(false)
-  }, [hlsActive, hlsRestartPaused, player.state.paused])
+  }, [hlsActive, hlsRestartPaused, mediaRef, player.state.paused])
 
   useEffect(() => {
     if (!hlsActive || !streamUrl || hlsRestartPaused || restoredPause) return
     const media = mediaRef.current
     if (!media) return
     let cancelled = false
+    let started = false
+    const detach = () => {
+      media.removeEventListener('loadedmetadata', tryPlay)
+      media.removeEventListener('canplay', tryPlay)
+      media.removeEventListener('pause', stop)
+      media.removeEventListener('twatch:userpause', stop)
+    }
+    const stop = () => {
+      cancelled = true
+      detach()
+    }
     const tryPlay = () => {
-      if (cancelled || media.ended) return
+      if (cancelled || started || media.ended) return
+      started = true
+      // Only nudge initial playback once. Leaving readiness listeners attached
+      // would restart the transcode after the user paused during buffering.
+      detach()
       const result = media.play?.()
       if (result && typeof result.catch === 'function') {
         void result.catch(() => {
@@ -1248,13 +1267,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         })
       }
     }
-    tryPlay()
     media.addEventListener('loadedmetadata', tryPlay)
     media.addEventListener('canplay', tryPlay)
+    media.addEventListener('pause', stop)
+    media.addEventListener('twatch:userpause', stop)
+    if (media.readyState >= 1) tryPlay()
     return () => {
       cancelled = true
-      media.removeEventListener('loadedmetadata', tryPlay)
-      media.removeEventListener('canplay', tryPlay)
+      detach()
     }
   }, [hlsActive, hlsRestartPaused, restoredPause, streamUrl])
 

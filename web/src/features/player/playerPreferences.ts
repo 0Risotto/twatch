@@ -10,6 +10,8 @@ export interface PlaybackPreferences {
 }
 
 const PLAYBACK_KEY = STORAGE_KEYS.playbackPreferences
+const PLAYBACK_DEFAULTS_KEY = STORAGE_KEYS.playbackDefaults
+const HLS_DEFAULTS_KEY = STORAGE_KEYS.hlsDefaults
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 type Store = Record<string, unknown>
@@ -58,9 +60,43 @@ export function normalizePlaybackPreferences(raw: unknown): PlaybackPreferences 
   return preferences
 }
 
+function readSingleStore(key: string): unknown {
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    return JSON.parse(raw) as unknown
+  } catch {
+    return null
+  }
+}
+
+function writeSingleStore(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Preference persistence is best-effort.
+  }
+}
+
 export function readPlaybackPreferences(key: string): PlaybackPreferences {
   if (!isSafeKey(key)) return {}
   return normalizePlaybackPreferences(readStore(PLAYBACK_KEY)[key])
+}
+
+export function readPlaybackDefaults(): PlaybackPreferences {
+  return normalizePlaybackPreferences(readSingleStore(PLAYBACK_DEFAULTS_KEY))
+}
+
+export function writePlaybackDefaults(patch: PlaybackPreferences): void {
+  const merged: PlaybackPreferences = { ...readPlaybackDefaults() }
+  if (typeof patch.volume === 'number' && Number.isFinite(patch.volume)) {
+    merged.volume = patch.volume
+  }
+  if (typeof patch.muted === 'boolean') merged.muted = patch.muted
+  if (typeof patch.rate === 'number' && Number.isFinite(patch.rate)) {
+    merged.rate = patch.rate
+  }
+  writeSingleStore(PLAYBACK_DEFAULTS_KEY, normalizePlaybackPreferences(merged))
 }
 
 export function writePlaybackPreferences(key: string, patch: PlaybackPreferences): void {
@@ -116,22 +152,26 @@ export function readHlsPreferences(key: string | undefined): HlsPreferences | nu
   return raw === undefined ? null : normalizeHlsPreferences(raw)
 }
 
-export function writeHlsPreferences(key: string | undefined, patch: Partial<HlsPreferences>): void {
-  if (!isSafeKey(key)) return
-  const store = readStore(HLS_KEY)
-  const current = normalizeHlsPreferences(store[key])
+function applyHlsPatch(
+  current: HlsPreferences,
+  patch: Partial<HlsPreferences>,
+): HlsPreferences {
   const next: HlsPreferences = { ...current }
   if (patch.audioName !== undefined) {
     if (typeof patch.audioName === 'string' && patch.audioName.length > 0) {
       next.audioName = patch.audioName
-      next.audioLang = typeof patch.audioLang === 'string' ? patch.audioLang : next.audioLang
+      if (typeof patch.audioLang === 'string' && patch.audioLang.length > 0) {
+        next.audioLang = patch.audioLang
+      } else {
+        delete next.audioLang
+      }
     } else {
       delete next.audioName
       delete next.audioLang
     }
-  }
-  if (patch.audioLang !== undefined && typeof patch.audioLang === 'string') {
-    next.audioLang = patch.audioLang
+  } else if (patch.audioLang !== undefined && typeof patch.audioLang === 'string') {
+    if (patch.audioLang.length > 0) next.audioLang = patch.audioLang
+    else delete next.audioLang
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'qualityHeight')) {
     next.qualityHeight =
@@ -151,8 +191,24 @@ export function writeHlsPreferences(key: string | undefined, patch: Partial<HlsP
       delete next.qualityBitrate
     }
   }
-  store[key] = next
+  return next
+}
+
+export function writeHlsPreferences(key: string | undefined, patch: Partial<HlsPreferences>): void {
+  if (!isSafeKey(key)) return
+  const store = readStore(HLS_KEY)
+  const current = normalizeHlsPreferences(store[key])
+  store[key] = applyHlsPatch(current, patch)
   writeStore(HLS_KEY, store)
+}
+
+export function readHlsDefaults(): HlsPreferences {
+  return normalizeHlsPreferences(readSingleStore(HLS_DEFAULTS_KEY))
+}
+
+export function writeHlsDefaults(patch: Partial<HlsPreferences>): void {
+  const next = applyHlsPatch(readHlsDefaults(), patch)
+  writeSingleStore(HLS_DEFAULTS_KEY, next)
 }
 
 /** Clamp a stored or user supplied speed before persisting; exported for callers. */

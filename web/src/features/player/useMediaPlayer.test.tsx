@@ -384,6 +384,72 @@ describe('useMediaPlayer bug fixes', () => {
   })
 })
 
+describe('useMediaPlayer global defaults', () => {
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('inherits global playback defaults for a new title and updates them on user actions', () => {
+    window.localStorage.setItem(
+      'twatch.playback-defaults',
+      JSON.stringify({ volume: 0.25, muted: false, rate: 1.5 }),
+    )
+    const media = videoElement(100)
+    const ref = { current: media as HTMLMediaElement | null }
+    const initial = downloadTrack(
+      makeDownload({ id: 61, torrentName: 'Default Title', fileNames: ['default.mp4'] }),
+    )
+    const next = downloadTrack(
+      makeDownload({
+        id: 62,
+        torrentName: 'Next Title',
+        fileNames: ['next.mp4'],
+        label: 'next.mp4',
+      }),
+    )
+    const { result, rerender } = renderHook(
+      ({ track }: { track: ReturnType<typeof downloadTrack> }) =>
+        useMediaPlayer(track, ref, {}),
+      { initialProps: { track: initial } },
+    )
+
+    expect(result.current.state.volume).toBeCloseTo(0.25)
+    expect(result.current.state.rate).toBe(1.5)
+
+    act(() => {
+      result.current.setVolume(0.4)
+      result.current.setRate(1.25)
+    })
+    expect(
+      JSON.parse(window.localStorage.getItem('twatch.playback-defaults') ?? '{}'),
+    ).toMatchObject({ volume: 0.4, rate: 1.25 })
+
+    rerender({ track: next })
+    expect(result.current.state.volume).toBeCloseTo(0.4)
+    expect(result.current.state.rate).toBe(1.25)
+  })
+
+  it('lets a per-title override beat global defaults', () => {
+    window.localStorage.setItem(
+      'twatch.playback-defaults',
+      JSON.stringify({ volume: 0.25, rate: 1.5 }),
+    )
+    window.localStorage.setItem(
+      'twatch.playback-preferences',
+      JSON.stringify({ 'Override Title': { volume: 0.9, rate: 2 } }),
+    )
+    const media = videoElement(100)
+    const ref = { current: media as HTMLMediaElement | null }
+    const track = downloadTrack(
+      makeDownload({ id: 63, torrentName: 'Override Title', fileNames: ['override.mp4'] }),
+    )
+    const { result } = renderHook(() => useMediaPlayer(track, ref, {}))
+
+    expect(result.current.state.volume).toBeCloseTo(0.9)
+    expect(result.current.state.rate).toBe(2)
+  })
+})
+
 describe('useMediaPlayer playback speed integration', () => {
   function readRatePrefs(): Record<string, { rate?: number }> {
     return JSON.parse(window.localStorage.getItem('twatch.playback-preferences') ?? '{}')

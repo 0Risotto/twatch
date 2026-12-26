@@ -510,6 +510,103 @@ describe('useSubtitleTracks ASS rendering', () => {
     expect(containerRef.current.style.getPropertyValue('--subtitle-shadow')).toBe('none')
   })
 
+  it('applies global subtitle defaults and language preference to new titles', async () => {
+    window.localStorage.setItem(
+      'twatch.subtitle-defaults',
+      JSON.stringify({ size: 'lg', background: 'solid', outline: false, language: 'es' }),
+    )
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 2,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: true,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/2',
+      },
+      {
+        index: 3,
+        name: 'Spanish',
+        language: 'spa',
+        title: null,
+        codec: 'subrip',
+        default: false,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/3',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('Spanish'))
+    expect(result.current.size).toBe('lg')
+    expect(result.current.background).toBe('solid')
+    expect(result.current.outline).toBe(false)
+  })
+
+  it('updates global subtitle defaults on user changes but keeps delay per-title', async () => {
+    vi.spyOn(api, 'embeddedSubtitles').mockResolvedValue([
+      {
+        index: 2,
+        name: 'English',
+        language: 'eng',
+        title: null,
+        codec: 'subrip',
+        default: true,
+        forced: false,
+        url: '/api/embedded-subtitles/download/1/2',
+      },
+    ])
+    const { mediaRef, containerRef, canvasRef } = refs()
+    const { result } = renderHook(() =>
+      useSubtitleTracks(
+        downloadTrack({ ...download, subtitles: [] }),
+        mediaRef,
+        containerRef,
+        canvasRef,
+        null,
+      ),
+    )
+
+    await waitFor(() => expect(result.current.selected).toBe('English'))
+    act(() => {
+      result.current.selectTrack('English')
+      result.current.setSize('lg')
+      result.current.setBackground('solid')
+      result.current.setOutline(value => !value)
+      result.current.adjustDelay(0.5)
+    })
+    await waitFor(() => {
+      const defaults = JSON.parse(
+        window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}',
+      )
+      expect(defaults).toEqual({
+        size: 'lg',
+        background: 'solid',
+        outline: false,
+        language: 'en',
+      })
+    })
+
+    act(() => result.current.selectTrack(null))
+    await waitFor(() => {
+      const defaults = JSON.parse(
+        window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}',
+      )
+      expect(defaults.language).toBeNull()
+    })
+  })
+
   it('shifts native subtitle cues by the HLS media offset', async () => {
     const media = document.createElement('video')
     const cues = [{ startTime: 130, endTime: 140, line: 'auto', snapToLines: true }]

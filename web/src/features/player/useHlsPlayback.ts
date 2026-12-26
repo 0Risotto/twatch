@@ -5,7 +5,12 @@ import type { RefObject } from 'react'
 
 import { errorMessage } from '@/lib/errors'
 
-import { readHlsPreferences, writeHlsPreferences } from './playerPreferences'
+import {
+  readHlsDefaults,
+  readHlsPreferences,
+  writeHlsDefaults,
+  writeHlsPreferences,
+} from './playerPreferences'
 
 export interface HlsAudioTrack {
   id: number
@@ -36,6 +41,49 @@ interface HlsPlaybackOptions {
   preferenceKey?: string
 }
 
+const LANGUAGE_ALIASES: Record<string, string> = {
+  eng: 'en',
+  spa: 'es',
+  fre: 'fr',
+  fra: 'fr',
+  ger: 'de',
+  deu: 'de',
+  ita: 'it',
+  por: 'pt',
+  jpn: 'ja',
+  kor: 'ko',
+  chi: 'zh',
+  zho: 'zh',
+  rus: 'ru',
+  ara: 'ar',
+  hin: 'hi',
+  tur: 'tr',
+  pol: 'pl',
+  dut: 'nl',
+  nld: 'nl',
+  swe: 'sv',
+  nor: 'no',
+  dan: 'da',
+  fin: 'fi',
+  cze: 'cs',
+  ces: 'cs',
+  hun: 'hu',
+  rum: 'ro',
+  ron: 'ro',
+  gre: 'el',
+  ell: 'el',
+  heb: 'he',
+  tha: 'th',
+  vie: 'vi',
+  ind: 'id',
+  ukr: 'uk',
+}
+
+function normalizedLanguage(value: string | undefined): string {
+  const code = String(value ?? '').trim().toLowerCase()
+  return LANGUAGE_ALIASES[code] ?? code
+}
+
 /**
  * Attach an HLS source to a media element when the browser cannot play it
  * natively.  Non-HLS sources are left to the element's `src` attribute.
@@ -61,14 +109,16 @@ export function useHlsPlayback(
   const selectAudio = useCallback((id: number) => {
     const hls = hlsRef.current
     if (!hls) return
-    const track = (hls.audioTracks ?? []).find(item => item.id === id)
+    const tracks = hls.audioTracks ?? []
+    const index = tracks.findIndex(item => item.id === id)
+    const track = index >= 0 ? tracks[index] : undefined
     if (!track) return
     hls.audioTrack = id
     publishSignatureRef.current = ''
-    writeHlsPreferences(preferenceKeyRef.current, {
-      audioName: track.name,
-      audioLang: track.lang,
-    })
+    const audioName = track.name || track.lang || `Audio ${index + 1}`
+    const audioLang = track.lang ?? ''
+    writeHlsPreferences(preferenceKeyRef.current, { audioName, audioLang })
+    writeHlsDefaults({ audioName, audioLang })
   }, [])
 
   const selectQuality = useCallback((id: number | null) => {
@@ -78,10 +128,12 @@ export function useHlsPlayback(
     hls.currentLevel = id === null ? -1 : id
     publishSignatureRef.current = ''
     const level = id === null ? null : hls.levels?.[id]
-    writeHlsPreferences(preferenceKeyRef.current, {
+    const patch = {
       qualityHeight: level?.height ?? null,
       qualityBitrate: level?.bitrate ?? null,
-    })
+    }
+    writeHlsPreferences(preferenceKeyRef.current, patch)
+    writeHlsDefaults(patch)
   }, [])
 
   const publishAudio = useCallback(() => {
@@ -317,43 +369,50 @@ export function useHlsPlayback(
           appliedAudioPreference = false
           appliedQualityPreference = false
         }
-        const saved = readHlsPreferences(currentKey)
-        if (!saved) return
-        if (
-          !appliedAudioPreference &&
-          (saved.audioName !== undefined || saved.audioLang !== undefined)
-        ) {
+        const saved = readHlsPreferences(currentKey) ?? {}
+        const defaults = readHlsDefaults()
+        const savedHasAudio = saved.audioName !== undefined || saved.audioLang !== undefined
+        const audioName = savedHasAudio ? saved.audioName : defaults.audioName
+        const audioLang = savedHasAudio ? saved.audioLang : defaults.audioLang
+        if (!appliedAudioPreference && (audioName !== undefined || audioLang !== undefined)) {
           const tracks = hls.audioTracks ?? []
+          const wantedLang = normalizedLanguage(audioLang)
           const match =
-            tracks.find(track => saved.audioName && track.name === saved.audioName) ??
-            tracks.find(track => saved.audioLang && track.lang === saved.audioLang)
+            tracks.find(track => audioName && track.name === audioName) ??
+            tracks.find(
+              track =>
+                wantedLang &&
+                normalizedLanguage(track.lang) !== '' &&
+                normalizedLanguage(track.lang) === wantedLang,
+            )
           if (match) {
             appliedAudioPreference = true
             hls.audioTrack = match.id
           }
         }
+        const savedHasQuality = Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
+        const qualityHeight = savedHasQuality ? saved.qualityHeight : defaults.qualityHeight
+        const qualityBitrate = savedHasQuality ? saved.qualityBitrate : defaults.qualityBitrate
         if (
           !appliedQualityPreference &&
-          Object.prototype.hasOwnProperty.call(saved, 'qualityHeight')
+          (qualityHeight !== undefined || qualityBitrate !== undefined)
         ) {
           const levels = hls.levels ?? []
-          const auto =
-            saved.qualityHeight === null &&
-            (saved.qualityBitrate === null || saved.qualityBitrate === undefined)
+          const auto = qualityHeight === null && (qualityBitrate === null || qualityBitrate === undefined)
           if (auto) {
             hls.currentLevel = -1
             appliedQualityPreference = true
           } else {
             let index = -1
-            if (saved.qualityBitrate != null) {
+            if (qualityBitrate != null) {
               index = levels.findIndex(
                 level =>
-                  (level.height ?? null) === (saved.qualityHeight ?? null) &&
-                  level.bitrate === saved.qualityBitrate,
+                  (level.height ?? null) === (qualityHeight ?? null) &&
+                  level.bitrate === qualityBitrate,
               )
             }
-            if (index < 0 && saved.qualityHeight != null) {
-              index = levels.findIndex(level => level.height === saved.qualityHeight)
+            if (index < 0 && qualityHeight != null) {
+              index = levels.findIndex(level => level.height === qualityHeight)
             }
             if (index >= 0) {
               appliedQualityPreference = true

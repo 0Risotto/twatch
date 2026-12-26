@@ -247,6 +247,72 @@ describe('useHlsPlayback audio tracks', () => {
     expect(saved.Show.qualityHeight).toBe(720)
   })
 
+  it('applies global HLS defaults to new titles while per-title choices win', async () => {
+    window.localStorage.setItem(
+      'twatch.hls-defaults',
+      JSON.stringify({
+        audioName: 'Japanese',
+        audioLang: 'jpn',
+        qualityHeight: 1080,
+        qualityBitrate: 5_000_000,
+      }),
+    )
+    const mediaRef = videoRef()
+    const onAudioController = vi.fn()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        onAudioController,
+        preferenceKey: 'Brand New Show',
+      }),
+    )
+    const instance = await firstInstance()
+    instance.audioTracks = [
+      { id: 0, name: 'English', lang: 'eng', default: true },
+      { id: 1, name: 'Japanese', lang: 'jpn', default: false },
+    ]
+    instance.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+    expect(instance.audioTrack).toBe(1)
+    expect(instance.currentLevel).toBe(1)
+
+    const controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
+    act(() => controller?.selectQuality?.(0))
+    expect(
+      JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}'),
+    ).toMatchObject({ qualityHeight: 720, qualityBitrate: 2_000_000 })
+    act(() => controller?.select?.(0))
+    expect(
+      JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}'),
+    ).toMatchObject({ audioName: 'English', audioLang: 'eng' })
+  })
+
+  it('respects per-title Auto quality over a fixed global default', async () => {
+    window.localStorage.setItem(
+      'twatch.hls-defaults',
+      JSON.stringify({ qualityHeight: 1080, qualityBitrate: 5_000_000 }),
+    )
+    window.localStorage.setItem(
+      'twatch.hls-preferences',
+      JSON.stringify({ Show: { qualityHeight: null, qualityBitrate: null } }),
+    )
+    const mediaRef = videoRef()
+    renderHook(() =>
+      useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef, {
+        preferenceKey: 'Show',
+      }),
+    )
+    const instance = await firstInstance()
+    instance.levels = [
+      { height: 720, bitrate: 2_000_000 },
+      { height: 1080, bitrate: 5_000_000 },
+    ]
+    act(() => instance.emit(mockHls.MockHls.Events.MANIFEST_PARSED))
+    expect(instance.currentLevel).toBe(-1)
+  })
+
   it('uses local-transcode friendly hls.js config and attaches before loading', async () => {
     const mediaRef = videoRef()
     renderHook(() => useHlsPlayback('/api/transcode/download/1/index.m3u8', mediaRef))

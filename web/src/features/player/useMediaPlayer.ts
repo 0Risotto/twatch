@@ -14,7 +14,9 @@ import {
   isTransientRate,
 } from '@/features/player/playbackRate'
 import {
+  readPlaybackDefaults,
   readPlaybackPreferences,
+  writePlaybackDefaults,
   writePlaybackPreferences,
 } from '@/features/player/playerPreferences'
 
@@ -194,6 +196,8 @@ export function useMediaPlayer(
   const seekStartedAt = useRef<number | null>(null)
   const seekRecoveryTimer = useRef(0)
   const lastAudibleVolume = useRef(1)
+  const canonicalVolumeRef = useRef(1)
+  const canonicalMutedRef = useRef(false)
   const onEndedRef = useRef(onEnded)
   const onSeekRef = useRef(onSeek)
   onSeekRef.current = onSeek
@@ -275,21 +279,35 @@ export function useMediaPlayer(
     setDiagnostics(initialDiagnostics)
     clock.reset()
     const saved = readPlaybackPreferences(preferenceKey)
+    const defaults = readPlaybackDefaults()
     const media = mediaRef.current
+    const defaultVolume =
+      typeof defaults.volume === 'number' && Number.isFinite(defaults.volume)
+        ? Math.max(0, Math.min(1, defaults.volume))
+        : state.volume
     const nextVolume =
       typeof saved.volume === 'number' && Number.isFinite(saved.volume)
         ? Math.max(0, Math.min(1, saved.volume))
-        : state.volume
-    const nextMuted = typeof saved.muted === 'boolean' ? saved.muted : state.muted
-    // Remembered rate for the title wins, otherwise keep the current session
-    // speed instead of snapping unrelated files back to 1×.
+        : defaultVolume
+    const nextMuted =
+      typeof saved.muted === 'boolean'
+        ? saved.muted
+        : typeof defaults.muted === 'boolean'
+          ? defaults.muted
+          : state.muted
+    // Remembered rate for the title wins, then the global default, otherwise
+    // keep the current session speed instead of snapping unrelated files to 1×.
     const nextRate =
       typeof saved.rate === 'number' && Number.isFinite(saved.rate)
         ? clampRate(saved.rate)
-        : clampRate(canonicalRateRef.current)
+        : typeof defaults.rate === 'number' && Number.isFinite(defaults.rate)
+          ? clampRate(defaults.rate)
+          : clampRate(canonicalRateRef.current)
     canonicalRateRef.current = nextRate
     lastPersistedRateRef.current = saved.rate !== undefined ? nextRate : null
     previewBaseRef.current = null
+    canonicalVolumeRef.current = nextVolume
+    canonicalMutedRef.current = nextMuted
     if (media) {
       media.volume = nextVolume
       media.muted = nextMuted
@@ -322,8 +340,12 @@ export function useMediaPlayer(
     // direct→HLS fallback and HLS seek restarts). Re-apply the canonical speed
     // so the fresh element does not start at 1×.
     const media = mediaRef.current
-    if (media && previewBaseRef.current == null && !isTransientRate(media)) {
-      applyRate(media, canonicalRateRef.current)
+    if (media) {
+      media.volume = canonicalVolumeRef.current
+      media.muted = canonicalMutedRef.current
+      if (previewBaseRef.current == null && !isTransientRate(media)) {
+        applyRate(media, canonicalRateRef.current)
+      }
     }
     setState(previous =>
       updateIfChanged(previous, {
@@ -546,6 +568,8 @@ export function useMediaPlayer(
     }
     const onVolume = () => {
       if (media.volume > 0 && !media.muted) lastAudibleVolume.current = media.volume
+      canonicalVolumeRef.current = media.volume
+      canonicalMutedRef.current = media.muted
       setState(previous => updateIfChanged(previous, { volume: media.volume, muted: media.muted }))
       writePlaybackPreferences(preferenceKey, { volume: media.volume, muted: media.muted })
     }
@@ -740,7 +764,13 @@ export function useMediaPlayer(
           })
         },
       ],
-      ['pause', () => media?.pause()],
+      [
+        'pause',
+        () => {
+          media?.dispatchEvent(new Event('twatch:userpause'))
+          media?.pause()
+        },
+      ],
       ['seekbackward', details => skip(-(details.seekOffset ?? 10))],
       ['seekforward', details => skip(details.seekOffset ?? 10)],
       [
@@ -805,7 +835,12 @@ export function useMediaPlayer(
     })
   }, [mediaRef])
 
-  const pause = useCallback(() => mediaRef.current?.pause(), [mediaRef])
+  const pause = useCallback(() => {
+    const media = mediaRef.current
+    if (!media) return
+    media.dispatchEvent(new Event('twatch:userpause'))
+    media.pause()
+  }, [mediaRef])
 
   const toggle = useCallback(() => {
     const media = mediaRef.current
@@ -887,6 +922,7 @@ export function useMediaPlayer(
       if (next > 0) lastAudibleVolume.current = next
       media.volume = next
       media.muted = next === 0
+      writePlaybackDefaults({ volume: next, muted: media.muted })
     },
     [mediaRef],
   )
@@ -899,9 +935,10 @@ export function useMediaPlayer(
       media.volume = restored
       media.muted = false
       lastAudibleVolume.current = restored
-      return
+    } else {
+      media.muted = !media.muted
     }
-    media.muted = !media.muted
+    writePlaybackDefaults({ volume: media.volume, muted: media.muted })
   }, [mediaRef])
 
   const previewRate = useCallback(
@@ -947,6 +984,7 @@ export function useMediaPlayer(
       if (!Number.isFinite(rate)) return
       const next = clampRate(rate)
       applyCanonicalRate(next)
+      writePlaybackDefaults({ rate: next })
       if (
         preferenceKey &&
         (lastPersistedRateRef.current == null ||

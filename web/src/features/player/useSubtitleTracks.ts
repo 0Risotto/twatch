@@ -124,8 +124,71 @@ interface SubtitlePreference {
 }
 
 const STORAGE_KEY = STORAGE_KEYS.subtitlePreferences
+const DEFAULTS_KEY = STORAGE_KEYS.subtitleDefaults
 const SIZES: SubtitleSize[] = ['sm', 'md', 'lg']
 const BACKGROUNDS: SubtitleBackground[] = ['soft', 'solid', 'none']
+
+interface SubtitleDefaults {
+  language?: string | null
+  size: SubtitleSize
+  background: SubtitleBackground
+  outline: boolean
+}
+
+const BUILTIN_DEFAULTS: SubtitleDefaults = {
+  size: 'md',
+  background: 'soft',
+  outline: true,
+}
+
+export function readSubtitleDefaults(): SubtitleDefaults {
+  const defaults: SubtitleDefaults = { ...BUILTIN_DEFAULTS }
+  try {
+    const raw = window.localStorage.getItem(DEFAULTS_KEY)
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults
+    if (typeof parsed.size === 'string' && SIZES.includes(parsed.size as SubtitleSize)) {
+      defaults.size = parsed.size as SubtitleSize
+    }
+    if (
+      typeof parsed.background === 'string' &&
+      BACKGROUNDS.includes(parsed.background as SubtitleBackground)
+    ) {
+      defaults.background = parsed.background as SubtitleBackground
+    }
+    if (typeof parsed.outline === 'boolean') defaults.outline = parsed.outline
+    if (Object.prototype.hasOwnProperty.call(parsed, 'language')) {
+      if (parsed.language === null) defaults.language = null
+      else if (typeof parsed.language === 'string' && parsed.language.trim()) {
+        defaults.language = parsed.language.trim()
+      }
+    }
+  } catch {
+    // Ignore malformed defaults.
+  }
+  return defaults
+}
+
+function writeSubtitleDefaults(patch: Partial<SubtitleDefaults>): void {
+  try {
+    const next: SubtitleDefaults = { ...readSubtitleDefaults() }
+    if (patch.size !== undefined) next.size = patch.size
+    if (patch.background !== undefined) next.background = patch.background
+    if (patch.outline !== undefined) next.outline = patch.outline
+    if (Object.prototype.hasOwnProperty.call(patch, 'language')) {
+      if (patch.language === null) next.language = null
+      else if (typeof patch.language === 'string' && patch.language.trim()) {
+        next.language = patch.language.trim()
+      } else {
+        delete next.language
+      }
+    }
+    window.localStorage.setItem(DEFAULTS_KEY, JSON.stringify(next))
+  } catch {
+    // Preference persistence is best-effort.
+  }
+}
 
 function normalizePreference(value: Partial<SubtitlePreference>): SubtitlePreference {
   return {
@@ -160,13 +223,23 @@ function writeStore(store: Record<string, SubtitlePreference>): void {
   }
 }
 
-function defaultTrack(fileName: string, tracks: SubtitleSource[]): string | null {
+function trackLanguageCode(track: SubtitleSource): string {
+  return subtitleLanguage(track.language ?? track.name).code
+}
+
+function defaultTrack(
+  fileName: string,
+  tracks: SubtitleSource[],
+  preferredLanguage?: string,
+): string | null {
   const matching = matchingSubtitles(fileName, tracks)
   const candidates = matching.length ? matching : tracks
   const nonForced = candidates.filter(track => !track.forced && !/forced/i.test(track.name))
-  const english = nonForced.filter(track =>
-    subtitleLanguage(track.language ?? track.name).code.startsWith('en'),
-  )
+  if (preferredLanguage) {
+    const preferred = nonForced.find(track => trackLanguageCode(track) === preferredLanguage)
+    if (preferred) return preferred.name
+  }
+  const english = nonForced.filter(track => trackLanguageCode(track).startsWith('en'))
   const preferred =
     nonForced.find(track => track.default) ?? english[0] ?? nonForced[0] ?? candidates[0]
   return preferred?.name ?? null
@@ -378,7 +451,16 @@ export function useSubtitleTracks(
   // Restore the last choice for this series or file once per key; later
   // asynchronous track discovery must not clobber in-session user changes.
   useEffect(() => {
-    if (!preferenceKey || tracks.length === 0) {
+    if (!preferenceKey) {
+      setSelected(null)
+      return
+    }
+    const defaults = readSubtitleDefaults()
+    if (tracks.length === 0) {
+      setDelay(0)
+      setSize(defaults.size)
+      setBackground(defaults.background)
+      setOutline(defaults.outline)
       setSelected(null)
       return
     }
@@ -390,6 +472,8 @@ export function useSubtitleTracks(
       preferenceDirtyRef.current = false
     }
     const current = tracksRef.current
+    const defaultLanguage =
+      typeof defaults.language === 'string' ? defaults.language : undefined
     const saved = readStore()[preferenceKey]
     if (saved) {
       setDelay(saved.delay)
@@ -405,7 +489,7 @@ export function useSubtitleTracks(
       if (savedForced) {
         // Older builds defaulted to the forced track. Migrate that saved
         // choice to a full track when one is available so dialogue is visible.
-        const preferred = defaultTrack(fileName, current)
+        const preferred = defaultTrack(fileName, current, defaultLanguage)
         setSelected(preferred)
         if (preferred) {
           const store = readStore()
@@ -414,14 +498,18 @@ export function useSubtitleTracks(
         }
         return
       }
-      setSelected(savedTrack ? saved.name : defaultTrack(fileName, current))
+      setSelected(savedTrack ? saved.name : defaultTrack(fileName, current, defaultLanguage))
       return
     }
     setDelay(0)
-    setSize('md')
-    setBackground('soft')
-    setOutline(true)
-    setSelected(defaultTrack(fileName, current))
+    setSize(defaults.size)
+    setBackground(defaults.background)
+    setOutline(defaults.outline)
+    if (defaults.language === null) {
+      setSelected(null)
+      return
+    }
+    setSelected(defaultTrack(fileName, current, defaultLanguage))
   }, [fileName, preferenceKey, trackKey, tracks.length])
 
   // Loading an external file should select it immediately, after restore.
@@ -740,6 +828,14 @@ export function useSubtitleTracks(
   const selectTrack = useCallback((name: string | null) => {
     preferenceDirtyRef.current = true
     setSelected(name)
+    if (name === null) {
+      writeSubtitleDefaults({ language: null })
+      return
+    }
+    const track = tracksRef.current.find(candidate => candidate.name === name)
+    if (!track || track.external) return
+    const language = trackLanguageCode(track)
+    if (language && language !== 'und') writeSubtitleDefaults({ language })
   }, [])
   const adjustDelay = useCallback((delta: number) => {
     preferenceDirtyRef.current = true
@@ -758,15 +854,27 @@ export function useSubtitleTracks(
   }, [])
   const updateSize = useCallback<typeof setSize>(value => {
     preferenceDirtyRef.current = true
-    setSize(value)
+    setSize(previous => {
+      const next = typeof value === 'function' ? value(previous) : value
+      writeSubtitleDefaults({ size: next })
+      return next
+    })
   }, [])
   const updateBackground = useCallback<typeof setBackground>(value => {
     preferenceDirtyRef.current = true
-    setBackground(value)
+    setBackground(previous => {
+      const next = typeof value === 'function' ? value(previous) : value
+      writeSubtitleDefaults({ background: next })
+      return next
+    })
   }, [])
   const updateOutline = useCallback<typeof setOutline>(value => {
     preferenceDirtyRef.current = true
-    setOutline(value)
+    setOutline(previous => {
+      const next = typeof value === 'function' ? value(previous) : value
+      writeSubtitleDefaults({ outline: next })
+      return next
+    })
   }, [])
 
   return useMemo(
