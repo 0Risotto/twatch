@@ -723,6 +723,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const guestLocalMedia = party.localState?.localMedia
 
   useEffect(() => {
+    guestMediaSigRef.current = null
+  }, [partyRoom?.code])
+
+  useEffect(() => {
     if (!booted || !partyIsOwner || partyIsGuest || !partyRoom) return
     if (!track || (track.media.kind !== 'video' && track.media.kind !== 'audio')) return
     void attachPartyMedia()
@@ -779,9 +783,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setActiveLibrary(null)
       setFallback(null)
       forgetActiveDownload()
+      addToast('warning', local.error ?? 'This file is not available locally yet.')
     }
   }, [
     activateLibrary,
+    addToast,
     booted,
     guestLocalMedia,
     location.pathname,

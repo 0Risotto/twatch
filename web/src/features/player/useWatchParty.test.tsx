@@ -335,6 +335,49 @@ describe('useWatchParty sync timeline', () => {
     expect(media.currentTime).toBe(0)
   })
 
+  it('resolves guest media even when the cached watch-party config is stale', async () => {
+    const media = mediaElement()
+    const localDownload = makeTrack().download
+    if (!localDownload) throw new Error('missing download fixture')
+    vi.mocked(api.partyState).mockResolvedValue({
+      enabled: false,
+      role: 'guest',
+      code: 'ABCDEFGH',
+      remoteUrl: 'https://party.test',
+      room: makeRoom(),
+      localMedia: {
+        key: 'torrent:magnet:matrix:0:0',
+        status: 'downloading',
+        progress: 0.25,
+        error: null,
+        download: localDownload,
+        libraryEntry: null,
+        libraryEntries: [],
+        queueIndex: 0,
+        queue: [{ index: 0, name: 'Matrix.mkv', size: 1000 }],
+      },
+      error: null,
+      serverTimeMs: Date.now(),
+    })
+    const { result } = renderHook(() =>
+      useWatchParty({
+        clientId: 'local',
+        track: makeTrack(),
+        mediaRef: { current: media },
+        switchTo: vi.fn(),
+        playback: { getPosition: () => 0, seekTo: vi.fn() },
+      }),
+    )
+
+    await act(async () => {
+      await result.current.createRoom()
+    })
+
+    await waitFor(() => expect(result.current.localState?.localMedia?.status).toBe('downloading'))
+    expect(result.current.isGuest).toBe(true)
+    expect(api.partyState).toHaveBeenCalled()
+  })
+
   it('exposes automatic buffer holds in the room snapshot', async () => {
     const pending: PartyPendingAction = {
       id: 'hold-1',

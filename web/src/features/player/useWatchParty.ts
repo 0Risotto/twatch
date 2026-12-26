@@ -450,15 +450,18 @@ export function useWatchParty({
   ])
 
   // Poll local guest state so local media resolution/download progress stays
-  // visible and can be handed to the local player.
+  // visible and can be handed to the local player. Schedule the next poll only
+  // after the current one finishes: guest resolution can wait on torrent
+  // metadata or ffprobe, and overlapping polls would race that work.
   const roomCode = room?.code ?? null
   useEffect(() => {
-    if (!enabled || !roomCode) {
+    if (!roomCode) {
       localStateSignatureRef.current = ''
       setLocalState(null)
       return
     }
     let cancelled = false
+    let timer = 0
     const poll = async () => {
       try {
         const state = await api.partyState()
@@ -467,20 +470,21 @@ export function useWatchParty({
         // unchanged room does not rerender the provider/context at 2.5 Hz.
         const { serverTimeMs: _serverTimeMs, ...stable } = state
         const signature = JSON.stringify(stable)
-        if (signature === localStateSignatureRef.current) return
-        localStateSignatureRef.current = signature
-        setLocalState(state)
+        if (signature !== localStateSignatureRef.current) {
+          localStateSignatureRef.current = signature
+          setLocalState(state)
+        }
       } catch {
         // The next poll or party socket frame will recover.
       }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 800)
     }
     void poll()
-    const timer = window.setInterval(() => void poll(), 800)
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
     }
-  }, [enabled, roomCode])
+  }, [roomCode])
 
   // Drift correction and participant progress heartbeats.
   useEffect(() => {

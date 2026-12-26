@@ -344,6 +344,7 @@ pub async fn join_party(
             snapshot: Some(snapshot.clone()),
             local_media: None,
             resolved_key: None,
+            resolve_retry_at_ms: 0,
             clock_offset_ms: 0,
             clock_rtt_ms: 0,
             clock_samples: Vec::new(),
@@ -458,20 +459,66 @@ fn download_response(
     }
 }
 
+const GUEST_RESOLVE_RETRY_MS: u64 = 10_000;
+
 fn replace_guest_media(
     state: &AppState,
     media: Option<GuestLocalMedia>,
     resolved_key: Option<String>,
+    retry_at_ms: u64,
 ) {
     let mut guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(session) = guard.as_mut() {
-        if let Some(media) = media {
-            session.local_media = Some(media);
-            session.resolved_key = resolved_key;
-        } else {
-            session.local_media = None;
-            session.resolved_key = resolved_key;
+        session.local_media = media;
+        session.resolved_key = resolved_key;
+        session.resolve_retry_at_ms = retry_at_ms;
+    }
+}
+
+fn update_guest_media(state: &AppState, key: &str, local: GuestLocalMedia) {
+    let mut guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(session) = guard.as_mut()
+        && session.resolved_key.as_deref() == Some(key)
+    {
+        session.local_media = Some(local);
+    }
+}
+
+fn refresh_local_download(state: &AppState, local: &mut GuestLocalMedia) -> bool {
+    let Some(id) = local.download.as_ref().map(|download| download.id) else {
+        return false;
+    };
+    let Some(download) = state.gateway.downloads().into_iter().find(|item| item.id == id) else {
+        return false;
+    };
+    let ready = download.media.stream_path.is_some() || download.complete;
+    local.download = Some(download);
+    local.status = if ready { "ready".into() } else { "downloading".into() };
+    local.progress = local
+        .download
+        .as_ref()
+        .map(|download| if download.complete { 1.0 } else { download.progress })
+        .unwrap_or(0.0);
+    true
+}
+
+fn find_matching_download(
+    state: &AppState,
+    source: &PartyMediaSource,
+    target: &PartyQueueItem,
+) -> Option<DownloadSnapshot> {
+    match source {
+        PartyMediaSource::Torrent { url, .. } => state
+            .gateway
+            .downloads()
+            .into_iter()
+            .find(|download| download.url == *url && download.file_index == target.index),
+        PartyMediaSource::LocalFile { torrent: Some(fallback), .. } => {
+            state.gateway.downloads().into_iter().find(|download| {
+                download.url == fallback.url && download.file_index == fallback.file_index
+            })
         }
+        PartyMediaSource::LocalFile { torrent: None, .. } => None,
     }
 }
 
@@ -484,10 +531,19 @@ async fn verify_local_media(state: &AppState, entry: &LibraryEntry) -> bool {
 }
 
 async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
-    let Some((room, existing_key, existing_media)) = ({
+    // Polls can arrive faster than torrent metadata or ffprobe takes. Resolve
+    // one guest slot at a time so overlapping polls cannot race preview/watch
+    // calls or overwrite a resolved download with a transient error.
+    let _resolve_guard = state.guest_resolve.lock().await;
+    let Some((room, existing_key, existing_media, retry_at_ms)) = ({
         let guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().map(|session| {
-            (session.snapshot.clone(), session.resolved_key.clone(), session.local_media.clone())
+            (
+                session.snapshot.clone(),
+                session.resolved_key.clone(),
+                session.local_media.clone(),
+                session.resolve_retry_at_ms,
+            )
         })
     }) else {
         return Ok(());
@@ -496,12 +552,12 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
         return Ok(());
     };
     let Some(media) = room.media.as_ref() else {
-        replace_guest_media(state, None, None);
+        replace_guest_media(state, None, None, 0);
         return Ok(());
     };
     let queue_index = room.playback.queue_index;
     let Some(target) = media.queue.get(queue_index) else {
-        replace_guest_media(state, None, None);
+        replace_guest_media(state, None, None, 0);
         return Ok(());
     };
     let key = match &media.source {
@@ -512,35 +568,33 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
             format!("local:{fingerprint}:{queue_index}:{}", target.index)
         }
     };
-    if existing_key.as_deref() == Some(key.as_str()) {
-        // Refresh progress from the local gateway.
-        let updated = {
-            let guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
-            guard.as_ref().and_then(|session| session.local_media.clone())
-        };
-        if let Some(mut local) = updated {
-            if let Some(id) = local.download.as_ref().map(|download| download.id)
-                && let Some(download) =
-                    state.gateway.downloads().into_iter().find(|item| item.id == id)
-            {
-                let ready = download.media.stream_path.is_some() || download.complete;
-                local.download = Some(download);
-                local.status = if ready { "ready".into() } else { "downloading".into() };
-                local.progress = local
-                    .download
-                    .as_ref()
-                    .map(|download| if download.complete { 1.0 } else { download.progress })
-                    .unwrap_or(0.0);
+    if existing_key.as_deref() == Some(key.as_str())
+        && let Some(mut local) = existing_media
+    {
+        if local.download.is_some() {
+            if refresh_local_download(state, &mut local) {
+                update_guest_media(state, &key, local);
+                return Ok(());
             }
-            let mut guard = state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(session) = guard.as_mut()
-                && session.resolved_key.as_deref() == Some(key.as_str())
-            {
-                session.local_media = Some(local);
+            // The local download disappeared; fall through and resolve again.
+        } else if local.library_entry.is_some() {
+            return Ok(());
+        } else {
+            // Recover if a matching download was started outside the
+            // resolver, so the guest player can still auto-open.
+            if let Some(download) = find_matching_download(state, &media.source, target) {
+                let resolved = download_response(download, room.clone(), &room, key.clone());
+                replace_guest_media(state, Some(resolved), Some(key), 0);
+                return Ok(());
             }
+            if local.status == "missing" {
+                return Ok(());
+            }
+            if local.status == "error" && now_ms() < retry_at_ms {
+                return Ok(());
+            }
+            // Retry transient resolution errors after the cooldown.
         }
-        let _ = existing_media;
-        return Ok(());
     }
 
     let _ = state.gateway.rescan_library();
@@ -582,12 +636,7 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
                             {
                                 let resolved =
                                     library_response(entry, room.clone(), &room, key.clone());
-                                let mut guard =
-                                    state.guest_session.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(session) = guard.as_mut() {
-                                    session.local_media = Some(resolved);
-                                    session.resolved_key = Some(key.clone());
-                                }
+                                replace_guest_media(state, Some(resolved), Some(key.clone()), 0);
                                 return Ok(());
                             }
                             Err(error)
@@ -671,8 +720,12 @@ async fn resolve_guest_media(state: &AppState) -> Result<(), ApiError> {
             }
         }
     };
-    let resolved_key = key.clone();
-    replace_guest_media(state, Some(resolved), Some(resolved_key));
+    let retry_at_ms = if resolved.status == "error" {
+        now_ms().saturating_add(GUEST_RESOLVE_RETRY_MS)
+    } else {
+        0
+    };
+    replace_guest_media(state, Some(resolved), Some(key), retry_at_ms);
     Ok(())
 }
 
@@ -729,6 +782,7 @@ pub async fn rescan_local_party(
         if let Some(session) = guard.as_mut() {
             session.resolved_key = None;
             session.local_media = None;
+            session.resolve_retry_at_ms = 0;
         }
     }
     party_state(State(state)).await

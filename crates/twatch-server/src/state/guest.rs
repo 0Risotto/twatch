@@ -41,6 +41,7 @@ pub struct GuestSession {
     pub snapshot: Option<PartyRoomSnapshot>,
     pub local_media: Option<GuestLocalMedia>,
     pub resolved_key: Option<String>,
+    pub resolve_retry_at_ms: u64,
     pub clock_offset_ms: i64,
     pub clock_rtt_ms: u64,
     pub clock_samples: Vec<(u64, i64)>,
