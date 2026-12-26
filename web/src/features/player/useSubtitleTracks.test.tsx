@@ -587,9 +587,7 @@ describe('useSubtitleTracks ASS rendering', () => {
       result.current.adjustDelay(0.5)
     })
     await waitFor(() => {
-      const defaults = JSON.parse(
-        window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}',
-      )
+      const defaults = JSON.parse(window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}')
       expect(defaults).toEqual({
         size: 'lg',
         background: 'solid',
@@ -600,9 +598,7 @@ describe('useSubtitleTracks ASS rendering', () => {
 
     act(() => result.current.selectTrack(null))
     await waitFor(() => {
-      const defaults = JSON.parse(
-        window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}',
-      )
+      const defaults = JSON.parse(window.localStorage.getItem('twatch.subtitle-defaults') ?? '{}')
       expect(defaults.language).toBeNull()
     })
   })

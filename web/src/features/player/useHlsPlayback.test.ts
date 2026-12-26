@@ -280,13 +280,15 @@ describe('useHlsPlayback audio tracks', () => {
 
     const controller = onAudioController.mock.calls.at(-1)?.[0] as HlsAudioController | null
     act(() => controller?.selectQuality?.(0))
-    expect(
-      JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}'),
-    ).toMatchObject({ qualityHeight: 720, qualityBitrate: 2_000_000 })
+    expect(JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}')).toMatchObject({
+      qualityHeight: 720,
+      qualityBitrate: 2_000_000,
+    })
     act(() => controller?.select?.(0))
-    expect(
-      JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}'),
-    ).toMatchObject({ audioName: 'English', audioLang: 'eng' })
+    expect(JSON.parse(window.localStorage.getItem('twatch.hls-defaults') ?? '{}')).toMatchObject({
+      audioName: 'English',
+      audioLang: 'eng',
+    })
   })
 
   it('respects per-title Auto quality over a fixed global default', async () => {

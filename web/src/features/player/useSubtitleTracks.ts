@@ -472,8 +472,7 @@ export function useSubtitleTracks(
       preferenceDirtyRef.current = false
     }
     const current = tracksRef.current
-    const defaultLanguage =
-      typeof defaults.language === 'string' ? defaults.language : undefined
+    const defaultLanguage = typeof defaults.language === 'string' ? defaults.language : undefined
     const saved = readStore()[preferenceKey]
     if (saved) {
       setDelay(saved.delay)

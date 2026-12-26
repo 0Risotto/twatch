@@ -152,10 +152,7 @@ export function readHlsPreferences(key: string | undefined): HlsPreferences | nu
   return raw === undefined ? null : normalizeHlsPreferences(raw)
 }
 
-function applyHlsPatch(
-  current: HlsPreferences,
-  patch: Partial<HlsPreferences>,
-): HlsPreferences {
+function applyHlsPatch(current: HlsPreferences, patch: Partial<HlsPreferences>): HlsPreferences {
   const next: HlsPreferences = { ...current }
   if (patch.audioName !== undefined) {
     if (typeof patch.audioName === 'string' && patch.audioName.length > 0) {

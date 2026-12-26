@@ -80,7 +80,9 @@ const LANGUAGE_ALIASES: Record<string, string> = {
 }
 
 function normalizedLanguage(value: string | undefined): string {
-  const code = String(value ?? '').trim().toLowerCase()
+  const code = String(value ?? '')
+    .trim()
+    .toLowerCase()
   return LANGUAGE_ALIASES[code] ?? code
 }
 
@@ -398,7 +400,8 @@ export function useHlsPlayback(
           (qualityHeight !== undefined || qualityBitrate !== undefined)
         ) {
           const levels = hls.levels ?? []
-          const auto = qualityHeight === null && (qualityBitrate === null || qualityBitrate === undefined)
+          const auto =
+            qualityHeight === null && (qualityBitrate === null || qualityBitrate === undefined)
           if (auto) {
             hls.currentLevel = -1
             appliedQualityPreference = true

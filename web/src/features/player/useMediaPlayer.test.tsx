@@ -408,8 +408,7 @@ describe('useMediaPlayer global defaults', () => {
       }),
     )
     const { result, rerender } = renderHook(
-      ({ track }: { track: ReturnType<typeof downloadTrack> }) =>
-        useMediaPlayer(track, ref, {}),
+      ({ track }: { track: ReturnType<typeof downloadTrack> }) => useMediaPlayer(track, ref, {}),
       { initialProps: { track: initial } },
     )
 
