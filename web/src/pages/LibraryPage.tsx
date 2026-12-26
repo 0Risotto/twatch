@@ -346,7 +346,7 @@ export function LibraryPage() {
     if (historyBusy) return
     setHistoryBusy(key)
     try {
-      const session = await api.openHistory(file.historyUrl)
+      const session = await api.preview(file.historyUrl)
       setSession(session)
       const base = file.name.toLowerCase()
       const b = file.name.split(/[\\/]/).pop()?.toLowerCase() ?? base
@@ -396,7 +396,7 @@ export function LibraryPage() {
     if (clearingHistory) return
     setClearingHistory(true)
     try {
-      const report = await api.clearHistory()
+      const report = await api.deleteHistory({ all: true })
       setClearHistoryOpen(false)
       refreshHistoryQueries()
       addToast(
@@ -461,20 +461,14 @@ export function LibraryPage() {
 
       if (localTargets.length > 0) {
         const localIds = localTargets.map(entry => entry.id)
-        const report =
-          localIds.length === 1
-            ? await api.deleteLibraryFile(localIds[0])
-            : await api.deleteLibraryFiles(localIds)
+        const report = await api.deleteLibrary(localIds)
         const failed = new Set(report.failed)
         deletedIds.push(...localIds.filter(id => !failed.has(id)))
         failedIds.push(...failed)
       }
       if (historyTargets.length > 0) {
         const urls = historyTargets.map(entry => entry.historyUrl!).filter(Boolean)
-        const report =
-          urls.length === 1
-            ? await api.deleteHistory(urls[0]).then(() => ({ deleted: 1, failed: [] as string[] }))
-            : await api.deleteHistoryEntries(urls)
+        const report = await api.deleteHistory({ urls })
         const failed = new Set(report.failed)
         removedHistoryUrls.push(...urls.filter(url => !failed.has(url)))
         failedHistoryUrls.push(...failed)

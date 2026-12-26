@@ -29,14 +29,6 @@ pub async fn rescan_library(State(state): State<AppState>) -> Json<Vec<LibraryEn
     Json(state.gateway.rescan_library())
 }
 
-pub async fn delete_library(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<DeleteReport>, ApiError> {
-    state.transcode.stop(&transcode::library_key(&id)).await;
-    Ok(Json(state.gateway.delete_library_file(&id)?))
-}
-
 pub async fn delete_library_files(
     State(state): State<AppState>,
     Json(request): Json<DeleteLibraryRequest>,

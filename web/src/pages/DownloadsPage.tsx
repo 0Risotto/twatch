@@ -570,7 +570,13 @@ export function DownloadsPage() {
     const target = removeTarget
     setRemoveBusy(true)
     try {
-      await api.removeDownload(target.id, deleteFiles ? { deleteFiles: true } : undefined)
+      const report = await api.deleteDownloads(
+        [target.id],
+        deleteFiles ? { deleteFiles: true } : undefined,
+      )
+      if (report.failed.includes(String(target.id))) {
+        throw new Error('Could not remove download')
+      }
       removeDownload(target.id)
       refreshAfterRemoval()
       setRemoveTarget(null)
@@ -639,14 +645,10 @@ export function DownloadsPage() {
     if (ids.length === 0 || bulkBusy) return
     setBulkBusy(true)
     try {
-      const results = await Promise.allSettled(ids.map(id => api.removeDownload(id)))
-      const removedIds: number[] = []
-      for (let index = 0; index < results.length; index += 1) {
-        if (results[index].status === 'fulfilled') {
-          removedIds.push(ids[index])
-          removeDownload(ids[index])
-        }
-      }
+      const report = await api.deleteDownloads(ids)
+      const failed = new Set(report.failed)
+      const removedIds = ids.filter(id => !failed.has(String(id)))
+      for (const id of removedIds) removeDownload(id)
       const removed = removedIds.length
       if (removedIds.length > 0) {
         refreshAfterRemoval()
@@ -662,8 +664,11 @@ export function DownloadsPage() {
           `Removed ${removed} from activity${removed === 1 ? '' : 's'} — files remain on disk`,
         )
       }
-      const failures = results.length - removed
-      if (failures > 0) addToast('warning', `${failures} could not be removed`)
+      if (report.failed.length > 0) {
+        addToast('warning', `${report.failed.length} could not be removed`)
+      }
+    } catch (error) {
+      addToast('error', errorMessage(error, 'Could not remove downloads'))
     } finally {
       setBulkBusy(false)
     }

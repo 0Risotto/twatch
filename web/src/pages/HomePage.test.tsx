@@ -38,8 +38,7 @@ vi.mock('@/lib/api', () => ({
     watchFile: vi.fn(),
     downloadFiles: vi.fn(),
     resetProgress: vi.fn(),
-    setHistoryWatched: vi.fn(),
-    openHistory: vi.fn(),
+    updateHistory: vi.fn(),
     continueWatching: vi.fn(),
     libraryGroups: vi.fn(),
     covers: vi.fn(),
@@ -137,7 +136,7 @@ beforeEach(() => {
   vi.mocked(api.addToWatchlist).mockResolvedValue({ item, addedAtMs: 1 })
   vi.mocked(api.removeFromWatchlist).mockResolvedValue({ ok: true })
   vi.mocked(api.resetProgress).mockResolvedValue({ ok: true })
-  vi.mocked(api.setHistoryWatched).mockResolvedValue({ ok: true })
+  vi.mocked(api.updateHistory).mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -492,7 +491,7 @@ describe('HomePage', () => {
     }
     vi.mocked(api.plugins).mockResolvedValue([])
     vi.mocked(api.continueWatching).mockResolvedValue([progressItem])
-    vi.mocked(api.openHistory).mockResolvedValue(session)
+    vi.mocked(api.preview).mockResolvedValue(session)
     vi.mocked(api.watchFile).mockResolvedValue({ id: 9 } as DownloadSnapshot)
 
     renderPage('/')
@@ -501,7 +500,7 @@ describe('HomePage', () => {
     expect(screen.queryByText('Active session')).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: /Resume Demo Torrent/ }))
 
-    await waitFor(() => expect(api.openHistory).toHaveBeenCalledWith(progressItem.url))
+    await waitFor(() => expect(api.preview).toHaveBeenCalledWith(progressItem.url))
     await waitFor(() => expect(api.watchFile).toHaveBeenCalledWith(2))
     expect(await screen.findByText('Player route')).toBeInTheDocument()
   })
@@ -625,7 +624,9 @@ describe('HomePage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Mark Demo Torrent watched' }))
-    await waitFor(() => expect(api.setHistoryWatched).toHaveBeenCalledWith(progressItem.url, true))
+    await waitFor(() =>
+      expect(api.updateHistory).toHaveBeenCalledWith({ url: progressItem.url, watched: true }),
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear progress for Demo Torrent' }))
     await waitFor(() =>

@@ -352,7 +352,7 @@ export function HomePage() {
         return
       }
       if (!entry.url) return
-      const session = await api.openHistory(entry.url)
+      const session = await api.preview(entry.url)
       setSession(session)
       const file =
         session.files.find(item => item.name === entry.subtitle) ??
@@ -410,14 +410,14 @@ export function HomePage() {
     if (!entry.url) return
     setResuming(`watched:${entry.id}`)
     try {
-      await api.setHistoryWatched(entry.url, true)
+      await api.updateHistory({ url: entry.url, watched: true })
       refreshProgressQueries()
       addToast('success', 'Marked as watched', {
         label: 'Undo',
         onClick: () => {
           if (!entry.url) return
           void api
-            .setHistoryWatched(entry.url, false)
+            .updateHistory({ url: entry.url, watched: false })
             .then(() =>
               api.saveProgress(entry.url!, entry.subtitle, entry.position, entry.duration),
             )

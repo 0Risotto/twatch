@@ -46,14 +46,12 @@ pub async fn watch_file(
     State(state): State<AppState>,
     Json(request): Json<WatchRequest>,
 ) -> Result<Json<DownloadSnapshot>, ApiError> {
-    Ok(Json(state.gateway.watch_file(request.index)?))
-}
-
-pub async fn prewarm_file(
-    State(state): State<AppState>,
-    Json(request): Json<WatchRequest>,
-) -> Result<Json<DownloadSnapshot>, ApiError> {
-    Ok(Json(state.gateway.prewarm_file(request.index)?))
+    let snapshot = if request.prewarm {
+        state.gateway.prewarm_file(request.index)?
+    } else {
+        state.gateway.watch_file(request.index)?
+    };
+    Ok(Json(snapshot))
 }
 
 pub async fn download_files(

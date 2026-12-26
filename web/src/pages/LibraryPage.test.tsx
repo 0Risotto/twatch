@@ -22,16 +22,12 @@ vi.mock('@/lib/api', () => ({
     library: vi.fn(),
     libraryGroups: vi.fn(),
     rescanLibrary: vi.fn(),
-    deleteLibraryFile: vi.fn(),
-    deleteLibraryFiles: vi.fn(),
+    deleteLibrary: vi.fn(),
     refreshLibraryThumbnails: vi.fn(),
-    openHistory: vi.fn(),
+    preview: vi.fn(),
     watchFile: vi.fn(),
-    setHistoryWatched: vi.fn(),
     resetProgress: vi.fn(),
     deleteHistory: vi.fn(),
-    deleteHistoryEntries: vi.fn(),
-    clearHistory: vi.fn(),
   },
 }))
 
@@ -257,7 +253,7 @@ describe('LibraryPage', () => {
 
   it('deletes a library file after confirmation', async () => {
     vi.mocked(api.libraryGroups).mockResolvedValue(responseFor([{ entry: entries[0] }]))
-    vi.mocked(api.deleteLibraryFile).mockResolvedValue({ deleted: 1, failed: [] })
+    vi.mocked(api.deleteLibrary).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
     expect(await screen.findByText('Movie')).toBeInTheDocument()
@@ -266,7 +262,7 @@ describe('LibraryPage', () => {
     expect(await screen.findByRole('heading', { name: 'Delete this file?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete file' }))
 
-    await waitFor(() => expect(api.deleteLibraryFile).toHaveBeenCalledWith(entries[0].id))
+    await waitFor(() => expect(api.deleteLibrary).toHaveBeenCalledWith([entries[0].id]))
     await waitFor(() => expect(screen.queryByText('Movie')).not.toBeInTheDocument())
   })
 
@@ -301,7 +297,7 @@ describe('LibraryPage', () => {
     vi.mocked(api.libraryGroups).mockResolvedValue(
       responseFor([{ entry: entries[0] }, { entry: entries[1] }]),
     )
-    vi.mocked(api.deleteLibraryFiles).mockResolvedValue({ deleted: 2, failed: [] })
+    vi.mocked(api.deleteLibrary).mockResolvedValue({ deleted: 2, failed: [] })
     renderPage()
 
     expect(await screen.findByText('Movie')).toBeInTheDocument()
@@ -313,7 +309,7 @@ describe('LibraryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete files' }))
 
     await waitFor(() =>
-      expect(api.deleteLibraryFiles).toHaveBeenCalledWith(
+      expect(api.deleteLibrary).toHaveBeenCalledWith(
         expect.arrayContaining([entries[0].id, entries[1].id]),
       ),
     )
@@ -442,7 +438,7 @@ describe('LibraryPage', () => {
       totalSize: 0,
       thumbnailVersion: 1,
     })
-    vi.mocked(api.deleteHistory).mockResolvedValue({ ok: true })
+    vi.mocked(api.deleteHistory).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
     expect(await screen.findByText('Old Movie')).toBeInTheDocument()
@@ -453,8 +449,10 @@ describe('LibraryPage', () => {
     expect(await screen.findByRole('heading', { name: 'Remove from history?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry' }))
 
-    await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledWith('magnet:?xt=urn:btih:old'))
-    expect(api.deleteLibraryFile).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(api.deleteHistory).toHaveBeenCalledWith({ urls: ['magnet:?xt=urn:btih:old'] }),
+    )
+    expect(api.deleteLibrary).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByText('Old Movie')).not.toBeInTheDocument())
   })
 
@@ -485,13 +483,13 @@ describe('LibraryPage', () => {
       totalSize: 0,
       thumbnailVersion: 1,
     })
-    vi.mocked(api.clearHistory).mockResolvedValue({ deleted: 1, failed: [] })
+    vi.mocked(api.deleteHistory).mockResolvedValue({ deleted: 1, failed: [] })
     renderPage()
 
     expect(await screen.findByText('Old Movie')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }))
     expect(await screen.findByRole('heading', { name: 'Clear watch history?' })).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear history' }).at(-1)!)
-    await waitFor(() => expect(api.clearHistory).toHaveBeenCalled())
+    await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledWith({ all: true }))
   })
 })

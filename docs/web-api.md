@@ -27,26 +27,24 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/session/preview` | `{url}` — fetch metadata and make it current |
 | POST | `/api/session/close` | Close the browse session (downloads keep running) |
 | POST | `/api/session/files/select` | `{indices, selected}` — toggle file selection |
-| POST | `/api/session/files/watch` | `{index}` — stream one file (video/audio/image) |
-| POST | `/api/session/files/prewarm` | `{index}` — start a hidden stream warm-up reused by a later `watch` |
+| POST | `/api/session/files/watch` | `{index, prewarm?}` — stream one file (video/audio/image); `prewarm: true` starts a hidden warm-up reused by a later `watch` |
 | POST | `/api/session/files/download` | `{indices}` — start per-file downloads; returns `DownloadSnapshot[]`, reusing complete local files |
 | PATCH | `/api/session/files/rename` | `{index, name}` — rename on disk + history |
 | DELETE | `/api/session/files` | `{indices}` — delete files from disk |
 | GET | `/api/downloads` | Active and recent downloads |
+| POST | `/api/downloads/delete` | `{ids, deleteFiles?}` — remove one or more downloads and return a `DeleteReport`; `deleteFiles: true` also deletes their saved files |
 | POST | `/api/downloads/{id}/pause` | Pause |
 | POST | `/api/downloads/{id}/resume` | Resume (or re-add a restored transfer) |
 | POST | `/api/downloads/{id}/heartbeat` | Renew a stream's player lease |
 | POST | `/api/downloads/{id}/release` | Release a stream lease immediately and pause its transfer |
 | POST | `/api/downloads/{id}/seeding` | `{enabled}` — start or stop seeding a completed download |
-| DELETE | `/api/downloads/{id}` | Remove torrent from the engine; `?deleteFiles=true` also deletes the entry's saved files |
 | GET | `/api/library` | Indexed local media from the downloads root |
 | GET | `/api/library/groups` | SQLite-backed grouped library metadata (clean titles, nested torrent files, thumbnails) |
 | POST | `/api/library/thumbnails/refresh` | Clear cached thumbnails and bump thumbnail revision |
 | POST | `/api/library/rescan` | Rebuild the local media index |
 | GET | `/api/library/{id}/stream` | Byte-range stream for a local file |
 | GET | `/api/library/{id}/thumbnail` | Cached JPEG frame thumbnail for local video/audio |
-| POST | `/api/library/delete` | `{ids}` — delete multiple library files and return a `DeleteReport` |
-| DELETE | `/api/library/{id}` | Delete one library file and return a `DeleteReport` |
+| POST | `/api/library/delete` | `{ids}` — delete one or more library files and return a `DeleteReport` |
 | POST | `/api/books/import` | `{url}` — download an HTTP(S) book into the downloads root and return its `LibraryEntry` |
 | GET | `/api/catalog/rows` | Manifest-declared catalog rows for enabled plugins |
 | GET | `/api/catalog/row` | `?pluginId=&catalogId=&page=&query=` — one plugin catalog row |
@@ -58,14 +56,10 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET/POST/DELETE | `/api/watchlist` | Saved catalog items (`POST {item}`, `DELETE {pluginId,type,id}`), persisted in `watchlist.json` |
 | GET | `/api/continue-watching` | In-progress downloads and local files, newest first, deduplicated by file name; each item keeps its `source` (`download` or `library`) |
 | GET | `/api/history` | History entries |
-| PATCH | `/api/history` | `{url, name}` — rename a history entry |
-| DELETE | `/api/history` | `{url}` — remove a history entry |
-| POST | `/api/history/delete` | `{urls}` — remove multiple history entries |
-| POST | `/api/history/clear` | Remove all history entries and resume points (files remain on disk) |
-| POST | `/api/history/open` | `{url}` — re-preview a history entry |
+| PATCH | `/api/history` | `{url, name?, watched?}` — rename a history entry and/or set watched state (setting watched clears resume points) |
+| POST | `/api/history/delete` | `{urls?, all?}` — remove selected history entries, or `all: true` to clear all history and resume points; files remain on disk |
 | PUT | `/api/history/progress` | `{url, file, position, duration}` — persist a resume point |
 | POST | `/api/progress/reset` | `{source, url?, libraryId?}` — clear saved resume points for a history entry or local library item |
-| POST | `/api/history/watched` | `{url, watched}` — set watched state and clear resume points |
 | GET | `/api/playback` | Live playback session snapshots |
 | GET | `/api/plugins` | Installed plugins and capabilities |
 | POST | `/api/plugins/rescan` | Rescan the local plugin directory |
@@ -80,16 +74,11 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | POST | `/api/covers` | `{items:[{title,kind?}]}` — batched cover lookup through installed cover plugins |
 | GET/PATCH | `/api/config` | Theme, `seedAfterCompletion`, `uploadLimitKib` (0 = unlimited), `streamBufferMib` (8–2048), `seedRatioLimit` (0 = no limit), `watchPartyEnabled`, `publicPartyLinksEnabled`, and `publicBaseUrl` |
 | GET | `/api/stream/{torrentId}/{fileIndex}` | Byte-range media stream |
-| GET | `/api/transcode/download/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a download file; returns `503` while the source probe is unavailable |
-| GET | `/api/transcode/library/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata for a library file; returns `503` while the source probe is unavailable |
-| GET | `/api/transcode/download/{id}/{file}` | On-demand HLS playlist/segments for a download; `index.m3u8` accepts `clientId`, `start`, and optional `subtitleStream` |
-| GET | `/api/transcode/library/{id}/{file}` | On-demand HLS playlist/segments for a library file; `index.m3u8` accepts `clientId`, `start`, and optional `subtitleStream` |
-| POST | `/api/transcode/download/{id}/lease` | `{clientId}` — renew a client's transcode lease |
-| POST | `/api/transcode/download/{id}/release` | `{clientId}` — release a client lease; stops ffmpeg on the last client |
-| POST | `/api/transcode/download/{id}/stop` | Force-stop a download transcode session |
-| POST | `/api/transcode/library/{id}/lease` | `{clientId}` — renew a library transcode lease |
-| POST | `/api/transcode/library/{id}/release` | `{clientId}` — release a library transcode lease |
-| POST | `/api/transcode/library/{id}/stop` | Force-stop a library transcode session |
+| GET | `/api/transcode/{source}/{id}/meta` | `{duration, audioTracks, chapters}` — cached ffprobe metadata; `source` is `download` or `library`; returns `503` while the source probe is unavailable |
+| GET | `/api/transcode/{source}/{id}/{file}` | On-demand HLS playlist/segments for a download or library item; `index.m3u8` accepts `clientId`, `start`, and optional `subtitleStream` |
+| POST | `/api/transcode/{source}/{id}/lease` | `{clientId}` — renew a client's transcode lease |
+| POST | `/api/transcode/{source}/{id}/release` | `{clientId}` — release a client lease; stops ffmpeg on the last client |
+| POST | `/api/transcode/{source}/{id}/stop` | Force-stop a transcode session |
 | GET | `/api/subtitles/{torrentId}/{fileIndex}` | SRT/ASS/SSA/VTT as WebVTT (or `?format=raw`) |
 | GET | `/api/embedded-subtitles/{kind}/{id}` | List embedded text and bitmap subtitle streams for a download or library item (`kind` is `download` or `library`); bitmap tracks include `bitmap: true` |
 | GET | `/api/embedded-subtitles/{kind}/{id}/{streamIndex}` | Extract an embedded text subtitle stream as WebVTT (or `?format=raw`); bitmap tracks are rendered by the transcode `subtitleStream` option |
@@ -281,11 +270,11 @@ configurable in Settings. File length comes from torrent metadata instead of
 seeking the stream to EOF. For HLS transcodes, AAC audio is copied through
 unchanged when all mapped audio tracks are already AAC.
 
-`POST /api/session/files/prewarm` creates a hidden stream entry (excluded from
-`/api/downloads`) with a short lease. It selects the next file's pieces and
-lets the player warm the HLS playlist near the end of the current episode. A
-later `watch` for the same file promotes that entry to visible and reuses it;
-unused warm-ups disappear when their lease expires.
+`POST /api/session/files/watch` with `"prewarm": true` creates a hidden stream
+entry (excluded from `/api/downloads`) with a short lease. It selects the next
+file's pieces and lets the player warm the HLS playlist near the end of the
+current episode. A later `watch` for the same file promotes that entry to
+visible and reuses it; unused warm-ups disappear when their lease expires.
 
 A stream file stays selected while at least one player is heartbeating it.
 `POST /api/downloads/{id}/heartbeat` renews the lease for 90 seconds. The player
@@ -509,11 +498,12 @@ shelf, resume positions, watched state, and progress reset.
 ## Progress controls
 
 Continue Watching and History expose explicit progress controls through
-`POST /api/progress/reset` and `POST /api/history/watched`. Clearing history or
-library progress removes the affected item from Continue Watching; marking a
-history entry watched records known files as watched and clears its resume
-points. Playback progress ticks update the in-memory download snapshot without
-broadcasting downloads frames, avoiding UI-wide rerenders during playback.
+`POST /api/progress/reset` and `PATCH /api/history` with `watched`. Clearing
+history or library progress removes the affected item from Continue Watching;
+marking a history entry watched records known files as watched and clears its
+resume points. Playback progress ticks update the in-memory download snapshot
+without broadcasting downloads frames, avoiding UI-wide rerenders during
+playback.
 
 ## Watch parties (app-to-app, metadata-only)
 

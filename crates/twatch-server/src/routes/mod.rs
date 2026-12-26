@@ -23,27 +23,24 @@ pub use books::{ImportBookRequest, import_book};
 pub use continue_watching::continue_watching;
 pub use covers::covers;
 pub use downloads::{
-    ResumeDownloadQuery, downloads, heartbeat_download, pause_download, release_download_stream,
-    remove_download, resume_download, set_download_seeding,
+    ResumeDownloadQuery, delete_downloads, downloads, heartbeat_download, pause_download,
+    release_download_stream, resume_download, set_download_seeding,
 };
 pub use dto::{
     AttachPartyMediaRequest, ConfigPatch, ContinueWatchingItem, CoverBatchRequest, CoverItem,
-    CreatePartyRequest, DeleteFilesRequest, DownloadRequest, GuestJoinRequest, GuestLeaveRequest,
-    Health, HistoryDeleteRequest, HistoryEntryDto, HistoryRenameRequest, HistoryUrlRequest,
-    HistoryWatchedRequest, InvitePartyRequest, JoinPartyRequest, LeavePartyRequest, OkResponse,
-    OpenFolderRequest, PreviewRequest, ProgressRequest, ProgressResetRequest, RemoveDownloadQuery,
-    RenameFileRequest, SeedingRequest, SelectFilesRequest, TunnelStartRequest, WatchRequest,
+    CreatePartyRequest, DeleteDownloadsRequest, DeleteFilesRequest, DownloadRequest,
+    GuestJoinRequest, GuestLeaveRequest, Health, HistoryDeleteRequest, HistoryEntryDto,
+    HistoryUpdateRequest, InvitePartyRequest, JoinPartyRequest, LeavePartyRequest, OkResponse,
+    OpenFolderRequest, PreviewRequest, ProgressRequest, ProgressResetRequest, RenameFileRequest,
+    SeedingRequest, SelectFilesRequest, TunnelStartRequest, WatchRequest,
 };
 pub use embedded_subtitles::{
     EmbeddedSubtitle, EmbeddedSubtitleParams, embedded_subtitle, embedded_subtitles,
 };
-pub use history::{
-    clear_history, delete_history, delete_history_entries, history, open_history, rename_history,
-    reset_progress, save_progress, set_history_watched,
-};
+pub use history::{delete_history_entries, history, reset_progress, save_progress, update_history};
 pub use library::{
-    DeleteLibraryRequest, delete_library, delete_library_files, library, library_groups,
-    library_thumbnail, refresh_library_thumbnails, rescan_library,
+    DeleteLibraryRequest, delete_library_files, library, library_groups, library_thumbnail,
+    refresh_library_thumbnails, rescan_library,
 };
 pub use party::{
     JoinPartyResponse, PartyInviteResponse, PartyStateResponse, PartyWsInput, PartyWsQuery,
@@ -59,14 +56,13 @@ pub use plugins::{
     put_plugin_settings, record_catalog_origin, remove_plugin, rescan_plugins, set_plugin_enabled,
 };
 pub use session::{
-    bootstrap, close_session, delete_files, download_files, preview, prewarm_file, rename_file,
-    select_files, session, watch_file,
+    bootstrap, close_session, delete_files, download_files, preview, rename_file, select_files,
+    session, watch_file,
 };
 pub use settings::{config, open_folder_handler, patch_config, themes};
 pub use transcode::{
-    TranscodeLeaseRequest, TranscodeMeta, TranscodeParams, download_file, download_meta,
-    lease_download, lease_library, library_file, library_meta, release_download, release_library,
-    stop_download, stop_library,
+    TranscodeLeaseRequest, TranscodeMeta, TranscodeParams, lease_transcode, release_transcode,
+    stop_transcode, transcode_file, transcode_meta,
 };
 pub use tunnel::{start_tunnel, stop_tunnel, tunnel_status};
 pub use watchlist::{

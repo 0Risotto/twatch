@@ -16,7 +16,7 @@ import { DownloadsPage } from './DownloadsPage'
 
 vi.mock('@/lib/api', () => ({
   api: {
-    removeDownload: vi.fn(),
+    deleteDownloads: vi.fn(),
     setDownloadSeeding: vi.fn(),
     library: vi.fn(),
     libraryGroups: vi.fn(),
@@ -71,7 +71,10 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  vi.mocked(api.removeDownload).mockResolvedValue({ ok: true })
+  vi.mocked(api.deleteDownloads).mockImplementation(async ids => ({
+    deleted: ids.length,
+    failed: [],
+  }))
   vi.mocked(api.setDownloadSeeding).mockResolvedValue({ ok: true })
   vi.mocked(api.resumeDownload).mockResolvedValue({ ok: true })
   vi.mocked(api.pauseDownload).mockResolvedValue({ ok: true })
@@ -142,7 +145,9 @@ describe('DownloadsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Remove download?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete files' }))
 
-    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(1, { deleteFiles: true }))
+    await waitFor(() =>
+      expect(api.deleteDownloads).toHaveBeenCalledWith([1], { deleteFiles: true }),
+    )
     await waitFor(() => expect(api.libraryGroups).toHaveBeenCalledTimes(2))
   })
 
@@ -240,8 +245,9 @@ describe('DownloadsPage', () => {
     expect(screen.getByText('2 selected')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Remove 2/ }))
 
-    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(1))
-    expect(api.removeDownload).toHaveBeenCalledWith(2)
+    await waitFor(() =>
+      expect(api.deleteDownloads).toHaveBeenCalledWith(expect.arrayContaining([1, 2])),
+    )
     await waitFor(() => expect(screen.queryByText('Small.mp4')).not.toBeInTheDocument())
     expect(screen.queryByText('Large.mp4')).not.toBeInTheDocument()
   })
@@ -250,7 +256,7 @@ describe('DownloadsPage', () => {
     renderPage()
     fireEvent.click(screen.getByRole('tab', { name: /Failed/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }))
-    await waitFor(() => expect(api.removeDownload).toHaveBeenCalledWith(3))
+    await waitFor(() => expect(api.deleteDownloads).toHaveBeenCalledWith([3]))
     await waitFor(() => expect(screen.queryByText('Failed.mp4')).not.toBeInTheDocument())
   })
 
@@ -344,7 +350,7 @@ describe('DownloadsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop all' }))
     await waitFor(() => expect(api.setDownloadSeeding).toHaveBeenCalledWith(11, false))
     expect(api.setDownloadSeeding).toHaveBeenCalledWith(12, false)
-    expect(api.removeDownload).not.toHaveBeenCalled()
+    expect(api.deleteDownloads).not.toHaveBeenCalled()
   })
 
   it('starts seeding for a restored completed download without an active torrent handle', async () => {

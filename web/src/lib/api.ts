@@ -91,8 +91,11 @@ export const api = {
   closeSession: () => post<{ ok: boolean }>(apiPaths.sessionClose),
   selectFiles: (indices: number[], selected: boolean) =>
     post<SessionSnapshot>(apiPaths.sessionFilesSelect, { indices, selected }),
-  watchFile: (index: number) => post<DownloadSnapshot>(apiPaths.sessionFilesWatch, { index }),
-  prewarmFile: (index: number) => post<DownloadSnapshot>(apiPaths.sessionFilesPrewarm, { index }),
+  watchFile: (index: number, options?: { prewarm?: boolean }) =>
+    post<DownloadSnapshot>(
+      apiPaths.sessionFilesWatch,
+      options?.prewarm ? { index, prewarm: true } : { index },
+    ),
   downloadFiles: (indices: number[]) =>
     post<DownloadSnapshot[]>(apiPaths.sessionFilesDownload, { indices }),
   renameFile: (index: number, name: string) =>
@@ -127,10 +130,11 @@ export const api = {
     }),
   setDownloadSeeding: (id: number, enabled: boolean) =>
     post<{ ok: boolean }>(apiPaths.downloadSeeding(id), { enabled }),
-  removeDownload: (id: number, options?: { deleteFiles?: boolean }) =>
-    del<{ ok: boolean }>(
-      options?.deleteFiles ? `${apiPaths.download(id)}?deleteFiles=true` : apiPaths.download(id),
-    ),
+  deleteDownloads: (ids: number[], options?: { deleteFiles?: boolean }) =>
+    post<DeleteReport>(apiPaths.downloadsDelete, {
+      ids,
+      ...(options?.deleteFiles ? { deleteFiles: true } : {}),
+    }),
 
   library: () => request<LibraryEntry[]>(apiPaths.library),
   libraryGroups: () => request<LibraryGroupsResponse>(apiPaths.libraryGroups),
@@ -192,16 +196,13 @@ export const api = {
 
   embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>
     request<EmbeddedSubtitle[]>(apiPaths.embeddedSubtitles(source, id)),
-  deleteLibraryFile: (id: string) => del<DeleteReport>(apiPaths.libraryEntry(id)),
-  deleteLibraryFiles: (ids: string[]) => post<DeleteReport>(apiPaths.libraryDeleteMany, { ids }),
+  deleteLibrary: (ids: string[]) => post<DeleteReport>(apiPaths.libraryDelete, { ids }),
 
   history: () => request<HistoryEntry[]>(apiPaths.history),
-  renameHistory: (url: string, name: string) =>
-    patch<{ ok: boolean }>(apiPaths.history, { url, name }),
-  deleteHistory: (url: string) => del<{ ok: boolean }>(apiPaths.history, { url }),
-  deleteHistoryEntries: (urls: string[]) => post<DeleteReport>(apiPaths.historyDelete, { urls }),
-  clearHistory: () => post<DeleteReport>(apiPaths.historyClear),
-  openHistory: (url: string) => post<SessionSnapshot>(apiPaths.historyOpen, { url }),
+  updateHistory: (request: { url: string; name?: string; watched?: boolean }) =>
+    patch<{ ok: boolean }>(apiPaths.history, request),
+  deleteHistory: (request: { urls?: string[]; all?: boolean }) =>
+    post<DeleteReport>(apiPaths.historyDelete, request),
   saveProgress: (
     url: string,
     file: string,
@@ -218,8 +219,6 @@ export const api = {
     }),
   resetProgress: (target: { source: 'history' | 'library'; url?: string; libraryId?: string }) =>
     post<{ ok: boolean }>(apiPaths.progressReset, target),
-  setHistoryWatched: (url: string, watched: boolean) =>
-    post<{ ok: boolean }>(apiPaths.historyWatched, { url, watched }),
 
   covers: (items: Array<{ title: string; kind?: string }>) =>
     post<CoverInfo[]>(apiPaths.covers, { items }),

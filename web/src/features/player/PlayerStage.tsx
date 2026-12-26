@@ -334,7 +334,7 @@ export function PlayerStage({
       if (prefetchedQueue.current.has(token)) return
       prefetchedQueue.current.add(token)
       try {
-        const snapshot = await api.prewarmFile(nextQueueFile.index)
+        const snapshot = await api.watchFile(nextQueueFile.index, { prewarm: true })
         if (snapshot.media.playback === 'hls' && snapshot.id != null) {
           void fetchMediaMeta({ source: 'download', id: String(snapshot.id) })
           void fetch(apiPaths.transcodePlaylist('download', snapshot.id)).catch(() => {})

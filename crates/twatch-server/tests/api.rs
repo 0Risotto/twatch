@@ -312,6 +312,38 @@ async fn playback_and_plugin_ui_endpoints_start_empty() {
 }
 
 #[tokio::test]
+async fn unified_mutation_endpoints_validate_requests() {
+    let app = app();
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "PATCH",
+            "/api/history",
+            serde_json::json!({ "url": "magnet:missing" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let response = app
+        .clone()
+        .oneshot(request("/api/transcode/other/1/index.m3u8", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let response = app
+        .oneshot(json_request("POST", "/api/history/delete", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["deleted"], 0);
+    assert_eq!(report["failed"], serde_json::json!([]));
+}
+
+#[tokio::test]
 async fn history_bulk_delete_and_clear_endpoints_are_well_formed() {
     let response = app()
         .clone()
@@ -329,7 +361,7 @@ async fn history_bulk_delete_and_clear_endpoints_are_well_formed() {
     assert_eq!(report["failed"][0], "magnet:missing");
 
     let response = app()
-        .oneshot(json_request("POST", "/api/history/clear", serde_json::json!({})))
+        .oneshot(json_request("POST", "/api/history/delete", serde_json::json!({ "all": true })))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -374,8 +406,8 @@ async fn progress_controls_endpoints_are_well_formed() {
 
     let response = app()
         .oneshot(json_request(
-            "POST",
-            "/api/history/watched",
+            "PATCH",
+            "/api/history",
             serde_json::json!({ "url": "magnet:missing", "watched": true }),
         ))
         .await
@@ -486,6 +518,17 @@ async fn empty_download_and_delete_lists_are_well_formed() {
     assert_eq!(json, serde_json::json!([]));
 
     let response = app
+        .clone()
+        .oneshot(json_request("POST", "/api/downloads/delete", serde_json::json!({ "ids": [99] })))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["deleted"], 1);
+    assert_eq!(json["failed"], serde_json::json!([]));
+
+    let response = app
         .oneshot(json_request(
             "DELETE",
             "/api/session/files",
@@ -543,7 +586,7 @@ async fn library_lists_and_streams_local_media_with_ranges() {
     let id = entry["id"].as_str().unwrap();
     let response = app
         .clone()
-        .oneshot(json_request("DELETE", &format!("/api/library/{id}"), serde_json::json!({})))
+        .oneshot(json_request("POST", "/api/library/delete", serde_json::json!({ "ids": [id] })))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -1158,7 +1201,7 @@ async fn local_progress_feeds_continue_watching_and_resume_positions() {
 
     let response = app
         .clone()
-        .oneshot(json_request("POST", "/api/history/clear", serde_json::json!({})))
+        .oneshot(json_request("POST", "/api/history/delete", serde_json::json!({ "all": true })))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);

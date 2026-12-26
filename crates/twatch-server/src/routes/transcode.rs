@@ -163,133 +163,135 @@ async fn read_file(
     Ok((StatusCode::OK, headers, bytes).into_response())
 }
 
-pub async fn download_file(
+enum TranscodeSource {
+    Download(u64),
+    Library(String),
+}
+
+impl TranscodeSource {
+    fn parse(source: &str, id: &str) -> Result<Self, ApiError> {
+        match source {
+            "download" => id
+                .parse::<u64>()
+                .map(Self::Download)
+                .map_err(|_| ApiError::bad_request("Invalid download id")),
+            "library" => Ok(Self::Library(id.to_owned())),
+            _ => Err(ApiError::bad_request("Unknown media source")),
+        }
+    }
+}
+
+async fn source_input(
+    state: &AppState,
+    source: &TranscodeSource,
+    headers: &HeaderMap,
+) -> Result<(String, String), ApiError> {
+    match source {
+        TranscodeSource::Download(id) => download_input(state, *id, headers).await,
+        TranscodeSource::Library(id) => library_input(state, id, headers).await,
+    }
+}
+
+async fn resolved_source_key(state: &AppState, source: &TranscodeSource) -> Option<String> {
+    match source {
+        TranscodeSource::Download(id) => resolved_download_key(state, *id).await,
+        TranscodeSource::Library(id) => Some(library_key(id)),
+    }
+}
+
+pub async fn transcode_file(
     State(state): State<AppState>,
-    Path((id, file)): Path<(u64, String)>,
+    Path((source, id, file)): Path<(String, String, String)>,
     Query(params): Query<TranscodeParams>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let key = if file == "index.m3u8" {
-        ensure_download(
-            &state,
-            id,
-            &headers,
-            params.client_id.as_deref(),
-            params.start.unwrap_or(0.0),
-            params.subtitle_stream,
-        )
-        .await?
-    } else if let Some(key) = state.transcode.download_key(id).await {
-        // Segment requests arrive thousands of times per movie; reuse the key
-        // remembered by the playlist request instead of snapshotting every
-        // download entry.
-        key
-    } else {
-        download_input(&state, id, &headers)
-            .await
-            .map_err(|_| ApiError::not_found("Transcode file not found"))?
-            .0
+    let target = TranscodeSource::parse(&source, &id)?;
+    let key = match &target {
+        TranscodeSource::Download(id) if file == "index.m3u8" => {
+            ensure_download(
+                &state,
+                *id,
+                &headers,
+                params.client_id.as_deref(),
+                params.start.unwrap_or(0.0),
+                params.subtitle_stream,
+            )
+            .await?
+        }
+        TranscodeSource::Download(id) => {
+            if let Some(key) = state.transcode.download_key(*id).await {
+                // Segment requests arrive thousands of times per movie; reuse
+                // the key remembered by the playlist request.
+                key
+            } else {
+                download_input(&state, *id, &headers)
+                    .await
+                    .map_err(|_| ApiError::not_found("Transcode file not found"))?
+                    .0
+            }
+        }
+        TranscodeSource::Library(id) => {
+            if file == "index.m3u8" {
+                ensure_library(
+                    &state,
+                    id,
+                    &headers,
+                    params.client_id.as_deref(),
+                    params.start.unwrap_or(0.0),
+                    params.subtitle_stream,
+                )
+                .await?;
+            }
+            library_key(id)
+        }
     };
     read_file(&state.transcode, &key, &file).await
 }
 
-pub async fn download_meta(
+pub async fn transcode_meta(
     State(state): State<AppState>,
-    Path(id): Path<u64>,
+    Path((source, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<TranscodeMeta>, ApiError> {
-    let (_, input) = download_input(&state, id, &headers).await?;
+    let target = TranscodeSource::parse(&source, &id)?;
+    let (_, input) = source_input(&state, &target, &headers).await?;
     let probe = state.transcode.probe(&input, Some(&state.token)).await;
     metadata_from_probe(probe)
 }
 
-pub async fn library_file(
+pub async fn stop_transcode(
     State(state): State<AppState>,
-    Path((id, file)): Path<(String, String)>,
-    Query(params): Query<TranscodeParams>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    if file == "index.m3u8" {
-        ensure_library(
-            &state,
-            &id,
-            &headers,
-            params.client_id.as_deref(),
-            params.start.unwrap_or(0.0),
-            params.subtitle_stream,
-        )
-        .await?;
-    }
-    let key = library_key(&id);
-    read_file(&state.transcode, &key, &file).await
-}
-
-pub async fn library_meta(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Result<Json<TranscodeMeta>, ApiError> {
-    let (_, input) = library_input(&state, &id, &headers).await?;
-    let probe = state.transcode.probe(&input, Some(&state.token)).await;
-    metadata_from_probe(probe)
-}
-
-pub async fn stop_download(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-) -> Json<super::dto::OkResponse> {
-    if let Some(key) = resolved_download_key(&state, id).await {
+    Path((source, id)): Path<(String, String)>,
+) -> Result<Json<super::dto::OkResponse>, ApiError> {
+    let target = TranscodeSource::parse(&source, &id)?;
+    if let Some(key) = resolved_source_key(&state, &target).await {
         state.transcode.stop(&key).await;
     }
-    Json(super::dto::OkResponse { ok: true })
+    Ok(Json(super::dto::OkResponse { ok: true }))
 }
 
-pub async fn stop_library(
+pub async fn lease_transcode(
     State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<super::dto::OkResponse> {
-    state.transcode.stop(&library_key(&id)).await;
-    Json(super::dto::OkResponse { ok: true })
-}
-
-pub async fn lease_download(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
+    Path((source, id)): Path<(String, String)>,
     Json(request): Json<TranscodeLeaseRequest>,
-) -> Json<super::dto::OkResponse> {
-    if let Some(key) = resolved_download_key(&state, id).await {
+) -> Result<Json<super::dto::OkResponse>, ApiError> {
+    let target = TranscodeSource::parse(&source, &id)?;
+    if let Some(key) = resolved_source_key(&state, &target).await {
         state.transcode.lease(&key, &request.client_id).await;
     }
-    Json(super::dto::OkResponse { ok: true })
+    Ok(Json(super::dto::OkResponse { ok: true }))
 }
 
-pub async fn release_download(
+pub async fn release_transcode(
     State(state): State<AppState>,
-    Path(id): Path<u64>,
+    Path((source, id)): Path<(String, String)>,
     Json(request): Json<TranscodeLeaseRequest>,
-) -> Json<super::dto::OkResponse> {
-    if let Some(key) = resolved_download_key(&state, id).await {
+) -> Result<Json<super::dto::OkResponse>, ApiError> {
+    let target = TranscodeSource::parse(&source, &id)?;
+    if let Some(key) = resolved_source_key(&state, &target).await {
         state.transcode.release(&key, &request.client_id).await;
     }
-    Json(super::dto::OkResponse { ok: true })
-}
-
-pub async fn lease_library(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(request): Json<TranscodeLeaseRequest>,
-) -> Json<super::dto::OkResponse> {
-    state.transcode.lease(&library_key(&id), &request.client_id).await;
-    Json(super::dto::OkResponse { ok: true })
-}
-
-pub async fn release_library(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(request): Json<TranscodeLeaseRequest>,
-) -> Json<super::dto::OkResponse> {
-    state.transcode.release(&library_key(&id), &request.client_id).await;
-    Json(super::dto::OkResponse { ok: true })
+    Ok(Json(super::dto::OkResponse { ok: true }))
 }
 
 #[cfg(test)]

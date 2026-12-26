@@ -2,9 +2,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
-use twatch_core::gateway::{DownloadId, DownloadSnapshot};
+use twatch_core::gateway::{DeleteReport, DownloadId, DownloadSnapshot};
 
-use super::dto::{OkResponse, RemoveDownloadQuery, SeedingRequest};
+use super::dto::{DeleteDownloadsRequest, OkResponse, SeedingRequest};
 use super::transcode;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -54,29 +54,43 @@ pub async fn heartbeat_download(
     Ok(Json(OkResponse { ok: true }))
 }
 
-pub async fn remove_download(
+pub async fn delete_downloads(
     State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(query): Query<RemoveDownloadQuery>,
-) -> Result<Json<OkResponse>, ApiError> {
-    let key = state
-        .gateway
-        .downloads()
-        .into_iter()
-        .find(|download| download.id == id)
-        .and_then(|download| download.stream_path)
-        .map(|path| transcode::stream_key(&path))
-        .or(state.transcode.download_key(id).await);
-    if let Some(key) = key {
-        state.transcode.stop(&key).await;
+    Json(request): Json<DeleteDownloadsRequest>,
+) -> Json<DeleteReport> {
+    let mut report = DeleteReport::default();
+    let mut ids = request.ids;
+    ids.sort_unstable();
+    ids.dedup();
+    for id in ids {
+        let key = state
+            .gateway
+            .downloads()
+            .into_iter()
+            .find(|download| download.id == id)
+            .and_then(|download| download.stream_path)
+            .map(|path| transcode::stream_key(&path))
+            .or(state.transcode.download_key(id).await);
+        if let Some(key) = key {
+            state.transcode.stop(&key).await;
+        }
+        let result = if request.delete_files {
+            state.gateway.remove_download_with_files(DownloadId::new(id)).await
+        } else {
+            state.gateway.remove_download(DownloadId::new(id)).await
+        };
+        match result {
+            Ok(()) => {
+                state.transcode.forget_download_key(id).await;
+                report.deleted += 1;
+            }
+            Err(error) => {
+                tracing::warn!(download = id, "Could not delete download: {error:#}");
+                report.failed.push(id.to_string());
+            }
+        }
     }
-    if query.delete_files {
-        state.gateway.remove_download_with_files(DownloadId::new(id)).await?;
-    } else {
-        state.gateway.remove_download(DownloadId::new(id)).await?;
-    }
-    state.transcode.forget_download_key(id).await;
-    Ok(Json(OkResponse { ok: true }))
+    Json(report)
 }
 
 pub async fn set_download_seeding(

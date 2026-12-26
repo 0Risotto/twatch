@@ -17,6 +17,8 @@ pub struct SelectFilesRequest {
 #[derive(Debug, Deserialize)]
 pub struct WatchRequest {
     pub index: usize,
+    #[serde(default)]
+    pub prewarm: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,19 +38,20 @@ pub struct DeleteFilesRequest {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct HistoryRenameRequest {
+pub struct HistoryUpdateRequest {
     pub url: String,
-    pub name: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub watched: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct HistoryUrlRequest {
-    pub url: String,
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct HistoryDeleteRequest {
+    #[serde(default)]
     pub urls: Vec<String>,
+    #[serde(default)]
+    pub all: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,12 +75,6 @@ pub struct ProgressResetRequest {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct HistoryWatchedRequest {
-    pub url: String,
-    pub watched: bool,
-}
-
-#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigPatch {
     pub theme: Option<String>,
@@ -92,7 +89,8 @@ pub struct ConfigPatch {
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct RemoveDownloadQuery {
+pub struct DeleteDownloadsRequest {
+    pub ids: Vec<u64>,
     #[serde(default)]
     pub delete_files: bool,
 }

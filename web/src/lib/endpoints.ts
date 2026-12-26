@@ -16,13 +16,12 @@ export const apiPaths = {
   sessionClose: `${API}/session/close`,
   sessionFilesSelect: `${API}/session/files/select`,
   sessionFilesWatch: `${API}/session/files/watch`,
-  sessionFilesPrewarm: `${API}/session/files/prewarm`,
   sessionFilesDownload: `${API}/session/files/download`,
   sessionFilesRename: `${API}/session/files/rename`,
   sessionFiles: `${API}/session/files`,
 
   downloads: `${API}/downloads`,
-  download: (id: number) => `${API}/downloads/${id}`,
+  downloadsDelete: `${API}/downloads/delete`,
   downloadPause: (id: number) => `${API}/downloads/${id}/pause`,
   downloadResume: (id: number, background = false) =>
     `${API}/downloads/${id}/resume${background ? '?background=true' : ''}`,
@@ -34,8 +33,7 @@ export const apiPaths = {
   libraryGroups: `${API}/library/groups`,
   libraryRescan: `${API}/library/rescan`,
   libraryThumbnailsRefresh: `${API}/library/thumbnails/refresh`,
-  libraryDeleteMany: `${API}/library/delete`,
-  libraryEntry: (id: string) => `${API}/library/${encodeURIComponent(id)}`,
+  libraryDelete: `${API}/library/delete`,
   libraryThumbnail: (id: string, version: string | number) =>
     `${API}/library/${encodeURIComponent(id)}/thumbnail?v=${version}`,
 
@@ -74,10 +72,7 @@ export const apiPaths = {
 
   history: `${API}/history`,
   historyDelete: `${API}/history/delete`,
-  historyClear: `${API}/history/clear`,
-  historyOpen: `${API}/history/open`,
   historyProgress: `${API}/history/progress`,
-  historyWatched: `${API}/history/watched`,
   progressReset: `${API}/progress/reset`,
 
   covers: `${API}/covers`,

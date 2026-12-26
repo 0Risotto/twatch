@@ -138,9 +138,12 @@ describe('api URL and payload builders', () => {
     await api.resumeDownload(9, { background: true })
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/downloads/9/resume?background=true')
 
-    await api.removeDownload(9, { deleteFiles: true })
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/downloads/9?deleteFiles=true')
-    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'DELETE' })
+    await api.deleteDownloads([9], { deleteFiles: true })
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/downloads/delete')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ ids: [9], deleteFiles: true }),
+    })
 
     await api.releaseTranscode('library', 'id/1', 'client-1', { keepalive: true })
     expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/transcode/library/id%2F1/release')
@@ -164,6 +167,39 @@ describe('api URL and payload builders', () => {
     await api.saveProgress('magnet:test', 'movie.mkv', 42, 100, 1234)
     expect(JSON.parse(fetchMock.mock.calls[5]?.[1]?.body as string)).toMatchObject({
       sessionStartedAt: 1234,
+    })
+  })
+
+  it('uses the unified watch, library delete, and history endpoints', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await api.watchFile(4, { prewarm: true })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/session/files/watch')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ index: 4, prewarm: true }),
+    })
+
+    await api.deleteLibrary(['id 1', 'id-2'])
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/library/delete')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ ids: ['id 1', 'id-2'] }),
+    })
+
+    await api.updateHistory({ url: 'magnet:test', watched: true })
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/history')
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: 'PATCH',
+      body: JSON.stringify({ url: 'magnet:test', watched: true }),
+    })
+
+    await api.deleteHistory({ all: true })
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/history/delete')
+    expect(fetchMock.mock.calls[3]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ all: true }),
     })
   })
 })
