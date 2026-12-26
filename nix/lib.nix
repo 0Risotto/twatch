@@ -1,6 +1,6 @@
 { lib }:
 let
-  version = "0.4.10";
+  version = "0.5.0";
 
   sourceFilterFor =
     ignored:
