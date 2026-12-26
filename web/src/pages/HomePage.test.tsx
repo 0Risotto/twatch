@@ -728,6 +728,30 @@ describe('HomePage', () => {
     expect(await screen.findByText('Demo Movie')).toBeInTheDocument()
   })
 
+  it('adds a shelf item to the watchlist from its poster bookmark', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([
+      {
+        ...plugin,
+        catalogs: [{ id: 'popular', name: 'Popular', type: 'movie' }],
+      },
+    ])
+    vi.mocked(api.catalogRows).mockResolvedValue([
+      { pluginId: 'demo.catalog', id: 'popular', name: 'Popular', type: 'movie' },
+    ])
+    vi.mocked(api.catalogRow).mockResolvedValue({ items: [item], nextPage: null })
+
+    renderPage('/')
+    await screen.findByText('Demo Movie')
+
+    const add = await screen.findByRole('button', { name: 'Add to watchlist' })
+    expect(add.className).toContain('bg-transparent')
+    expect(add.className).toContain('sm:group-hover:opacity-100')
+    fireEvent.click(add)
+
+    await waitFor(() => expect(api.addToWatchlist).toHaveBeenCalledWith(item))
+    expect(api.catalogItem).not.toHaveBeenCalled()
+  })
+
   it('filters idle catalog rows by the selected media type', async () => {
     const bookItem: CatalogItem = {
       ...item,

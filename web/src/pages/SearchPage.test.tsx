@@ -100,6 +100,35 @@ describe('SearchPage', () => {
     await waitFor(() => expect(api.catalogSearch).toHaveBeenCalledWith('demo', [], 0))
   })
 
+  it('toggles the watchlist from a poster bookmark without opening the item', async () => {
+    vi.mocked(api.plugins).mockResolvedValue([])
+    vi.mocked(api.catalogSearch).mockResolvedValue({
+      items: [item],
+      failures: [],
+      nextPage: null,
+      pluginStatuses: [],
+    })
+    vi.mocked(api.watchlist)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ item, addedAtMs: 1 }])
+    renderPage()
+    await screen.findByText('Demo Movie')
+
+    const add = await screen.findByRole('button', { name: 'Add to watchlist' })
+    expect(add).toHaveAttribute('aria-pressed', 'false')
+    expect(add.className).toContain('bg-transparent')
+    expect(add.className).toContain('sm:group-hover:opacity-100')
+    expect(add.className).not.toContain('bg-black')
+    fireEvent.click(add)
+
+    await waitFor(() => expect(api.addToWatchlist).toHaveBeenCalledWith(item))
+    expect(await screen.findByRole('button', { name: 'Remove from watchlist' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(api.catalogItem).not.toHaveBeenCalled()
+  })
+
   it('prompts for a query when empty', async () => {
     vi.mocked(api.plugins).mockResolvedValue([])
     renderPage('/search')

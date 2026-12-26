@@ -31,6 +31,7 @@ import { typeLabel } from '@/components/media/MediaTypeMeta'
 
 import { CatalogSearchExperience } from '@/features/catalog/CatalogSearchExperience'
 import { CatalogPoster, pluginName } from '@/features/catalog/catalogUi'
+import { WatchlistBookmarkButton } from '@/features/catalog/WatchlistBookmarkButton'
 import { LibraryPoster } from '@/features/library/LibraryPoster'
 import {
   episodeCode as episodeCodeFor,
@@ -46,21 +47,24 @@ const CatalogItemDialog = lazy(() =>
 
 function ShelfCard({ item, onOpen }: { item: CatalogItem; onOpen: (item: CatalogItem) => void }) {
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(item)}
-      className="group w-[184px] shrink-0 text-left align-top"
-    >
-      <div className="transition-transform duration-200 group-hover:-translate-y-1">
-        <CatalogPoster
-          item={item}
-          className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
-        />
-      </div>
-      <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
-        {item.title}
-      </p>
-    </button>
+    <div className="group relative w-[184px] shrink-0 align-top">
+      <button
+        type="button"
+        onClick={() => onOpen(item)}
+        className="block w-full text-left align-top focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
+      >
+        <div className="transition-transform duration-200 group-hover:-translate-y-1">
+          <CatalogPoster
+            item={item}
+            className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
+          />
+        </div>
+        <p className="mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+          {item.title}
+        </p>
+      </button>
+      <WatchlistBookmarkButton item={item} className="absolute right-2 top-2 z-10" />
+    </div>
   )
 }
 

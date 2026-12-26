@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Bookmark, Loader2, Search, X } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { AlertTriangle, Bookmark, Search } from 'lucide-react'
 
 import type { CatalogItem, PluginSummary, WatchlistEntry } from '@/types/api'
 
@@ -10,8 +10,6 @@ import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { queryKeys } from '@/lib/queryKeys'
-
-import { useAppStore } from '@/store/app'
 
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -21,6 +19,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { typeLabel } from '@/components/media/MediaTypeMeta'
 
 import { byline, CatalogPoster, pluginName } from '@/features/catalog/catalogUi'
+import { WatchlistBookmarkButton } from '@/features/catalog/WatchlistBookmarkButton'
 
 const CatalogItemDialog = lazy(() =>
   import('@/features/catalog/CatalogItemDialog').then(module => ({
@@ -35,15 +34,11 @@ function entryKey(entry: WatchlistEntry): string {
 function WatchlistCard({
   entry,
   plugins,
-  removing,
   onOpen,
-  onRemove,
 }: {
   entry: WatchlistEntry
   plugins: PluginSummary[] | undefined
-  removing: boolean
   onOpen: (item: CatalogItem) => void
-  onRemove: (entry: WatchlistEntry) => void
 }) {
   const item = entry.item
   const creators = byline(item)
@@ -79,16 +74,12 @@ function WatchlistCard({
           )}
         </div>
       </button>
-      <button
-        type="button"
-        aria-label={`Remove ${item.title} from watchlist`}
-        title="Remove from watchlist"
-        disabled={removing}
-        onClick={() => onRemove(entry)}
-        className="absolute right-2 top-2 z-10 grid size-8 place-items-center rounded-[8px] border border-white/15 bg-black/70 text-white/85 shadow-md backdrop-blur transition-colors hover:bg-black/90 hover:text-white disabled:opacity-60"
-      >
-        {removing ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
-      </button>
+      <WatchlistBookmarkButton
+        item={item}
+        label={`Remove ${item.title} from watchlist`}
+        alwaysVisible
+        className="absolute right-2 top-2 z-10"
+      />
     </div>
   )
 }
@@ -112,10 +103,7 @@ function WatchlistSkeleton() {
 
 export function WatchlistPage() {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const addToast = useAppStore(state => state.addToast)
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
-  const [removingKey, setRemovingKey] = useState<string | null>(null)
 
   const plugins = useQuery({
     queryKey: queryKeys.plugins,
@@ -128,24 +116,6 @@ export function WatchlistPage() {
     staleTime: 30_000,
   })
   const entries = watchlist.data ?? []
-
-  const removeEntry = async (entry: WatchlistEntry) => {
-    const key = entryKey(entry)
-    setRemovingKey(key)
-    try {
-      await api.removeFromWatchlist({
-        pluginId: entry.item.pluginId,
-        type: entry.item.type,
-        id: entry.item.id,
-      })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.watchlist })
-      addToast('success', `Removed ${entry.item.title} from watchlist`)
-    } catch (error) {
-      addToast('error', errorMessage(error, 'Could not remove this item from your watchlist'))
-    } finally {
-      setRemovingKey(null)
-    }
-  }
 
   return (
     <div>
@@ -204,9 +174,7 @@ export function WatchlistPage() {
                 key={entryKey(entry)}
                 entry={entry}
                 plugins={plugins.data}
-                removing={removingKey === entryKey(entry)}
                 onOpen={setSelectedItem}
-                onRemove={entry => void removeEntry(entry)}
               />
             ))}
           </div>

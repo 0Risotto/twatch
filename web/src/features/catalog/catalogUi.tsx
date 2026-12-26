@@ -10,6 +10,8 @@ import { riseItem, stagger } from '@/lib/motion'
 import { CoverArt } from '@/components/media/CoverArt'
 import { typeLabel } from '@/components/media/MediaTypeMeta'
 
+import { WatchlistBookmarkButton } from './WatchlistBookmarkButton'
+
 export const TYPE_FILTERS: Array<{ value: MediaType | 'all'; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'movie', label: 'Movies' },
@@ -68,38 +70,40 @@ export function CatalogResultCard({
 }) {
   const creators = byline(item)
   return (
-    <m.button
-      variants={riseItem}
-      type="button"
-      data-catalog-card
-      onClick={() => onOpen(item)}
-      className="group min-w-0 rounded-[10px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
-    >
-      <div className="transition-transform duration-200 group-hover:-translate-y-1">
-        <CatalogPoster
-          item={item}
-          className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
-        />
-      </div>
-      <div className="mt-3 min-w-0 space-y-1.5 px-0.5">
-        <p className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
-          {item.title}
-        </p>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[var(--muted)]">
-          <span className="font-semibold text-[var(--accent)]">{typeLabel(item.type)}</span>
-          {item.year && <span>{item.year}</span>}
-          {creators && <span className="line-clamp-1 min-w-0">{creators}</span>}
+    <m.div variants={riseItem} className="group relative min-w-0">
+      <button
+        type="button"
+        data-catalog-card
+        onClick={() => onOpen(item)}
+        className="w-full rounded-[10px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]"
+      >
+        <div className="transition-transform duration-200 group-hover:-translate-y-1">
+          <CatalogPoster
+            item={item}
+            className="aspect-[2/3] w-full rounded-[10px] border-[var(--border-soft)] transition-colors group-hover:border-[var(--border-strong)]"
+          />
         </div>
-        {item.description && (
-          <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
-            {item.description}
+        <div className="mt-3 min-w-0 space-y-1.5 px-0.5">
+          <p className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--fg)] transition-colors group-hover:text-[var(--accent)]">
+            {item.title}
           </p>
-        )}
-        <p className="pt-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
-          {pluginName(plugins, item.pluginId)}
-        </p>
-      </div>
-    </m.button>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[var(--muted)]">
+            <span className="font-semibold text-[var(--accent)]">{typeLabel(item.type)}</span>
+            {item.year && <span>{item.year}</span>}
+            {creators && <span className="line-clamp-1 min-w-0">{creators}</span>}
+          </div>
+          {item.description && (
+            <p className="line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
+              {item.description}
+            </p>
+          )}
+          <p className="pt-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--faint)]">
+            {pluginName(plugins, item.pluginId)}
+          </p>
+        </div>
+      </button>
+      <WatchlistBookmarkButton item={item} className="absolute right-2 top-2 z-10" />
+    </m.div>
   )
 }
 
