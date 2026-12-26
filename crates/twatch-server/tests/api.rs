@@ -1792,7 +1792,7 @@ async fn watchlist_round_trips_catalog_items() {
 }
 
 #[tokio::test]
-async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
+async fn library_groups_merge_watch_history_and_skip_missing_entries() {
     use std::collections::BTreeMap;
     use twatch_core::domain::history::PlaybackProgress;
 
@@ -1877,7 +1877,7 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let groups: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let list = groups["groups"].as_array().unwrap();
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 1);
     let local = list.iter().find(|group| group["title"] == "Local Movie").unwrap();
     assert_eq!(local["watched"], true);
     assert_eq!(local["hasHistory"], true);
@@ -1886,13 +1886,6 @@ async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
     assert_eq!(local["files"][0]["historyUrl"], "magnet:?xt=urn:btih:local-history");
     assert!((local["files"][0]["historyProgress"].as_f64().unwrap() - 0.5).abs() < 0.001);
     assert_eq!(local["files"][0]["duration"], 150.0);
-
-    let remote = list.iter().find(|group| group["title"] == "Old Movie").unwrap();
-    assert_eq!(remote["hasHistory"], true);
-    let file = &remote["files"][0];
-    assert_eq!(file["source"], "history");
-    assert_eq!(file["status"], "history");
-    assert_eq!(file["historyUrl"], "magnet:?xt=urn:btih:history-only");
-    assert!((file["historyProgress"].as_f64().unwrap() - 0.3).abs() < 0.001);
-    assert_eq!(groups["filesCount"], 2);
+    assert!(list.iter().find(|group| group["title"] == "Old Movie").is_none());
+    assert_eq!(groups["filesCount"], 1);
 }

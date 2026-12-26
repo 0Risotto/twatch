@@ -1468,6 +1468,48 @@ async fn download_snapshot_includes_catalog_title_and_poster() {
 }
 
 #[tokio::test]
+async fn externally_deleted_library_files_invalidate_cache_and_prune_stale_state() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    let file = gateway.config().download_dir.join("Movie.2024.1080p.mkv");
+    std::fs::write(&file, b"movie data").unwrap();
+    gateway.preview("magnet:test").await.unwrap();
+
+    let entries = gateway.library();
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.name, "Movie.2024.1080p.mkv");
+
+    gateway.save_progress("magnet:test", "Movie.2024.1080p.mkv", 30.0, 100.0);
+    gateway.save_progress(&format!("library:{}", entry.id), &entry.name, 20.0, 100.0);
+    let origin: CatalogOrigin = serde_json::from_value(json!({
+        "url": "magnet:test",
+        "filename": "Movie.2024.1080p.mkv",
+        "item": {
+            "id": "demo-movie",
+            "pluginId": "demo.catalog",
+            "type": "movie",
+            "title": "Movie",
+            "year": 2024
+        },
+        "episodeId": null
+    }))
+    .unwrap();
+    gateway.record_catalog_origin(origin).unwrap();
+    assert!(!gateway.local_progress().is_empty());
+    assert!(gateway.catalog_origin_for_file("Movie.2024.1080p.mkv").is_some());
+
+    std::fs::remove_file(&file).unwrap();
+
+    // A normal library read detects the missing file without requiring the
+    // user to press Rescan, and clears stale history/progress/origin state.
+    assert!(gateway.library().is_empty());
+    assert!(gateway.local_progress().is_empty());
+    assert!(gateway.catalog_origin_for_file("Movie.2024.1080p.mkv").is_none());
+    assert!(gateway.history().is_empty());
+}
+
+#[tokio::test]
 async fn ratio_limit_is_exposed_and_clamped_in_config() {
     let dir = temp_dir();
     let gateway = gateway(&dir);

@@ -6,8 +6,7 @@ use twatch_core::domain::catalog::{CatalogOrigin, MediaType};
 use twatch_core::domain::common::hash::fnv1a64;
 use twatch_core::domain::media::naming::{parse_clean_label, parse_local_label, strip_site_prefix};
 use twatch_core::gateway::{
-    DownloadState, LibraryCatalogLink, LibraryEntry, MediaDescriptor, MediaId, MediaKind,
-    PlaybackMode,
+    DownloadState, LibraryCatalogLink, LibraryEntry, MediaDescriptor, MediaKind,
 };
 use twatch_engine::library::{FileRecord, GroupRecord, LibraryGroupsResponse};
 
@@ -80,10 +79,6 @@ fn guess_media_kind(name: &str) -> MediaKind {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "avif" => MediaKind::Image,
         _ => MediaKind::Video,
     }
-}
-
-fn stable_hash(value: &str) -> String {
-    format!("{:016x}", fnv1a64(value.as_bytes()))
 }
 
 fn apply_origin(group: &mut GroupRecord, origin: &CatalogOrigin) {
@@ -305,6 +300,12 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
             continue;
         }
 
+        // No matching local file or active stream exists for this history
+        // file.  Do not project it as a phantom library card.
+        if download.complete || download.state == DownloadState::Completed {
+            continue;
+        }
+
         let origin = state.gateway.catalog_origin_for_file(&base);
         let parsed = parse_clean_label(&base, guess_media_kind(&base));
         let origin_episode = origin.as_ref().and_then(|origin| {
@@ -401,7 +402,8 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
         file_lookup_add(&mut file_lookup, &base, &group_id, index);
     }
 
-    // ── 3. Watch / browse history, including entries whose files are gone ─
+    // ── 3. Watch / browse history annotation for existing files/streams ───
+    // Missing files are ignored here instead of becoming ghost cards.
     let history = state.gateway.history();
     for entry in &history {
         let entry_activity = entry.added_at.saturating_mul(1000).max(
@@ -429,7 +431,6 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
             continue;
         }
 
-        let mut created_history_group: Option<String> = None;
         for name in names {
             let base = base_name(&name).to_owned();
             let watched = entry.watched
@@ -469,152 +470,6 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
                 }
                 continue;
             }
-
-            let origin = state.gateway.catalog_origin_for_file(&base);
-            let parsed = parse_clean_label(&base, guess_media_kind(&base));
-            let origin_episode = origin.as_ref().and_then(|origin| {
-                origin.episode_id.as_ref().and_then(|episode_id| {
-                    origin.item.episodes.iter().find(|episode| &episode.id == episode_id)
-                })
-            });
-            let season = origin_episode.and_then(|episode| episode.season).or(parsed.season);
-            let episode = origin_episode.and_then(|episode| episode.episode).or(parsed.episode);
-            let display_title = origin_episode
-                .map(|episode| episode_file_label(episode.season, episode.episode, &episode.title))
-                .unwrap_or_else(|| {
-                    if parsed.media_type == MediaType::Series {
-                        episode_file_label(parsed.season, parsed.episode, &parsed.title)
-                    } else {
-                        parsed.title.clone()
-                    }
-                });
-
-            let torrent_label = entry.custom_name.as_deref().unwrap_or(&entry.torrent_name);
-            let parsed_torrent = parse_local_label(
-                &strip_site_prefix(&format!("{torrent_label}.mp4")),
-                MediaKind::Video,
-            );
-            let group_id = if let Some(origin) = &origin {
-                origin_groups
-                    .get(&origin_key(origin))
-                    .cloned()
-                    .unwrap_or_else(|| origin_key(origin))
-            } else if let Some(existing) = &created_history_group {
-                existing.clone()
-            } else {
-                let parsed_key = normalized_title_key(&parsed_torrent.title);
-                groups
-                    .values()
-                    .find(|group| {
-                        normalized_title_key(&group.title) == parsed_key
-                            && (group.year.is_none()
-                                || parsed_torrent.year.is_none()
-                                || group.year == parsed_torrent.year)
-                    })
-                    .map(|group| group.id.clone())
-                    .unwrap_or_else(|| format!("history:{}", entry.url))
-            };
-            let is_new_group = !groups.contains_key(&group_id);
-            if is_new_group {
-                let default_kind = match origin.as_ref() {
-                    Some(origin) => media_type_label(origin.item.media_type),
-                    None if parsed.media_type == MediaType::Series => "series".to_owned(),
-                    None => media_type_label(parsed_torrent.media_type),
-                };
-                groups.insert(
-                    group_id.clone(),
-                    GroupRecord {
-                        id: group_id.clone(),
-                        title: if origin.is_some() {
-                            origin.as_ref().map_or_else(
-                                || parsed_torrent.title.clone(),
-                                |o| o.item.title.clone(),
-                            )
-                        } else {
-                            parsed_torrent.title.clone()
-                        },
-                        year: origin
-                            .as_ref()
-                            .and_then(|origin| origin.item.year)
-                            .or(parsed_torrent.year),
-                        kind: default_kind,
-                        linked: false,
-                        genres: Vec::new(),
-                        description: None,
-                        poster: None,
-                        backdrop: None,
-                        total_size: 0,
-                        updated_ms: found_updated_ms(entry_activity),
-                        sort_name: parsed_torrent.title.to_lowercase(),
-                        watched: false,
-                        has_history: false,
-                        last_activity_ms: None,
-                        files: Vec::new(),
-                    },
-                );
-            }
-            if origin.is_none() && created_history_group.is_none() {
-                created_history_group = Some(group_id.clone());
-            }
-            let group = groups.get_mut(&group_id).expect("group just inserted");
-            if let Some(origin) = &origin {
-                origin_groups.insert(origin_key(origin), group_id.clone());
-                if !group.linked || group.title == origin.item.title {
-                    apply_origin(group, origin);
-                }
-            }
-            if parsed.media_type == MediaType::Series && !group_kind_is_series(&group.kind) {
-                group.kind = "series".into();
-            }
-            let history_entry_id =
-                format!("history-{}", stable_hash(&format!("{}:{name}", entry.url)));
-            let media = MediaDescriptor {
-                id: MediaId::Library(history_entry_id.clone()),
-                title: display_title.clone(),
-                filename: base.clone(),
-                kind: guess_media_kind(&base),
-                playback: PlaybackMode::Direct,
-                stream_path: None,
-                size: 0,
-            };
-            let history_entry = synthetic_entry(
-                history_entry_id,
-                base.clone(),
-                name.clone(),
-                0,
-                Some(entry_activity),
-                media,
-                None,
-                origin.as_ref(),
-            );
-            let mut file = FileRecord {
-                entry: history_entry,
-                display_title,
-                parsed_year: parsed.year,
-                season,
-                episode,
-                source: "history".into(),
-                status: "history".into(),
-                progress: 0.0,
-                download_id: None,
-                history_url: None,
-                watched: false,
-                last_activity_ms: None,
-                history_progress: None,
-                duration: None,
-            };
-            annotate_history(&mut file, entry, &name, watched, last_activity);
-            group.has_history = true;
-            group.watched |= watched;
-            group.last_activity_ms = Some(
-                group.last_activity_ms.map_or(last_activity, |current| current.max(last_activity)),
-            );
-            group.updated_ms = Some(
-                group.updated_ms.map_or(entry_activity, |current| current.max(entry_activity)),
-            );
-            let index = group.files.len();
-            group.files.push(file);
-            file_lookup_add(&mut file_lookup, &base, &group_id, index);
         }
     }
 
@@ -728,10 +583,6 @@ fn collect_records(state: &AppState) -> (String, Vec<GroupRecord>) {
         }
     }
     (signature, records)
-}
-
-fn found_updated_ms(value: u64) -> Option<u64> {
-    (value > 0).then_some(value)
 }
 
 fn stable_hash_number(value: &str) -> u64 {

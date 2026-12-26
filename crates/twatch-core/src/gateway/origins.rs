@@ -81,6 +81,20 @@ impl Gateway {
         Ok(())
     }
 
+    pub(super) fn forget_catalog_origin_keys(&self, keys: &[String]) {
+        if keys.is_empty() {
+            return;
+        }
+        let mut origins = self.catalog_origins.write().unwrap_or_else(|e| e.into_inner());
+        let mut changed = false;
+        for key in keys {
+            changed |= origins.remove(key).is_some();
+        }
+        if changed {
+            log_save(self.write_state_json(GatewayStateFile::CatalogOrigins, &*origins));
+        }
+    }
+
     #[must_use]
     pub fn local_progress(&self) -> BTreeMap<String, PlaybackProgress> {
         self.local_progress.read().unwrap_or_else(|e| e.into_inner()).clone()

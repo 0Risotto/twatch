@@ -10,6 +10,9 @@ use crate::state::AppState;
 /// newest first, excluding entries that have barely started or nearly ended.
 pub async fn continue_watching(State(state): State<AppState>) -> Json<Vec<ContinueWatchingItem>> {
     let mut items = Vec::new();
+    // Refresh the local library first so externally deleted files (and their
+    // stale history progress) are reconciled before reading history.
+    let local_entries = state.gateway.library();
 
     for entry in state.gateway.history() {
         let Some((file_name, progress)) =
@@ -35,7 +38,7 @@ pub async fn continue_watching(State(state): State<AppState>) -> Json<Vec<Contin
     }
 
     let local_progress = state.gateway.local_progress();
-    for entry in state.gateway.library() {
+    for entry in local_entries {
         let Some(progress) = local_progress.get(&entry.id) else {
             continue;
         };

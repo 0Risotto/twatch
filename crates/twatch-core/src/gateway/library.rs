@@ -184,6 +184,7 @@ impl Gateway {
     fn library_entries(&self, force: bool) -> Vec<LibraryEntry> {
         let entries = if force {
             let files = scan_library(&self.config());
+            self.reconcile_library_state(&files);
             let entries = files.iter().map(|file| file.entry.clone()).collect();
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = Some(files);
             entries
@@ -255,15 +256,74 @@ impl Gateway {
     }
 
     fn ensure_library(&self) {
-        let loaded = self.library.read().unwrap_or_else(|e| e.into_inner()).is_some();
-        if loaded {
+        let needs_scan = {
+            let library = self.library.read().unwrap_or_else(|e| e.into_inner());
+            match library.as_ref() {
+                None => true,
+                Some(files) => files.iter().any(|file| !library_file_is_current(file)),
+            }
+        };
+        if !needs_scan {
             return;
         }
 
         let files = scan_library(&self.config());
-        let mut library = self.library.write().unwrap_or_else(|e| e.into_inner());
-        if library.is_none() {
-            *library = Some(files);
+        self.reconcile_library_state(&files);
+        *self.library.write().unwrap_or_else(|e| e.into_inner()) = Some(files);
+    }
+
+    /// Drop history/progress/catalog-origin records whose files no longer
+    /// exist on disk.  Incomplete downloads keep their references because the
+    /// library scan intentionally skips them until they finish.
+    fn reconcile_library_state(&self, files: &[LibraryFile]) {
+        let valid_ids: HashSet<String> = files.iter().map(|file| file.entry.id.clone()).collect();
+        let mut valid_names: HashSet<String> =
+            files.iter().map(|file| normalized_file_name(&file.entry.name)).collect();
+        {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            for download in
+                downloads.iter().filter(|download| download.state != DownloadState::Completed)
+            {
+                valid_names.insert(normalized_file_name(&download.label));
+                for name in &download.file_names {
+                    valid_names.insert(normalized_file_name(name));
+                }
+            }
+        }
+
+        let stale_progress: Vec<String> = self
+            .local_progress
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .filter(|id| !valid_ids.contains(*id))
+            .cloned()
+            .collect();
+        for id in stale_progress {
+            self.clear_local_progress(&id);
+        }
+
+        let stale_origins: Vec<String> = self
+            .catalog_origins
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .filter(|key| !valid_names.contains(*key))
+            .cloned()
+            .collect();
+        self.forget_catalog_origin_keys(&stale_origins);
+
+        let history = self.history.history();
+        for entry in history {
+            let mut names = std::collections::BTreeSet::new();
+            names.extend(entry.watched_files.iter().cloned());
+            names.extend(entry.downloaded_files.iter().cloned());
+            names.extend(entry.progress.keys().cloned());
+            for name in names {
+                if !valid_names.contains(&normalized_file_name(&name)) {
+                    self.history.mark_deleted(&entry.url, &name);
+                }
+            }
         }
     }
 
@@ -275,6 +335,18 @@ impl Gateway {
             .as_ref()
             .and_then(|files| files.iter().find(|file| file.entry.id == id).cloned())
     }
+}
+
+fn library_file_is_current(file: &LibraryFile) -> bool {
+    fs::symlink_metadata(&file.path).is_ok_and(|metadata| {
+        metadata.file_type().is_file()
+            && !metadata.file_type().is_symlink()
+            && metadata.len() == file.entry.size
+    })
+}
+
+fn normalized_file_name(name: &str) -> String {
+    name.rsplit(['/', '\\']).next().unwrap_or(name).trim().to_ascii_lowercase()
 }
 
 /// Deterministic fingerprint for local file matching across devices.
