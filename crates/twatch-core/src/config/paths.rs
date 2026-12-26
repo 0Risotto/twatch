@@ -16,6 +16,8 @@ pub const HISTORY_FILE: &str = "history.json";
 pub const LOCAL_PROGRESS_FILE: &str = "local-progress.json";
 /// Persisted catalog origins.
 pub const CATALOG_ORIGINS_FILE: &str = "catalog-origins.json";
+/// Saved catalog items in the user's watchlist.
+pub const WATCHLIST_FILE: &str = "watchlist.json";
 /// Cover-art cache.
 pub const COVERS_FILE: &str = "covers.json";
 /// SQLite library index.
@@ -75,6 +77,12 @@ pub fn local_progress_file(config_dir: &Path) -> PathBuf {
 #[must_use]
 pub fn catalog_origins_file(config_dir: &Path) -> PathBuf {
     config_dir.join(CATALOG_ORIGINS_FILE)
+}
+
+/// Path to the watchlist store inside `config_dir`.
+#[must_use]
+pub fn watchlist_file(config_dir: &Path) -> PathBuf {
+    config_dir.join(WATCHLIST_FILE)
 }
 
 /// Path to the cover cache inside `config_dir`.

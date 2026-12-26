@@ -115,6 +115,7 @@ On-disk paths are defined in `twatch-core::config::paths`.
 | Download entries | `$XDG_CONFIG_HOME/twatch/downloads.json` |
 | Local playback progress | `$XDG_CONFIG_HOME/twatch/local-progress.json` |
 | Catalog origins | `$XDG_CONFIG_HOME/twatch/catalog-origins.json` |
+| Saved catalog watchlist | `$XDG_CONFIG_HOME/twatch/watchlist.json` |
 | Plugins and plugin state/settings | `$XDG_CONFIG_HOME/twatch/plugins/` (per plugin: `manifest.json`, `index.js`; shared `plugins-state.json`) |
 | Cover cache | `$XDG_CONFIG_HOME/twatch/covers.json` |
 | Library SQLite index | `$XDG_CONFIG_HOME/twatch/library.db` |

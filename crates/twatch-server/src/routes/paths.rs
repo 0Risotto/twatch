@@ -45,6 +45,7 @@ pub const CATALOG_SEARCH: &str = "/api/catalog/search";
 pub const CATALOG_ITEM: &str = "/api/catalog/item";
 pub const CATALOG_RELEASES: &str = "/api/catalog/releases";
 pub const CATALOG_ORIGIN: &str = "/api/catalog/origin";
+pub const WATCHLIST: &str = "/api/watchlist";
 pub const CONTINUE_WATCHING: &str = "/api/continue-watching";
 pub const HISTORY: &str = "/api/history";
 pub const HISTORY_DELETE_ENTRIES: &str = "/api/history/delete";

@@ -54,6 +54,7 @@ export type { SubtitleTrack } from './generated/SubtitleTrack'
 export type { ThemeMode } from './generated/ThemeMode'
 export type { ThemeSpec } from './generated/ThemeSpec'
 export type { ToastLevel } from './generated/ToastLevel'
+export type { WatchlistEntry } from './generated/WatchlistEntry'
 
 export interface EmbeddedSubtitle {
   index: number

@@ -20,6 +20,7 @@ import type {
   RepositoryPreview,
   SessionSnapshot,
   ThemeSpec,
+  WatchlistEntry,
 } from '@/types/api'
 import type { LibraryGroupsResponse } from '@/types/library'
 import type { PartyInvite, PartyLocalState, PartyRoomSnapshot } from '@/types/party'
@@ -181,6 +182,11 @@ export const api = {
     item: CatalogItem
     episodeId?: string | null
   }) => post<{ ok: boolean }>(apiPaths.catalogOrigin, body),
+
+  watchlist: () => request<WatchlistEntry[]>(apiPaths.watchlist),
+  addToWatchlist: (item: CatalogItem) => post<WatchlistEntry>(apiPaths.watchlist, { item }),
+  removeFromWatchlist: (item: { pluginId: string; type: MediaType; id: string }) =>
+    del<{ ok: boolean }>(apiPaths.watchlist, item),
 
   continueWatching: () => request<ContinueWatchingItem[]>(apiPaths.continueWatching),
 

@@ -110,6 +110,7 @@ impl JsonGatewayStore {
             GatewayStateFile::Downloads => paths::downloads_file(&self.config_dir),
             GatewayStateFile::LocalProgress => paths::local_progress_file(&self.config_dir),
             GatewayStateFile::CatalogOrigins => paths::catalog_origins_file(&self.config_dir),
+            GatewayStateFile::Watchlist => paths::watchlist_file(&self.config_dir),
         }
     }
 }

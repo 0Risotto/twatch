@@ -55,6 +55,7 @@ export const apiPaths = {
   catalogItem: `${API}/catalog/item`,
   catalogReleases: `${API}/catalog/releases`,
   catalogOrigin: `${API}/catalog/origin`,
+  watchlist: `${API}/watchlist`,
   continueWatching: `${API}/continue-watching`,
 
   embeddedSubtitles: (source: 'download' | 'library', id: string | number) =>

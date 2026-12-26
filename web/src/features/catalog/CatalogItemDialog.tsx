@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ChevronRight, Download, FileVideo, Loader2, Tv } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
+  ChevronRight,
+  Download,
+  FileVideo,
+  Loader2,
+  Tv,
+} from 'lucide-react'
 
 import type {
   CatalogEpisode,
@@ -339,6 +348,7 @@ export function CatalogItemDialog({
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const addToast = useAppStore(state => state.addToast)
   const setSession = useAppStore(state => state.setSession)
   const [episodeId, setEpisodeId] = useState<string | null>(null)
@@ -346,7 +356,15 @@ export function CatalogItemDialog({
   const [startingRelease, setStartingRelease] = useState<string | null>(null)
   const [downloadingRelease, setDownloadingRelease] = useState<string | null>(null)
   const [importingRelease, setImportingRelease] = useState<string | null>(null)
+  const [watchlistBusy, setWatchlistBusy] = useState(false)
   const [releaseSort, setReleaseSort] = useState<ReleaseSort>('default')
+
+  const watchlist = useQuery({
+    queryKey: queryKeys.watchlist,
+    queryFn: () => api.watchlist(),
+    enabled: item !== null,
+    staleTime: 30_000,
+  })
 
   const detail = useQuery({
     queryKey: queryKeys.catalogItem(item?.pluginId, item?.type, item?.id),
@@ -359,6 +377,14 @@ export function CatalogItemDialog({
   const pluginLabel = activeItem ? pluginName(plugins, activeItem.pluginId) : ''
   const episodes = detail.data?.episodes ?? item?.episodes ?? NO_EPISODES
   const hasEpisodes = episodes.length > 0
+  const savedToWatchlist = activeItem
+    ? (watchlist.data ?? []).some(
+        entry =>
+          entry.item.pluginId === activeItem.pluginId &&
+          entry.item.type === activeItem.type &&
+          entry.item.id === activeItem.id,
+      )
+    : false
 
   useEffect(() => {
     const first = episodes[0] ?? null
@@ -404,6 +430,29 @@ export function CatalogItemDialog({
   const selectSeason = (next: number) => {
     setSeason(next)
     setEpisodeId(null)
+  }
+
+  const toggleWatchlist = async () => {
+    if (!activeItem) return
+    setWatchlistBusy(true)
+    try {
+      if (savedToWatchlist) {
+        await api.removeFromWatchlist({
+          pluginId: activeItem.pluginId,
+          type: activeItem.type,
+          id: activeItem.id,
+        })
+        addToast('success', `Removed ${activeItem.title} from watchlist`)
+      } else {
+        await api.addToWatchlist(activeItem)
+        addToast('success', `Added ${activeItem.title} to watchlist`)
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.watchlist })
+    } catch (error) {
+      addToast('error', errorMessage(error, 'Could not update your watchlist'))
+    } finally {
+      setWatchlistBusy(false)
+    }
   }
 
   const importBook = async (release: CatalogRelease) => {
@@ -604,6 +653,23 @@ export function CatalogItemDialog({
       >
         {activeItem && (
           <div className="space-y-7">
+            <div className="flex items-center justify-end pr-10">
+              <Button
+                variant={savedToWatchlist ? 'primary' : 'secondary'}
+                size="sm"
+                loading={watchlistBusy}
+                aria-pressed={savedToWatchlist}
+                onClick={() => void toggleWatchlist()}
+              >
+                {!watchlistBusy &&
+                  (savedToWatchlist ? (
+                    <BookmarkCheck className="size-3.5" />
+                  ) : (
+                    <Bookmark className="size-3.5" />
+                  ))}
+                {savedToWatchlist ? 'In watchlist' : 'Add to watchlist'}
+              </Button>
+            </div>
             {selectedEpisode ? (
               <div className="space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 pr-12">

@@ -43,6 +43,7 @@ mod session;
 mod store;
 mod tick;
 mod types;
+mod watchlist;
 
 pub use error::{GatewayError, GatewayResult};
 pub use store::{GatewayStateFile, GatewayStore};
@@ -472,6 +473,7 @@ pub struct Gateway {
     local_progress: RwLock<std::collections::BTreeMap<String, PlaybackProgress>>,
     progress_sessions: Mutex<HashMap<String, u64>>,
     catalog_origins: RwLock<std::collections::BTreeMap<String, CatalogOrigin>>,
+    watchlist: RwLock<Vec<WatchlistEntry>>,
     next_download_id: AtomicU64,
     revision: AtomicU64,
     events: broadcast::Sender<GatewayEventEnvelope>,
@@ -501,6 +503,7 @@ impl Gateway {
         torrent.set_upload_limit(limits::upload_limit_bytes(config.upload_limit_kib));
         let local_progress = origins::load_local_progress(store.as_ref());
         let catalog_origins = origins::load_catalog_origins(store.as_ref());
+        let watchlist = watchlist::load_watchlist(store.as_ref());
         Arc::new(Self {
             config: RwLock::new(config),
             session: RwLock::new(None),
@@ -510,6 +513,7 @@ impl Gateway {
             local_progress: RwLock::new(local_progress),
             progress_sessions: Mutex::new(HashMap::new()),
             catalog_origins: RwLock::new(catalog_origins),
+            watchlist: RwLock::new(watchlist),
             next_download_id: AtomicU64::new(1),
             revision: AtomicU64::new(1),
             events,

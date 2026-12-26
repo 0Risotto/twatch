@@ -3,8 +3,18 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::domain::catalog::MediaType;
+use crate::domain::catalog::{CatalogItem, MediaType};
 use crate::theme::ThemeSpec;
+
+/// A catalog item saved to the user's watchlist.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchlistEntry {
+    pub item: CatalogItem,
+    #[ts(type = "number")]
+    pub added_at_ms: u64,
+}
 
 /// Catalog context recorded for a local file downloaded or played from an item.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

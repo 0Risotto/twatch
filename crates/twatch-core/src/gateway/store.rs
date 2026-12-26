@@ -10,6 +10,7 @@ pub enum GatewayStateFile {
     Downloads,
     LocalProgress,
     CatalogOrigins,
+    Watchlist,
 }
 
 /// Storage adapter boundary for config and durable gateway state.

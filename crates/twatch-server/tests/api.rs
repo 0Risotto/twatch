@@ -1749,6 +1749,49 @@ async fn library_groups_include_active_watch_streams() {
 }
 
 #[tokio::test]
+async fn watchlist_round_trips_catalog_items() {
+    let app = app();
+    let item = serde_json::json!({
+        "id": "show-1",
+        "pluginId": "demo.catalog",
+        "type": "series",
+        "title": "Demo Show"
+    });
+
+    let response = app
+        .clone()
+        .oneshot(json_request("POST", "/api/watchlist", serde_json::json!({ "item": item })))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response =
+        app.clone().oneshot(request("/api/watchlist", Some("test-token"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+    assert_eq!(entries[0]["item"]["title"], "Demo Show");
+    assert_eq!(entries[0]["item"]["pluginId"], "demo.catalog");
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "DELETE",
+            "/api/watchlist",
+            serde_json::json!({ "pluginId": "demo.catalog", "type": "series", "id": "show-1" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app.oneshot(request("/api/watchlist", Some("test-token"))).await.unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(entries.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn library_groups_merge_watch_history_and_keep_history_only_entries() {
     use std::collections::BTreeMap;
     use twatch_core::domain::history::PlaybackProgress;

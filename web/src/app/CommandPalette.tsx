@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
   ArrowDownToLine,
+  Bookmark,
   Command,
   Home,
   Keyboard,
@@ -72,6 +73,14 @@ export function CommandPalette() {
         icon: Search,
         keywords: 'search find catalog plugins local',
         run: go('/search'),
+      },
+      {
+        id: 'watchlist',
+        label: 'Open watchlist',
+        hint: 'Catalog items saved for later',
+        icon: Bookmark,
+        keywords: 'watchlist saved bookmarks catalog later',
+        run: go('/watchlist'),
       },
       {
         id: 'downloads',

@@ -2,7 +2,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CatalogItem } from '@/types/api'
 
@@ -16,6 +16,9 @@ vi.mock('@/lib/api', () => ({
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
+    watchlist: vi.fn(),
+    addToWatchlist: vi.fn(),
+    removeFromWatchlist: vi.fn(),
     covers: vi.fn(),
     preview: vi.fn(),
   },
@@ -69,6 +72,12 @@ function renderPage(entry = '/search?q=demo') {
     </QueryClientProvider>,
   )
 }
+
+beforeEach(() => {
+  vi.mocked(api.watchlist).mockResolvedValue([])
+  vi.mocked(api.addToWatchlist).mockResolvedValue({ item, addedAtMs: 1 })
+  vi.mocked(api.removeFromWatchlist).mockResolvedValue({ ok: true })
+})
 
 afterEach(() => {
   cleanup()

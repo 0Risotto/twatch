@@ -34,6 +34,9 @@ const SettingsPage = lazy(() =>
 const TorrentPage = lazy(() =>
   import('@/pages/TorrentPage').then(module => ({ default: module.TorrentPage })),
 )
+const WatchlistPage = lazy(() =>
+  import('@/pages/WatchlistPage').then(module => ({ default: module.WatchlistPage })),
+)
 
 function RouteFallback({ dark = false }: { dark?: boolean }) {
   if (dark) {
@@ -110,6 +113,7 @@ function AppShell() {
                 <Route path="book" element={lazyPage(<BookPage />)} />
                 <Route path="search" element={<SearchPage />} />
                 <Route path="torrent" element={lazyPage(<TorrentPage />)} />
+                <Route path="watchlist" element={lazyPage(<WatchlistPage />)} />
                 <Route path="downloads" element={lazyPage(<DownloadsPage />)} />
                 <Route path="library" element={lazyPage(<LibraryPage />)} />
                 <Route path="history" element={<Navigate to="/library" replace />} />

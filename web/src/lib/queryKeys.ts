@@ -16,6 +16,8 @@ export const queryKeys = {
   catalogReleases: (pluginId?: string, type?: string, id?: string, episodeId?: string | null) =>
     ['catalog-releases', pluginId, type, id, episodeId] as const,
 
+  watchlist: ['watchlist'] as const,
+
   library: ['library'] as const,
   libraryGroups: ['library-groups'] as const,
   history: ['history'] as const,

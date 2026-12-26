@@ -29,6 +29,9 @@ vi.mock('@/lib/api', () => ({
     catalogSearch: vi.fn(),
     catalogItem: vi.fn(),
     catalogReleases: vi.fn(),
+    watchlist: vi.fn(),
+    addToWatchlist: vi.fn(),
+    removeFromWatchlist: vi.fn(),
     recordCatalogOrigin: vi.fn(),
     importBook: vi.fn(),
     preview: vi.fn(),
@@ -130,6 +133,9 @@ beforeEach(() => {
     thumbnailVersion: 1,
   })
   vi.mocked(api.recordCatalogOrigin).mockResolvedValue({ ok: true })
+  vi.mocked(api.watchlist).mockResolvedValue([])
+  vi.mocked(api.addToWatchlist).mockResolvedValue({ item, addedAtMs: 1 })
+  vi.mocked(api.removeFromWatchlist).mockResolvedValue({ ok: true })
   vi.mocked(api.resetProgress).mockResolvedValue({ ok: true })
   vi.mocked(api.setHistoryWatched).mockResolvedValue({ ok: true })
 })

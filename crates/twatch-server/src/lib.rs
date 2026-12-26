@@ -69,6 +69,12 @@ pub fn router(state: AppState) -> Router {
         .route(paths::CATALOG_ITEM, get(routes::catalog_item))
         .route(paths::CATALOG_RELEASES, get(routes::catalog_releases))
         .route(paths::CATALOG_ORIGIN, post(routes::record_catalog_origin))
+        .route(
+            paths::WATCHLIST,
+            get(routes::watchlist)
+                .post(routes::add_to_watchlist)
+                .delete(routes::remove_from_watchlist),
+        )
         .route(paths::CONTINUE_WATCHING, get(routes::continue_watching))
         .route(paths::HISTORY, get(routes::history))
         .route(paths::HISTORY, patch(routes::rename_history))

@@ -17,6 +17,7 @@ mod session;
 mod settings;
 mod transcode;
 mod tunnel;
+mod watchlist;
 
 pub use books::{ImportBookRequest, import_book};
 pub use continue_watching::continue_watching;
@@ -68,6 +69,9 @@ pub use transcode::{
     stop_download, stop_library,
 };
 pub use tunnel::{start_tunnel, stop_tunnel, tunnel_status};
+pub use watchlist::{
+    AddWatchlistRequest, RemoveWatchlistRequest, add_to_watchlist, remove_from_watchlist, watchlist,
+};
 
 use axum::Json;
 

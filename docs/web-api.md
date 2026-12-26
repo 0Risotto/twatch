@@ -55,6 +55,7 @@ Token file: `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`).
 | GET | `/api/catalog/item` | Full catalog item metadata |
 | GET | `/api/catalog/releases` | Release list with matched local copies prepended |
 | POST | `/api/catalog/origin` | `{url, filename, item, episodeId?}` — link a local file to its catalog item |
+| GET/POST/DELETE | `/api/watchlist` | Saved catalog items (`POST {item}`, `DELETE {pluginId,type,id}`), persisted in `watchlist.json` |
 | GET | `/api/continue-watching` | In-progress downloads and local files, newest first, deduplicated by file name; each item keeps its `source` (`download` or `library`) |
 | GET | `/api/history` | History entries |
 | PATCH | `/api/history` | `{url, name}` — rename a history entry |

@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::Notify;
 use twatch_core::config::{Config, paths};
-use twatch_core::domain::catalog::CatalogOrigin;
+use twatch_core::domain::catalog::{CatalogItem, CatalogOrigin, MediaType};
 use twatch_core::domain::common::spawner::TaskSpawner;
 use twatch_core::domain::history::ports::HistoryPort;
 use twatch_core::domain::history::{HistoryEntry, PlaybackProgress};
@@ -380,6 +380,7 @@ impl FileTestStore {
             GatewayStateFile::Downloads => paths::downloads_file(&self.config_dir),
             GatewayStateFile::LocalProgress => paths::local_progress_file(&self.config_dir),
             GatewayStateFile::CatalogOrigins => paths::catalog_origins_file(&self.config_dir),
+            GatewayStateFile::Watchlist => paths::watchlist_file(&self.config_dir),
         }
     }
 }
@@ -1567,6 +1568,34 @@ async fn stopping_restored_seeding_before_ready_removes_the_torrent() {
     assert_eq!(entry.state, DownloadState::Completed);
     assert_eq!(entry.torrent_id, None);
     assert!(*torrent.removed.lock().unwrap());
+}
+
+#[tokio::test]
+async fn watchlist_persists_dedupes_and_removes_items() {
+    let dir = temp_dir();
+    let first = gateway(&dir);
+    let item: CatalogItem = serde_json::from_value(json!({
+        "id": "show-1",
+        "pluginId": "demo.catalog",
+        "type": "series",
+        "title": "Demo Show"
+    }))
+    .unwrap();
+    let added = first.add_to_watchlist(item.clone()).unwrap();
+    assert_eq!(first.watchlist().len(), 1);
+
+    first.add_to_watchlist(CatalogItem { title: "Updated Show".into(), ..item }).unwrap();
+    let entries = first.watchlist();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].item.title, "Updated Show");
+    assert_eq!(entries[0].added_at_ms, added.added_at_ms);
+
+    let reloaded = gateway(&dir);
+    assert_eq!(reloaded.watchlist().len(), 1);
+    assert_eq!(reloaded.watchlist()[0].item.title, "Updated Show");
+    reloaded.remove_from_watchlist("demo.catalog", MediaType::Series, "show-1").unwrap();
+    assert!(reloaded.watchlist().is_empty());
+    assert!(gateway(&dir).watchlist().is_empty());
 }
 
 #[tokio::test]
