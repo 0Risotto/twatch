@@ -1,5 +1,6 @@
 //! Local media discovery for the completed-downloads root.
 
+use super::files::safe_child_path;
 use super::*;
 use crate::domain::common::hash::Fnv1a64;
 use crate::domain::common::routes;
@@ -34,6 +35,34 @@ impl Gateway {
     #[must_use]
     pub fn library_file_path(&self, id: &str) -> Option<PathBuf> {
         self.find_library_file(id).map(|file| file.path)
+    }
+
+    /// Resolve a download id to its primary file path when the file exists on
+    /// disk, including sparse files for incomplete or paused streams.  This
+    /// lets local probes/extractions avoid a blocking HTTP stream read.
+    #[must_use]
+    pub fn download_file_path(&self, id: u64) -> Option<PathBuf> {
+        let config = self.config();
+        let (file_names, output_subfolder) = {
+            let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
+            let entry = downloads.iter().find(|entry| entry.id.raw() == id)?;
+            (entry.file_names.clone(), entry.output_subfolder.clone())
+        };
+        for root in [&config.download_dir, &config.session_path] {
+            let base = match &output_subfolder {
+                Some(folder) => root.join(folder),
+                None => root.clone(),
+            };
+            for name in &file_names {
+                let Some(path) = safe_child_path(&base, name) else {
+                    continue;
+                };
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+        }
+        None
     }
 
     /// Delete one indexed library file from its cache or downloads root.

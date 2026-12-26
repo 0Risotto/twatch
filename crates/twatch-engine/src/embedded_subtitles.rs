@@ -11,7 +11,7 @@ use twatch_core::domain::media::language_label;
 use crate::media::bearer_header;
 
 const SUBTITLE_PROBE_TIMEOUT: Duration = Duration::from_secs(40);
-const SUBTITLE_EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
+const SUBTITLE_EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub enum SubtitleAdapterError {
@@ -65,6 +65,14 @@ fn bitmap_codec(codec: &str) -> bool {
 fn supported_codec(codec: &str) -> bool {
     bitmap_codec(codec)
         || matches!(codec, "subrip" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
+}
+
+fn configure_input(command: &mut Command, input: &str, token: &str) {
+    if input.starts_with("http://") || input.starts_with("https://") {
+        let headers = bearer_header(token);
+        command.args(["-headers", &headers]);
+    }
+    command.arg(input);
 }
 
 fn is_flag_title(value: &str) -> bool {
@@ -126,8 +134,7 @@ pub async fn probe_embedded_subtitles(
         "-of",
         "json",
     ]);
-    command.args(["-headers", &bearer_header(token)]);
-    command.arg(input_url);
+    configure_input(&mut command, input_url, token);
 
     let output = tokio::time::timeout(SUBTITLE_PROBE_TIMEOUT, command.output())
         .await
@@ -197,7 +204,10 @@ pub async fn extract_embedded_subtitle(
     let mut command = Command::new("ffmpeg");
     command.kill_on_drop(true);
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
-    command.args(["-headers", &bearer_header(token)]);
+    if input_url.starts_with("http://") || input_url.starts_with("https://") {
+        let headers = bearer_header(token);
+        command.args(["-headers", &headers]);
+    }
     command.args(["-i", input_url, "-map", &format!("0:{stream_index}")]);
     if raw {
         command.args(["-c:s", "copy", "-f", "ass", "pipe:1"]);
@@ -240,6 +250,6 @@ mod tests {
     #[test]
     fn pins_subtitle_timeouts() {
         assert_eq!(SUBTITLE_PROBE_TIMEOUT, Duration::from_secs(40));
-        assert_eq!(SUBTITLE_EXTRACT_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(SUBTITLE_EXTRACT_TIMEOUT, Duration::from_secs(60));
     }
 }

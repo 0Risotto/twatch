@@ -41,15 +41,23 @@ async fn input_url(
     let stream_path = match kind {
         "download" => {
             let id: u64 = id.parse().map_err(|_| ApiError::bad_request("Invalid download id"))?;
+            if let Some(path) = state.gateway.download_file_path(id) {
+                return Ok(path.to_string_lossy().into_owned());
+            }
             wait_for_download_stream(&state.gateway, id).await?
         }
-        "library" => state
-            .gateway
-            .library()
-            .into_iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.stream_path)
-            .ok_or_else(|| ApiError::not_found("Library file not found"))?,
+        "library" => {
+            if let Some(path) = state.gateway.library_file_path(id) {
+                return Ok(path.to_string_lossy().into_owned());
+            }
+            state
+                .gateway
+                .library()
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| entry.stream_path)
+                .ok_or_else(|| ApiError::not_found("Library file not found"))?
+        }
         _ => return Err(ApiError::bad_request("Unknown media source")),
     };
     Ok(source_url(&base_url(headers), &stream_path))
