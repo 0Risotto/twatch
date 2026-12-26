@@ -98,7 +98,13 @@ impl Gateway {
                     entry.subtitles.iter().map(|track| track.index).collect();
                 extra_indices.sort_unstable();
                 extra_indices.dedup();
-                (id, entry.url.clone(), entry.file_index, extra_indices)
+                (
+                    id,
+                    entry.url.clone(),
+                    entry.file_index,
+                    extra_indices,
+                    entry.output_subfolder.clone(),
+                )
             });
             downloads.push(DownloadEntry {
                 id,
@@ -180,8 +186,8 @@ impl Gateway {
         for (id, url, file_indices, output_subfolder) in resume_downloads {
             self.spawn_download_add(id, url, file_indices, output_subfolder);
         }
-        for (id, url, file_index, extra_indices) in resume_streams {
-            self.spawn_stream_add(id, url, file_index, extra_indices);
+        for (id, url, file_index, extra_indices, output_subfolder) in resume_streams {
+            self.spawn_stream_add(id, url, file_index, extra_indices, output_subfolder);
         }
     }
 }

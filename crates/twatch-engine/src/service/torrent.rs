@@ -18,6 +18,15 @@ use twatch_core::domain::torrent::{TorrentFile, TorrentInfo, TorrentStats};
 
 use crate::session::peer_connection_options;
 
+fn combined_indices(file_idx: usize, extra_indices: &[usize]) -> Vec<usize> {
+    let mut indices = Vec::with_capacity(extra_indices.len() + 1);
+    indices.push(file_idx);
+    indices.extend_from_slice(extra_indices);
+    indices.sort_unstable();
+    indices.dedup();
+    indices
+}
+
 /// The production torrent engine, backed by librqbit.
 pub struct TorrentEngineImpl {
     pub session: Arc<Session>,
@@ -94,12 +103,17 @@ impl TorrentPort for TorrentEngineImpl {
         file_idx: usize,
         extra_indices: &[usize],
     ) -> Result<TorrentId> {
-        let mut indices = Vec::with_capacity(extra_indices.len() + 1);
-        indices.push(file_idx);
-        indices.extend_from_slice(extra_indices);
-        indices.sort_unstable();
-        indices.dedup();
-        self.add_torrent_with_opts(url, indices, None).await
+        self.add_torrent_with_opts(url, combined_indices(file_idx, extra_indices), None).await
+    }
+
+    async fn download_with_extra_to_folder(
+        &self,
+        url: &str,
+        file_idx: usize,
+        extra_indices: &[usize],
+        dir: &Path,
+    ) -> Result<TorrentId> {
+        self.add_torrent_with_opts(url, combined_indices(file_idx, extra_indices), Some(dir)).await
     }
 
     async fn download_to_folder(

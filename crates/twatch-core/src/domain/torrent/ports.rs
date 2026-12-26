@@ -27,6 +27,18 @@ pub trait TorrentPort: Interface {
         self.download(url, file_idx).await
     }
 
+    /// Download one stream file plus companion files into `dir`.
+    /// Adapters that cannot choose an output folder may keep the default.
+    async fn download_with_extra_to_folder(
+        &self,
+        url: &str,
+        file_idx: usize,
+        extra_indices: &[usize],
+        _dir: &Path,
+    ) -> Result<TorrentId> {
+        self.download_with_extra(url, file_idx, extra_indices).await
+    }
+
     /// Download selected files to a directory on disk.
     async fn download_to_folder(
         &self,

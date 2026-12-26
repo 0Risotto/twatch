@@ -146,19 +146,40 @@ impl SessionState {
         }
     }
 
-    fn download_root(&self) -> Option<&str> {
-        if self.files.len() > 1 { Some(&self.name) } else { None }
+    fn managed_output_subfolder(&self) -> String {
+        files::managed_output_subfolder(&self.url, &self.name)
     }
 
-    fn download_root_dir(&self, download_dir: &Path) -> PathBuf {
-        match self.download_root() {
-            Some(root) => download_dir.join(root),
-            None => download_dir.to_path_buf(),
+    fn managed_root_dir(&self, download_dir: &Path) -> PathBuf {
+        download_dir.join(self.managed_output_subfolder())
+    }
+
+    fn legacy_root_dir(&self, download_dir: &Path) -> PathBuf {
+        if self.files.len() > 1 {
+            files::safe_child_path(download_dir, &self.name)
+                .unwrap_or_else(|| download_dir.to_path_buf())
+        } else {
+            download_dir.to_path_buf()
         }
     }
 
+    fn file_paths(&self, download_dir: &Path, name: &str) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for root in [self.managed_root_dir(download_dir), self.legacy_root_dir(download_dir)] {
+            if let Some(path) = files::safe_child_path(&root, name)
+                && !paths.contains(&path)
+            {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
+    fn existing_file_path(&self, download_dir: &Path, name: &str) -> Option<PathBuf> {
+        self.file_paths(download_dir, name).into_iter().find(|path| path.is_file())
+    }
+
     fn snapshot(&self, download_dir: &Path) -> SessionSnapshot {
-        let root = self.download_root_dir(download_dir);
         let files: Vec<FileSnapshot> = self
             .files
             .iter()
@@ -171,8 +192,9 @@ impl SessionState {
                 watched: self.watched_files.iter().any(|f| f == &file.name),
                 downloaded: self.downloaded_files.iter().any(|f| f == &file.name),
                 downloading: self.downloading_files.iter().any(|f| f == &file.name),
-                complete: fs::metadata(root.join(&file.name))
-                    .is_ok_and(|meta| meta.is_file() && meta.len() == file.size),
+                complete: self.file_paths(download_dir, &file.name).iter().any(|path| {
+                    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
+                }),
             })
             .collect();
 
@@ -187,14 +209,21 @@ impl SessionState {
             selected_count,
             selected_size,
             total_size,
-            download_root: self.download_root().map(ToOwned::to_owned),
+            download_root: Some(self.managed_output_subfolder()),
         }
     }
 
     fn prune_missing(&mut self, download_dir: &Path) {
-        let root = self.download_root_dir(download_dir);
-        self.watched_files.retain(|f| root.join(f).exists());
-        self.downloaded_files.retain(|f| root.join(f).exists());
+        let watched_files = std::mem::take(&mut self.watched_files);
+        self.watched_files = watched_files
+            .into_iter()
+            .filter(|name| self.existing_file_path(download_dir, name).is_some())
+            .collect();
+        let downloaded_files = std::mem::take(&mut self.downloaded_files);
+        self.downloaded_files = downloaded_files
+            .into_iter()
+            .filter(|name| self.existing_file_path(download_dir, name).is_some())
+            .collect();
     }
 
     fn mark_downloading(&mut self, names: &[String]) {

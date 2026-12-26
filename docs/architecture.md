@@ -125,7 +125,7 @@ On-disk paths are defined in `twatch-core::config::paths`.
 | Web token | `$XDG_CONFIG_HOME/twatch/server-token` (mode `0600`) |
 | Daemon lock and running URL | `$XDG_CONFIG_HOME/twatch/twatchd.lock`, `$XDG_CONFIG_HOME/twatch/twatchd.url` |
 | librqbit session/DHT state | `$XDG_CACHE_HOME/twatch/session/` (includes `dht.json`) |
-| Downloads, streamed media, imported books | `$XDG_DOWNLOAD_DIR/twatch/` (imported books under `books/`) |
+| Downloads, streamed media, imported books | `$XDG_DOWNLOAD_DIR/twatch/` (new torrent downloads under `media/<name> [<hash>]/`, imported books under `books/`; legacy files at the root remain supported) |
 | Daemon logs | stdout, or `twatchd.log` in the Electron logs directory |
 
 ## API

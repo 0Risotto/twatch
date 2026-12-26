@@ -1044,7 +1044,15 @@ async fn remove_download_with_files_deletes_saved_file() {
     gateway.download_files(&[0]).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     gateway.tick();
-    let path = dir.join("downloads").join("Mock Torrent").join("one.bin");
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let path = gateway
+        .config()
+        .download_dir
+        .join(saved[0]["output_subfolder"].as_str().unwrap())
+        .join("one.bin");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"data").unwrap();
 
@@ -1058,21 +1066,139 @@ async fn remove_download_with_files_deletes_saved_file() {
 async fn remove_stream_with_files_finds_torrent_folder_without_subfolder_metadata() {
     let dir = temp_dir();
     let gateway = gateway(&dir);
-    gateway.preview("magnet:test").await.unwrap();
-    gateway.watch_file(0).unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    gateway.tick();
-    // Stream entries historically left output_subfolder unset while the engine
-    // wrote the file under the torrent-name folder.
+    // Stream entries from older builds left output_subfolder unset while the
+    // engine wrote the file under the torrent-name folder.
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        json!([{
+            "id": 2,
+            "url": "magnet:test",
+            "torrent_name": "Mock Torrent",
+            "label": "one.bin",
+            "file_names": ["one.bin"],
+            "total_size": 1_000,
+            "downloaded": 1_000,
+            "progress": 1.0,
+            "is_streaming": true,
+            "state": "completed",
+            "file_index": 0,
+            "file_indices": [],
+            "output_subfolder": null,
+            "queue": [],
+            "subtitles": []
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    gateway.restore_downloads();
     let path = dir.join("downloads").join("Mock Torrent").join("one.bin");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"data").unwrap();
 
-    gateway.remove_download_with_files(DownloadId::new(1)).await.unwrap();
+    gateway.remove_download_with_files(DownloadId::new(2)).await.unwrap();
 
     assert!(!path.exists());
     assert!(gateway.downloads().is_empty());
     assert!(gateway.history().is_empty());
+}
+
+#[tokio::test]
+async fn new_downloads_use_managed_media_folder_and_delete_it_completely() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    let entries = gateway.download_files(&[0]).unwrap();
+    let id = entries[0].id;
+
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let subfolder = saved[0]["output_subfolder"].as_str().unwrap();
+    assert!(subfolder.starts_with("media/Mock Torrent ["), "unexpected subfolder: {subfolder}");
+    assert!(subfolder.ends_with(']'));
+
+    let folder = gateway.config().download_dir.join(subfolder);
+    let nested = folder.join("Subs");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(folder.join("one.bin"), b"data").unwrap();
+    std::fs::write(folder.join("movie.nfo"), b"metadata").unwrap();
+    std::fs::write(folder.join("placeholder.mkv"), b"").unwrap();
+    std::fs::write(nested.join("English.srt"), b"subtitle").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(id)).await.unwrap();
+
+    assert!(!folder.exists());
+    assert!(gateway.downloads().is_empty());
+    assert!(gateway.history().is_empty());
+}
+
+#[tokio::test]
+async fn shared_batch_folder_is_kept_until_the_last_download_is_deleted() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    gateway.preview("magnet:test").await.unwrap();
+    let entries = gateway.download_files(&[0, 1]).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(gateway.config().config_dir.join("downloads.json")).unwrap(),
+    )
+    .unwrap();
+    let folder = gateway.config().download_dir.join(saved[0]["output_subfolder"].as_str().unwrap());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("one.bin"), b"first").unwrap();
+    std::fs::write(folder.join("two.bin"), b"second").unwrap();
+    std::fs::write(folder.join("notes.txt"), b"sidecar").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(entries[0].id)).await.unwrap();
+    assert!(!folder.join("one.bin").exists());
+    assert!(folder.join("two.bin").exists());
+    assert!(folder.join("notes.txt").exists());
+
+    gateway.remove_download_with_files(DownloadId::new(entries[1].id)).await.unwrap();
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn legacy_folder_delete_removes_sidecars_but_keeps_other_media() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(false).to_string(),
+    )
+    .unwrap();
+    gateway.restore_downloads();
+    let legacy = gateway.config().download_dir.join("Mock Torrent");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("one.bin"), b"target").unwrap();
+    std::fs::write(legacy.join("sidecar.txt"), b"sidecar").unwrap();
+    std::fs::write(legacy.join("placeholder.mkv"), b"").unwrap();
+    std::fs::write(legacy.join("keep.mkv"), b"another episode").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(2)).await.unwrap();
+    assert!(!legacy.join("one.bin").exists());
+    assert!(legacy.join("keep.mkv").exists());
+    assert!(legacy.join("sidecar.txt").exists());
+}
+
+#[tokio::test]
+async fn legacy_folder_delete_removes_the_folder_when_only_sidecars_remain() {
+    let dir = temp_dir();
+    let gateway = gateway(&dir);
+    std::fs::write(
+        dir.join("config").join("downloads.json"),
+        persisted_download_json(false).to_string(),
+    )
+    .unwrap();
+    gateway.restore_downloads();
+    let legacy = gateway.config().download_dir.join("Mock Torrent");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("one.bin"), b"target").unwrap();
+    std::fs::write(legacy.join("sidecar.txt"), b"sidecar").unwrap();
+    std::fs::write(legacy.join("placeholder.mkv"), b"").unwrap();
+
+    gateway.remove_download_with_files(DownloadId::new(2)).await.unwrap();
+    assert!(!legacy.exists());
 }
 
 #[tokio::test]

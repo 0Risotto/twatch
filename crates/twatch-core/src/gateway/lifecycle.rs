@@ -1,6 +1,73 @@
-use super::files::download_output_candidates;
+use super::files::{
+    contains_nonempty_media, download_output_candidates, existing_output_paths, remove_output_file,
+    remove_owned_directory, safe_child_path,
+};
 use super::*;
 use crate::domain::common::routes;
+
+fn folder_referenced_by_other_download(
+    folder: &Path,
+    config: &Config,
+    others: &[(String, Vec<String>, Option<String>)],
+) -> bool {
+    others.iter().any(|(torrent_name, file_names, output_subfolder)| {
+        download_output_candidates(
+            &config.download_dir,
+            &config.session_path,
+            torrent_name,
+            file_names,
+            output_subfolder.as_deref(),
+        )
+        .iter()
+        .any(|path| path.starts_with(folder))
+    })
+}
+
+fn cleanup_download_folders(
+    config: &Config,
+    torrent_name: &str,
+    output_subfolder: Option<&str>,
+    others: &[(String, Vec<String>, Option<String>)],
+) -> bool {
+    let download_dir = &config.download_dir;
+    let media_root = paths::media_dir(download_dir);
+    let books_root = paths::books_dir(download_dir);
+    let mut folders = Vec::new();
+    if let Some(folder) = output_subfolder
+        && let Some(path) = safe_child_path(download_dir, folder)
+    {
+        folders.push(path);
+    }
+    if !torrent_name.trim().is_empty()
+        && let Some(path) = safe_child_path(download_dir, torrent_name)
+        && !folders.contains(&path)
+    {
+        folders.push(path);
+    }
+    let mut removed = false;
+    for folder in folders {
+        if folder == *download_dir
+            || folder == media_root
+            || folder == books_root
+            || !folder.starts_with(download_dir)
+            || folder_referenced_by_other_download(&folder, config, others)
+        {
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&folder) else {
+            continue;
+        };
+        if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
+            continue;
+        }
+        let managed = folder.starts_with(&media_root);
+        if !managed && contains_nonempty_media(&folder) {
+            continue;
+        }
+        removed |= remove_owned_directory(&folder, download_dir);
+    }
+    removed
+}
 
 impl Gateway {
     /// Renew the player lease for a stream.  The file stays in the shared
@@ -311,7 +378,7 @@ impl Gateway {
                 extra_indices.sort_unstable();
                 extra_indices.dedup();
             }
-            self.spawn_stream_add(id, url, file_index, extra_indices);
+            self.spawn_stream_add(id, url, file_index, extra_indices, output_subfolder);
         } else {
             let _ = output_dir;
             self.spawn_download_add(id, url, file_indices, output_subfolder);
@@ -387,7 +454,13 @@ impl Gateway {
         url: String,
         file_index: usize,
         extra_indices: Vec<usize>,
+        output_subfolder: Option<String>,
     ) {
+        let config = self.config();
+        let output_dir = match output_subfolder {
+            Some(folder) => Some(config.download_dir.join(folder)),
+            None => None,
+        };
         let torrent = self.torrent.clone();
         let tx = self.internal_tx.clone();
         let op_lock = self.torrent_op_lock(&url);
@@ -395,11 +468,27 @@ impl Gateway {
             for attempt in 0..ADD_MAX_ATTEMPTS {
                 let result = {
                     let _guard = op_lock.clone().lock_owned().await;
-                    tokio::time::timeout(
-                        ADD_TIMEOUT,
-                        torrent.download_with_extra(&url, file_index, &extra_indices),
-                    )
-                    .await
+                    match output_dir.as_deref() {
+                        Some(dir) => {
+                            tokio::time::timeout(
+                                ADD_TIMEOUT,
+                                torrent.download_with_extra_to_folder(
+                                    &url,
+                                    file_index,
+                                    &extra_indices,
+                                    dir,
+                                ),
+                            )
+                            .await
+                        }
+                        None => {
+                            tokio::time::timeout(
+                                ADD_TIMEOUT,
+                                torrent.download_with_extra(&url, file_index, &extra_indices),
+                            )
+                            .await
+                        }
+                    }
                 };
                 match result {
                     Ok(Ok(torrent_id)) => {
@@ -613,20 +702,31 @@ impl Gateway {
 
     /// Remove a download entry and best-effort delete its files from disk.
     pub async fn remove_download_with_files(&self, id: DownloadId) -> GatewayResult<()> {
-        let info = {
+        let (info, others) = {
             let downloads = self.downloads.read().unwrap_or_else(|e| e.into_inner());
-            downloads.iter().find(|entry| entry.id == id).map(|entry| {
-                (
-                    entry.url.clone(),
-                    entry.torrent_name.clone(),
-                    entry.file_names.clone(),
-                    entry.output_subfolder.clone(),
-                )
-            })
+            let Some(target) = downloads.iter().find(|entry| entry.id == id) else {
+                return Ok(());
+            };
+            let info = (
+                target.url.clone(),
+                target.torrent_name.clone(),
+                target.file_names.clone(),
+                target.output_subfolder.clone(),
+            );
+            let others = downloads
+                .iter()
+                .filter(|entry| entry.id != id)
+                .map(|entry| {
+                    (
+                        entry.torrent_name.clone(),
+                        entry.file_names.clone(),
+                        entry.output_subfolder.clone(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            (info, others)
         };
-        let Some((url, torrent_name, file_names, output_subfolder)) = info else {
-            return Ok(());
-        };
+        let (url, torrent_name, file_names, output_subfolder) = info;
         let config = self.config();
         let mut deleted = Vec::new();
         for name in &file_names {
@@ -638,22 +738,20 @@ impl Gateway {
                 std::slice::from_ref(name),
                 output_subfolder.as_deref(),
             );
-            for path in candidates {
-                if !path.is_file() {
-                    continue;
-                }
-                match std::fs::remove_file(&path) {
-                    Ok(()) => removed = true,
-                    Err(error) => {
-                        tracing::warn!("Failed to delete {}: {error}", path.display());
-                    }
-                }
+            let targets = existing_output_paths(
+                &candidates,
+                &[config.download_dir.as_path(), config.session_path.as_path()],
+            );
+            for (path, root) in targets {
+                removed |= remove_output_file(&path, &root);
             }
             if removed {
                 deleted.push(name.clone());
             }
         }
-        if !deleted.is_empty() {
+        let folder_removed =
+            cleanup_download_folders(&config, &torrent_name, output_subfolder.as_deref(), &others);
+        if !deleted.is_empty() || folder_removed {
             *self.library.write().unwrap_or_else(|e| e.into_inner()) = None;
             for name in &deleted {
                 self.history.mark_deleted(&url, name);

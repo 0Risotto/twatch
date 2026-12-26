@@ -34,6 +34,8 @@ pub const TUNNELS_DIR: &str = "tunnels";
 pub const TUNNEL_CONFIG_FILE: &str = "tunnel-config.json";
 /// Imported book files.
 pub const BOOKS_DIR: &str = "books";
+/// Managed tree for downloaded and streamed torrent media.
+pub const MEDIA_DIR: &str = "media";
 /// Persisted daemon API token.
 pub const TOKEN_FILE: &str = "server-token";
 /// Single-instance daemon lock.
@@ -131,6 +133,12 @@ pub fn tunnel_config_file(config_dir: &Path) -> PathBuf {
 #[must_use]
 pub fn books_dir(download_dir: &Path) -> PathBuf {
     download_dir.join(BOOKS_DIR)
+}
+
+/// Path to the managed torrent-media directory inside `download_dir`.
+#[must_use]
+pub fn media_dir(download_dir: &Path) -> PathBuf {
+    download_dir.join(MEDIA_DIR)
 }
 
 /// Path to the persisted daemon token inside `config_dir`.

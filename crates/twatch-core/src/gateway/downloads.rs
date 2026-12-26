@@ -1,3 +1,7 @@
+use super::files::{
+    download_lookup_candidates, download_output_candidates, managed_output_subfolder,
+    output_subfolder_for_path,
+};
 use super::*;
 
 impl Gateway {
@@ -24,6 +28,7 @@ impl Gateway {
             let queue = playable_queue(&session.files);
             (session.url.clone(), session.name.clone(), file, subtitles, queue)
         };
+        let managed_subfolder = managed_output_subfolder(&url, &torrent_name);
         // Opening the same file again should reuse the live stream instead of
         // creating a second download, a second torrent handle, and a second
         // ffmpeg transcode for the same media.  Renewing the lease also
@@ -70,6 +75,7 @@ impl Gateway {
                     downloads[index].id,
                     visible_changed,
                     was_prewarm,
+                    downloads[index].output_subfolder.clone(),
                 ))
             } else {
                 None
@@ -83,6 +89,7 @@ impl Gateway {
             id,
             visible_changed,
             was_prewarm,
+            output_subfolder,
         )) = reused
         {
             if needs_torrent {
@@ -97,7 +104,7 @@ impl Gateway {
                     self.emit(GatewayEvent::DownloadsChanged);
                     self.persist_downloads();
                 }
-                self.spawn_stream_add(id, url, file.index, extra_indices);
+                self.spawn_stream_add(id, url, file.index, extra_indices, output_subfolder);
                 return Ok(snapshot);
             }
             if let Some(torrent_id) = torrent_id {
@@ -178,16 +185,15 @@ impl Gateway {
                 return Ok(snapshot);
             }
             let config = self.config();
-            let output_root = match &output_subfolder {
-                Some(folder) => config.download_dir.join(folder),
-                None => config.download_dir.clone(),
-            };
-            let cache_root = match &output_subfolder {
-                Some(folder) => config.session_path.join(folder),
-                None => config.session_path.clone(),
-            };
-            let local_exists =
-                output_root.join(&file.name).is_file() || cache_root.join(&file.name).is_file();
+            let local_exists = download_output_candidates(
+                &config.download_dir,
+                &config.session_path,
+                &torrent_name,
+                std::slice::from_ref(&file.name),
+                output_subfolder.as_deref(),
+            )
+            .iter()
+            .any(|path| path.is_file());
             if local_exists || kind.is_streaming() {
                 let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
                 let library_entries = self.rescan_library();
@@ -281,7 +287,7 @@ impl Gateway {
             error: None,
             file_index: file.index,
             file_indices: Vec::new(),
-            output_subfolder: None,
+            output_subfolder: Some(managed_subfolder.clone()),
             queue,
             resume_position,
             lookahead_file_index,
@@ -296,7 +302,7 @@ impl Gateway {
             self.persist_downloads();
         }
 
-        self.spawn_stream_add(id, url, file.index, extra_indices);
+        self.spawn_stream_add(id, url, file.index, extra_indices, Some(managed_subfolder));
 
         Ok(snapshot)
     }
@@ -314,7 +320,7 @@ impl Gateway {
         let config = self.config();
         let download_dir = config.download_dir.clone();
         let cache_dir = config.session_path.clone();
-        let (url, torrent_name, output_dir, output_subfolder, files, subtitles) = {
+        let (url, torrent_name, files, subtitles) = {
             let guard = self.session.read().unwrap_or_else(|e| e.into_inner());
             let session = guard.as_ref().ok_or(GatewayError::NoSession)?;
             let files: Vec<TorrentFile> =
@@ -322,15 +328,11 @@ impl Gateway {
             if files.is_empty() {
                 return Err(GatewayError::NoMatchingFiles);
             }
-            (
-                session.url.clone(),
-                session.name.clone(),
-                session.download_root_dir(&download_dir),
-                session.download_root().map(ToOwned::to_owned),
-                files,
-                collect_subtitles(&session.files),
-            )
+            (session.url.clone(), session.name.clone(), files, collect_subtitles(&session.files))
         };
+        let managed_subfolder = managed_output_subfolder(&url, &torrent_name);
+        let output_dir = download_dir.join(&managed_subfolder);
+        let output_subfolder = Some(managed_subfolder);
 
         let mut snapshots = Vec::with_capacity(files.len());
         let mut started_names = Vec::new();
@@ -354,22 +356,27 @@ impl Gateway {
                         if matches!(entry.state, DownloadState::Starting | DownloadState::Paused) {
                             return true;
                         }
-                        let output_root = match &entry.output_subfolder {
-                            Some(folder) => download_dir.join(folder),
-                            None => download_dir.clone(),
-                        };
-                        let cache_root = match &entry.output_subfolder {
-                            Some(folder) => cache_dir.join(folder),
-                            None => cache_dir.clone(),
-                        };
-                        output_root.join(&file.name).exists()
-                            || cache_root.join(&file.name).exists()
+                        download_lookup_candidates(
+                            &download_dir,
+                            &cache_dir,
+                            &entry.torrent_name,
+                            std::slice::from_ref(&file.name),
+                            entry.output_subfolder.as_deref(),
+                        )
+                        .iter()
+                        .any(|path| path.exists())
                     })
                     .map(|entry| {
-                        (entry.id, entry.state, entry.pending_add, self.download_snapshot(entry))
+                        (
+                            entry.id,
+                            entry.state,
+                            entry.pending_add,
+                            entry.output_subfolder.clone(),
+                            self.download_snapshot(entry),
+                        )
                     })
             };
-            if let Some((id, state, pending_add, snapshot)) = existing {
+            if let Some((id, state, pending_add, entry_output_subfolder, snapshot)) = existing {
                 if state != DownloadState::Paused {
                     snapshots.push(snapshot);
                     continue;
@@ -398,7 +405,10 @@ impl Gateway {
                         let tx = self.internal_tx.clone();
                         let indices = vec![file.index];
                         let url = url.clone();
-                        let output_dir = output_dir.clone();
+                        let output_dir = match entry_output_subfolder {
+                            Some(folder) => download_dir.join(folder),
+                            None => download_dir.clone(),
+                        };
                         let op_lock = self.torrent_op_lock(&url);
                         self.spawner.spawn(Box::pin(async move {
                             for attempt in 0..ADD_MAX_ATTEMPTS {
@@ -447,16 +457,20 @@ impl Gateway {
 
             // If the complete file already exists locally, reuse it without
             // adding the torrent again or resetting it to the start.
-            let output_path = output_dir.join(&file.name);
-            let cache_root = match &output_subfolder {
-                Some(folder) => cache_dir.join(folder),
-                None => cache_dir.clone(),
-            };
-            let cache_path = cache_root.join(&file.name);
-            let local_complete = [&output_path, &cache_path].into_iter().find(|path| {
+            let local_complete = download_lookup_candidates(
+                &download_dir,
+                &cache_dir,
+                &torrent_name,
+                std::slice::from_ref(&file.name),
+                output_subfolder.as_deref(),
+            )
+            .into_iter()
+            .find(|path| {
                 fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
             });
-            if let Some(_path) = local_complete {
+            if let Some(path) = local_complete {
+                let existing_output_subfolder = output_subfolder_for_path(&download_dir, &path)
+                    .or_else(|| output_subfolder_for_path(&cache_dir, &path));
                 let base = file.name.rsplit(['/', '\\']).next().unwrap_or(&file.name);
                 let library_entries = self.rescan_library();
                 let library_entry = library_entries
@@ -503,7 +517,7 @@ impl Gateway {
                     error: None,
                     file_index: file.index,
                     file_indices: vec![file.index],
-                    output_subfolder: output_subfolder.clone(),
+                    output_subfolder: existing_output_subfolder,
                     queue: Vec::new(),
                     resume_position: None,
                     lookahead_file_index: None,

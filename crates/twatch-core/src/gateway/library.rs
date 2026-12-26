@@ -1,6 +1,8 @@
 //! Local media discovery for the completed-downloads root.
 
-use super::files::download_output_candidates;
+use super::files::{
+    contains_nonempty_media, download_output_candidates, remove_output_file, remove_owned_directory,
+};
 use super::*;
 use crate::domain::common::hash::Fnv1a64;
 use crate::domain::common::routes;
@@ -72,8 +74,24 @@ impl Gateway {
             return Err(GatewayError::FileNotFound);
         }
 
-        fs::remove_file(&file.path).map_err(anyhow::Error::from)?;
-        prune_empty_parents(&file.path, root);
+        let media_root = paths::media_dir(root);
+        let managed_folder = file
+            .path
+            .parent()
+            .filter(|parent| parent.starts_with(&media_root) && *parent != media_root)
+            .map(Path::to_path_buf);
+        if !remove_output_file(&file.path, root) {
+            if !file.path.exists() {
+                self.forget_library_file(id);
+                return Err(GatewayError::FileNotFound);
+            }
+            return Err(GatewayError::InvalidFileName);
+        }
+        if let Some(folder) = managed_folder
+            && !contains_nonempty_media(&folder)
+        {
+            remove_owned_directory(&folder, root);
+        }
         self.forget_library_file(id);
         self.clear_local_progress(id);
         self.forget_history_file(&file.entry.name);
@@ -424,23 +442,6 @@ fn walk(directory: &Path, depth: usize, state: &mut ScanState<'_>) {
                 catalog_link: None,
             },
         });
-    }
-}
-
-/// Remove now-empty directories left behind by a deleted file, stopping at the
-/// cache/download root so the roots themselves always remain.
-fn prune_empty_parents(path: &Path, root: &Path) {
-    let Some(mut parent) = path.parent() else {
-        return;
-    };
-    while parent != root && parent.starts_with(root) {
-        if fs::remove_dir(parent).is_err() {
-            break;
-        }
-        let Some(next) = parent.parent() else {
-            break;
-        };
-        parent = next;
     }
 }
 

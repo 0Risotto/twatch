@@ -336,7 +336,10 @@ complete are excluded from Continue Watching.
 The library scans the downloads root:
 
 - `Config.download_dir` (default `$XDG_DOWNLOAD_DIR/twatch`) — all new streamed
-  and batch-downloaded media
+  and batch-downloaded media. New torrents are placed in an owned
+  `media/<name> [<hash>]/` folder so deleting the last referencing download can
+  safely remove that folder; legacy root-level files remain indexed and
+  deletable.
 
 `Config.session_path` remains available for librqbit/DHT internal state, but
 legacy cache files are no longer indexed as library media.
