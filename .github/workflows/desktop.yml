@@ -144,7 +144,7 @@ jobs:
           fi
       - name: Publish release with notes
         if: steps.notes.outputs.path != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: twatch ${{ github.ref_name }}
@@ -152,7 +152,7 @@ jobs:
           files: release/**/*
       - name: Publish release with generated notes
         if: steps.notes.outputs.path == ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: twatch ${{ github.ref_name }}
