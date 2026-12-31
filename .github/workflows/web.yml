@@ -47,7 +47,7 @@ jobs:
           npm run build
       - name: Build twatchd with embedded assets
         run: cargo build --release -p twatchd --features embed-web
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: twatchd-linux-x86_64
           path: target/release/twatchd
@@ -84,7 +84,7 @@ jobs:
       - name: Run Playwright
         working-directory: web
         run: npx playwright test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
